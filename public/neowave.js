@@ -98,7 +98,7 @@
     const invalid = firstBeyond(b, cEnd.i, cEnd.p, -d, last) >= 0;
     const s1 = lineBreak(b, P[0], P[2], cEnd.i, d, last), s2 = firstBeyond(b, cEnd.i, P[2].p, d, last);
     const win = cEnd.i + C.bars;
-    rules.push(R('Stage 1: 0-B line broken within C\'s time', s1 >= 0 ? s1 <= win : null, s1 >= 0 ? `on ${day(b, s1)}${s1 <= win ? '' : ' (late)'}` : `pending — line at ${fmt(lineAt(P[0], P[2], last))} now, window to ${day(b, win)}`, 'confirmation'));
+    rules.push(R('Stage 1: 0-B line broken within C\'s time', s1 >= 0 ? s1 <= win : (last > win ? false : null), s1 >= 0 ? `on ${day(b, s1)}${s1 <= win ? '' : ' (late)'}` : `${last > win ? 'not broken inside the window (ended ' + day(b, win) + ')' : 'pending, window to ' + day(b, win)}; line at ${fmt(lineAt(P[0], P[2], last))} now`, 'confirmation'));
     rules.push(R('Stage 2: all of C retraced within C\'s time', s2 >= 0 ? s2 <= win : null, s2 >= 0 ? `on ${day(b, s2)}` : `pending — needs ${fmt(P[2].p)}`, 'confirmation'));
     const pastT1 = d === 1 ? close >= P[2].p : close <= P[2].p;
     return {
@@ -329,12 +329,76 @@
       if (c.type === 'W3' && !c.livePt) { let lp = null; for (let j = c.end + 1; j <= last; j++) { const v = c.dir === 1 ? bars[j].h : bars[j].l; if (!lp || (c.dir === 1 ? v > lp.p : v < lp.p)) lp = { i: j, p: v }; } c.livePt = lp; c.liveLabel = '3'; }
     });
     const primary = valid[0] || null, alternates = valid.slice(1, 3);
+    const closeNow = bars[bars.length - 1].c;
+    [primary, ...alternates].filter(Boolean).forEach((c) => enrich(c, bars, interval, closeNow, c === primary ? alternates : []));
     const piv = degrees[1].piv, live = degrees[1].live;
     const close = bars[bars.length - 1].c;
     return {
       interval, name: cfg.name, threshold: thr[thr.length - 1], degrees, pivots: piv, live, cloud, ich,
       primary, alternates, close, bias: biasOf(primary, cloud, close),
     };
+  }
+
+  const VERSION = 'WaveFolio rule engine v2.0';
+  const TFDAYS = { '1d': 1.45, '1wk': 7, '1mo': 30.4 };
+  // Adds current wave label, structure, degree, confirmation state, level-order check, risk/reward, confidence and next event.
+  function enrich(p, b, interval, close, alts) {
+    const d = p.dir, lv = p.levels, T = p.type;
+    p.waveLabel = p.done ? 'new structure' : T === 'W2' ? '2' : T === 'W3' ? '3' : T === 'W4' ? '4' : T === 'W5' ? '5' : T === 'IMP' ? 'A or 2 (after 5 waves)' : T === 'CORR' ? '1 or A (after C)' : T === 'TRI' ? 'thrust (after E)' : p.labels[p.labels.length - 1] + ' done';
+    p.structure = ['W2', 'W3', 'W4', 'W5'].includes(T) ? 'Impulse in progress' : T === 'IMP' ? 'Impulse complete, correcting' : T === 'CORR' ? 'Correction complete' : T === 'TRI' ? 'Corrective (triangle) complete' : 'Corrective, sideways';
+    const days = (Math.max(p.end, p.livePt ? p.livePt.i : 0) - p.P[0].i) * (TFDAYS[interval] || 1);
+    p.degree = days < 90 ? 'Minor' : days < 365 ? 'Intermediate' : days < 1500 ? 'Primary' : 'Cycle';
+    p.durationDays = Math.round(days);
+    // confirmation state
+    p.confirm = p.invalid ? 'invalidated'
+      : T === 'CORR' || T === 'IMP' || T === 'TRI' ? (p.stage1 ? 'confirmed' : 'unconfirmed')
+      : T === 'W3' ? (p.stage1 ? 'confirmed' : 'developing')
+      : T === 'W2' ? (p.ripe ? 'developing' : 'unconfirmed')
+      : T === 'W4' || T === 'W5' ? 'developing' : 'unconfirmed';
+    // level-order validation and risk/reward
+    const chk = { ok: true, entry: null, rr: null, rrTo: null, notes: [] };
+    if (d !== 0 && lv.invalidation != null) {
+      const pending = lv.trigger != null && !p.stage1;
+      const entry = pending ? lv.trigger : close; chk.entry = entry; chk.entryIs = pending ? 'trigger' : 'last close';
+      if (lv.t1 != null && lv.t2 != null && d * (lv.t2 - lv.t1) < 0) { const x = lv.t1; lv.t1 = lv.t2; lv.t2 = x; }
+      if (!(d * (entry - lv.invalidation) > 0)) { chk.ok = false; chk.notes.push(`Invalidation (${fmt(lv.invalidation)}) is not on the correct side of the ${chk.entryIs} (${fmt(entry)}).`); }
+      const ahead = (t) => t != null && d * (t - entry) > 0;
+      const tgt = ahead(lv.t1) ? ['T1', lv.t1] : ahead(lv.t2) ? ['T2', lv.t2] : null;
+      if (lv.t1 != null && !ahead(lv.t1)) chk.notes.push(`Target 1 (${fmt(lv.t1)}) is already reached or behind the ${chk.entryIs}.`);
+      if (chk.ok && tgt) { chk.rr = Math.abs(tgt[1] - entry) / Math.abs(entry - lv.invalidation); chk.rrTo = tgt[0]; }
+      if (chk.ok && !tgt && lv.t1 != null) chk.notes.push('No target remains ahead of price, so risk/reward is not calculated.');
+    }
+    p.check = chk;
+    // confidence: a transparent heuristic, not a probability
+    let sc = 2; const why = [];
+    const gl = p.rules.filter((x) => x.kind === 'guideline' && x.ok === false).length;
+    if (gl) { sc -= 1; why.push(`${gl} guideline${gl > 1 ? 's' : ''} not met`); } else why.push('all hard rules and guidelines met');
+    if (p.confirm === 'confirmed') { sc += 1; why.push('post-pattern confirmation seen'); }
+    if (p.confirm === 'unconfirmed') { sc -= 1; why.push('not yet confirmed by price'); }
+    if (p.rules.some((x) => x.kind === 'confirmation' && x.ok === false)) { sc -= 1; why.push('confirmation did not arrive inside the allowed time window'); }
+    if (['TRI', 'DIA', 'W2'].includes(T)) { sc -= 1; why.push(T === 'W2' ? 'only two swings to judge from' : 'pattern type is often mis-detected by algorithms'); }
+    if (alts.some((a) => a.dir && d && a.dir !== d)) { sc -= 1; why.push('an alternate count points the other way'); }
+    if (!chk.ok) { sc -= 1; why.push('levels failed the order check'); }
+    if (p.done) { sc = 0; why.push('pattern has already played out'); }
+    p.confidence = sc >= 3 ? 'High' : sc >= 2 ? 'Medium' : 'Low'; p.confidenceWhy = why;
+    // next decision point
+    const up = d === 1, side = up ? 'above' : 'below', other = up ? 'below' : 'above';
+    p.next = p.done ? 'Wait for a new pattern to form.'
+      : T === 'CORR' ? (p.stage1 ? (p.pastT1 ? `Past target 1. Next: target 2 at ${fmt(lv.t2)}; scenario fails ${other} ${fmt(lv.invalidation)}.` : `Confirmed. Next: target 1 at ${fmt(lv.t1)}; scenario fails ${other} ${fmt(lv.invalidation)}.`) : `Confirmed only on a close ${side} the 0-B line (${fmt(lv.trigger)} now). Invalidated ${other} ${fmt(lv.invalidation)}.`)
+      : T === 'W2' ? `Wave 3 is confirmed only ${side} ${fmt(lv.trigger)}. Invalidated ${other} ${fmt(lv.invalidation)}.`
+      : T === 'W3' ? (p.stage1 ? `Wave 3 confirmed. Next: ${fmt(lv.t1)} (161.8%). Invalidated ${other} ${fmt(lv.invalidation)}.` : `Wave 3 is confirmed only ${side} ${fmt(lv.trigger)}. Invalidated ${other} ${fmt(lv.invalidation)}.`)
+      : T === 'W4' ? `Wave 4 must hold ${side} ${fmt(lv.invalidation)}. Wave 5 starts when price turns back ${up ? 'up' : 'down'} toward ${fmt(lv.t1)}.`
+      : T === 'W5' ? `Final leg. Watch for a break of the 2-4 line, which ends the trend. Count fails ${other} ${fmt(lv.invalidation)}.`
+      : T === 'IMP' ? `Five waves done. A correction ${up ? 'up' : 'down'} toward ${fmt(lv.t1)} is expected; fails ${other} ${fmt(lv.invalidation)}.`
+      : T === 'TRI' ? `Thrust ${up ? 'up' : 'down'} toward ${fmt(lv.t1)} expected; fails ${other} ${fmt(lv.invalidation)}.`
+      : `Range ${fmt(lv.rangeLow)} to ${fmt(lv.rangeHigh)} until the pattern completes.`;
+    p.direction = p.done ? 'transitional' : T === 'DIA' ? 'sideways' : T === 'W2' ? 'transitional' : (T === 'CORR' && !p.stage1) ? 'transitional' : d === 1 ? 'bullish' : d === -1 ? 'bearish' : 'sideways';
+    // rule table extras
+    p.rules.forEach((x) => {
+      x.result = x.ok === true ? 'Pass' : x.ok === false ? (x.kind === 'guideline' ? 'Warning' : x.kind === 'info' ? 'Note' : 'Fail') : (x.kind === 'confirmation' ? 'Pending' : 'Not enough data');
+      x.meaning = x.kind === 'rule' ? 'Hard rule. A failure rejects this pattern outright.' : x.kind === 'guideline' ? 'Guideline. A miss lowers confidence but does not reject the pattern.' : x.kind === 'confirmation' ? (x.result === 'Pass' ? 'Post-pattern confirmation. Price has proved it.' : 'Post-pattern confirmation. Not proved by price yet.') : 'Informational.';
+      x.affects = x.kind === 'guideline' ? (x.ok === false ? 'Lowers confidence' : 'No change') : x.kind === 'confirmation' ? (x.ok === true ? 'Raises confidence' : 'Lower until met') : x.kind === 'rule' ? 'Required' : 'None';
+    });
   }
 
   // Plain-language "where are we now" line
@@ -356,9 +420,9 @@
     if (!p) return { label: 'No clear pattern', tone: 'neutral', tested: false, why: 'No rule-valid pattern ends near the current price — most likely a complex correction still forming.' };
     if (p.done) return { label: 'Targets reached', tone: 'neutral', tested: false, why: 'The last completed pattern has already hit its targets — a new structure is forming. Wait for the next setup.' };
     if (p.type === 'CORR' && p.dir === 1) {
-      if (p.stage1 && !p.pastT1) return { label: 'Buy setup', tone: 'buy', tested: true, why: 'Completed correction with the 0-B line broken — the only setup that beat random entries in the 10-year backtest.' };
-      if (p.stage1 && p.pastT1) return { label: 'Bullish — don\'t chase', tone: 'bull', tested: false, why: 'Correction confirmed, but price is already past target 1. Wait for a pullback that holds above the B level.' };
-      return { label: 'Watch for buy trigger', tone: 'watch', tested: false, why: `Correction looks complete; buy trigger is a close above the 0-B line (${fmt(p.levels.trigger)}).` };
+      if (p.stage1 && !p.pastT1) return { label: 'Bullish setup confirmed', tone: 'buy', tested: true, why: 'Completed correction with the 0-B line broken (stage 1). This was the only setup that beat random entries in our 10-year backtest of Nifty 50 stocks on daily charts; it has not been tested on other stocks or timeframes.' };
+      if (p.stage1 && p.pastT1) return { label: 'Bullish, extended past T1', tone: 'bull', tested: false, why: 'Correction confirmed, but price is already past target 1. Wait for a pullback that holds above the B level.' };
+      return { label: 'Watch for confirmation', tone: 'watch', tested: false, why: `Correction looks complete; the bullish scenario is confirmed only on a close above the 0-B line (${fmt(p.levels.trigger)}).` };
     }
     if (p.type === 'CORR' && p.dir === -1) return { label: p.stage1 ? 'Bearish' : 'Caution', tone: 'bear', tested: false, why: 'An upward correction has ended — the larger trend points down. Short signals did not beat random entries in the backtest.' };
     if (p.type === 'W3') return { label: p.dir === 1 ? 'Bullish (wave 3)' : 'Bearish (wave 3)', tone: p.dir === 1 ? 'bull' : 'bear', tested: false, why: 'Trend wave in progress. Wave-3 entries were no better than random in the backtest — hold, don\'t add aggressively.' };
@@ -374,14 +438,25 @@
 
   function overall(res) {
     const tf = ['1d', '1wk', '1mo'].map((k) => res[k]).filter((x) => x && !x.error);
-    const buy = tf.find((x) => x.bias.tested);
-    const bulls = tf.filter((x) => ['buy', 'bull'].includes(x.bias.tone)).length, bears = tf.filter((x) => x.bias.tone === 'bear').length;
-    if (buy) return { label: 'BUY', tone: 'buy', text: `${buy.name} chart has the backtested buy setup. ${bears ? 'A higher timeframe is bearish — size small.' : ''}`.trim(), from: buy.interval };
-    if (bears >= 2) return { label: 'AVOID / SELL', tone: 'bear', text: 'Two or more timeframes point down.' };
-    if (bulls >= 2) return { label: 'HOLD', tone: 'bull', text: 'Trend is up on two or more timeframes, but no tested entry right now.' };
+    const dirOf = (x) => (x.primary ? x.primary.direction : 'sideways');
+    const conf = tf.find((x) => x.bias.tested);
+    const bulls = tf.filter((x) => dirOf(x) === 'bullish').length, bears = tf.filter((x) => dirOf(x) === 'bearish').length;
     const watch = tf.find((x) => x.bias.tone === 'watch');
-    if (watch) return { label: 'WATCH', tone: 'watch', text: `${watch.name}: ${watch.bias.why}` };
-    return { label: 'NEUTRAL', tone: 'neutral', text: 'Timeframes disagree or no clean pattern — no action.' };
+    let v;
+    if (!tf.length) v = { label: 'Insufficient data', tone: 'neutral', code: 'NODATA', text: 'Not enough price history on any timeframe to produce a wave count.' };
+    else if (tf.every((x) => !x.primary)) v = { label: 'Avoid / insufficient data', tone: 'neutral', code: 'NODATA', text: 'No rule-valid wave count on any timeframe.' };
+    else if (conf && !bears && (conf.primary.confidence === 'Low' || !conf.primary.check.ok)) v = { label: 'Bullish setup developing', tone: 'bull', code: 'DEV', text: `${conf.name} chart: completed correction with the 0-B line broken, but the count is low confidence (${(conf.primary.confidenceWhy || []).join('; ') || 'weak rule support'}), so it is not rated as confirmed.`, from: conf.interval };
+    else if (conf && !bears) v = { label: 'Confirmed bullish setup', tone: 'buy', code: 'CONF', text: `${conf.name} chart: completed correction, confirmed by a break of the 0-B line. No timeframe is bearish.`, from: conf.interval };
+    else if (conf) v = { label: 'Bullish setup developing', tone: 'watch', code: 'DEV', text: `${conf.name} chart has a confirmed bullish setup, but another timeframe is bearish. Treat as conditional.`, from: conf.interval };
+    else if (bears >= 2) v = { label: 'Bearish risk', tone: 'bear', code: 'BEAR', text: 'Two or more timeframes have bearish counts.' };
+    else if (bulls >= 2) v = { label: 'Bullish setup developing', tone: 'bull', code: 'DEV', text: 'Two or more timeframes are bullish, but there is no confirmed entry setup right now.' };
+    else if (watch) v = { label: 'Watch for confirmation', tone: 'watch', code: 'WATCH', text: `${watch.name}: ${watch.primary ? watch.primary.next : watch.bias.why}`, from: watch.interval };
+    else v = { label: 'Neutral / conflicting timeframes', tone: 'neutral', code: 'NEUT', text: 'Timeframes disagree or show no clean pattern.' };
+    const parts = ['1mo', '1wk', '1d'].map((k) => res[k]).filter((x) => x && !x.error).map((x) => `${x.name} ${dirOf(x)}${x.primary ? ` (${x.primary.name}, ${x.primary.confirm})` : ' (no count)'}`);
+    const color = bears && bulls ? 'red' : bears >= 2 || (bears && !bulls && tf.length <= 2) ? 'red' : bulls === tf.length && tf.length >= 2 ? 'green' : 'amber';
+    if (!tf.length) { v.align = { color: 'amber', label: 'No timeframe available', text: 'Not enough history to compare timeframes.' }; return v; }
+    v.align = { color, label: color === 'green' ? 'Timeframes aligned' : color === 'red' ? (bears && bulls ? 'Timeframes conflict' : 'Downside risk') : 'Mixed / transitioning', text: parts.join(', ') + '.' };
+    return v;
   }
 
   // Short stage code for lists: BUY, W2R (wave 2 mature), W2, W3, W4, W5, IMP, CORR, TRI, DIA, DONE, NONE + direction
@@ -389,9 +464,11 @@
     if (!r || r.error) return null;
     const p = r.primary; if (!p) return { c: 'NONE', d: 0, t: 'neutral', l: r.bias.label };
     const c = p.done ? 'DONE' : r.bias.tested ? 'BUY' : p.type === 'W2' ? (p.ripe ? 'W2R' : 'W2') : p.type;
-    return { c, d: p.dir, t: r.bias.tone, l: r.bias.label };
+    const r2 = (v) => (v == null || !isFinite(v) ? null : Math.round(v * 100) / 100), lv = p.levels, ok = p.check.ok;
+    return { c, d: p.dir, t: r.bias.tone, l: r.bias.label, pn: p.name, wl: p.waveLabel, dr: p.direction, cf: p.confidence[0], cs: p.confirm, dg: p.degree,
+      tr: ok && lv.trigger != null && !p.stage1 ? r2(lv.trigger) : null, inv: ok ? r2(lv.invalidation) : null, t1: ok ? r2(lv.t1) : null, rr: r2(p.check.rr) };
   }
 
-  const api = { analyze, overall, stageOf, atrPct, ichimoku, zigzag, fmt, TF };
+  const api = { VERSION, analyze, overall, stageOf, atrPct, ichimoku, zigzag, fmt, TF };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.NeoWave = api;
 })(typeof window !== 'undefined' ? window : globalThis);

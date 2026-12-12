@@ -1,4 +1,4 @@
-import { getChart, getFundamentals, qualityScore } from '../shared/yahoo.mjs';
+import { getChart, getFundamentals, qualityScore, scorecard } from '../shared/yahoo.mjs';
 
 const json = (body, status = 200, maxAge = 900) => new Response(JSON.stringify(body), {
   status,
@@ -25,7 +25,7 @@ export default async (req) => {
       if (!SYM.test(s)) return json({ error: 'Bad symbol' }, 400);
       const p = url.searchParams.get('p');
       const f = await getFundamentals(s, p ? +p : undefined);
-      return json({ ...f, quality: qualityScore(f) }, 200, 6 * 3600);
+      return json({ ...f, quality: qualityScore(f), scorecard: scorecard(f) }, 200, 6 * 3600);
     }
     return json({ error: 'Unknown route' }, 404);
   } catch (e) {

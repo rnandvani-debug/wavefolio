@@ -48,12 +48,16 @@ export async function getChart(symbol, interval = '1d') {
     symbol: sym, interval, currency: m.currency, name: m.longName || m.shortName || sym,
     price: m.regularMarketPrice ?? bars.at(-1)?.c, prevClose: (interval === '1d' && bars.length > 1 ? bars[bars.length - 2].c : null) ?? m.previousClose ?? m.chartPreviousClose,
     high52: m.fiftyTwoWeekHigh, low52: m.fiftyTwoWeekLow, exchange: m.fullExchangeName, bars,
+    marketTime: m.regularMarketTime ? m.regularMarketTime * 1000 : null, fetchedAt: Date.now(),
+    source: 'Yahoo Finance chart API (NSE prices, delayed about 15 minutes in market hours)',
+    firstBar: bars[0]?.t ?? null, lastBar: bars.at(-1)?.t ?? null,
   };
 }
 
 const TYPES = ['annualEBIT', 'annualTotalAssets', 'annualCurrentLiabilities', 'annualStockholdersEquity', 'annualNetIncome',
   'trailingNetIncome', 'annualOrdinarySharesNumber', 'annualTotalDebt', 'annualOperatingRevenue', 'annualTotalRevenue',
-  'annualOperatingCashFlow', 'annualPretaxIncome', 'annualInterestExpense', 'annualCashAndCashEquivalents', 'annualFreeCashFlow'];
+  'annualOperatingCashFlow', 'annualPretaxIncome', 'annualInterestExpense', 'annualCashAndCashEquivalents', 'annualFreeCashFlow',
+  'annualCapitalExpenditure', 'quarterlyOperatingRevenue', 'quarterlyTotalRevenue', 'quarterlyNetIncome', 'quarterlyEBIT'];
 
 export async function getFundamentals(symbol, price) {
   const sym = ySymbol(symbol);
@@ -75,7 +79,8 @@ export async function getFundamentals(symbol, price) {
     for (const [t, arr] of Object.entries(S)) if (!/SharesNumber/.test(t)) arr.forEach((x) => { x.v *= fx; });
   }
   if (price == null) { try { price = (await getChart(sym, '1d')).price; } catch { /* ignore */ } }
-  return { ...computeMetrics(S, price), reportCurrency: cur || 'INR', fx: cur ? fx : null };
+  return { ...computeMetrics(S, price), reportCurrency: cur || 'INR', fx: cur ? fx : null, fetchedAt: Date.now(),
+    source: 'Yahoo Finance fundamentals time series (company filings as standardised by Yahoo)' };
 }
 
 const lastV = (a) => (a && a.length ? a[a.length - 1].v : null);
@@ -114,6 +119,17 @@ export function computeMetrics(S, price) {
     netMargin: lastV(ni) != null && lastV(rev) ? lastV(ni) / lastV(rev) : null,
     salesCagr3: cagr(rev, 3), profitCagr3: cagr(ni, 3), cfoToProfit: lastV(S.annualOperatingCashFlow) && lastV(ni) ? lastV(S.annualOperatingCashFlow) / lastV(ni) : null,
     lastFY: lastV(ni) != null ? ni[ni.length - 1].d : null, history,
+    fcf: lastV(S.annualFreeCashFlow), capex: lastV(S.annualCapitalExpenditure), cfo: lastV(S.annualOperatingCashFlow),
+    cash: lastV(S.annualCashAndCashEquivalents), debt, ebit: lastV(ebit),
+    operatingMargin: lastV(ebit) != null && lastV(rev) ? lastV(ebit) / lastV(rev) : null,
+    interestCoverage: lastV(ebit) != null && lastV(S.annualInterestExpense) > 0 ? lastV(ebit) / lastV(S.annualInterestExpense) : null,
+    ev: price && shares ? price * shares + (debt || 0) - (lastV(S.annualCashAndCashEquivalents) || 0) : null,
+    evEbit: price && shares && lastV(ebit) > 0 ? (price * shares + (debt || 0) - (lastV(S.annualCashAndCashEquivalents) || 0)) / lastV(ebit) : null,
+    salesCagr5: cagr(rev, 5), profitCagr5: cagr(ni, 5), salesGrowth1: cagr(rev, 1), profitGrowth1: cagr(ni, 1),
+    ttmAsOf: S.trailingNetIncome?.length ? S.trailingNetIncome[S.trailingNetIncome.length - 1].d : null,
+    quarters: (() => { const qr = S.quarterlyOperatingRevenue?.length ? S.quarterlyOperatingRevenue : S.quarterlyTotalRevenue, qn = S.quarterlyNetIncome || [], qe = S.quarterlyEBIT || [];
+      const ds = [...new Set([...(qr || []), ...qn].map((x) => x.d))].sort().slice(-6);
+      return ds.map((d) => ({ period: d, revenue: atYear(qr, d), netIncome: atYear(qn, d), ebit: atYear(qe, d) })); })(),
     isFinancial: lastV(ebit) == null && (S.annualInterestExpense?.length > 0),
   };
 }
@@ -131,4 +147,27 @@ export function qualityScore(f) {
   const known = pts.filter((p) => p.ok !== null), score = known.filter((p) => p.ok).length;
   const ratio = known.length ? score / known.length : 0;
   return { points: pts, score, out: known.length, grade: ratio >= 0.8 ? 'Strong' : ratio >= 0.55 ? 'Good' : ratio >= 0.35 ? 'Average' : 'Weak' };
+}
+
+// Transparent scorecard by dimension. Each score is the share of simple checks passed (0-100), or null when data is missing.
+export function scorecard(f) {
+  const P = (v, d = 1) => (v == null || !isFinite(v) ? 'n/a' : (v * 100).toFixed(d) + '%');
+  const N = (v, d = 1) => (v == null || !isFinite(v) ? 'n/a' : (+v).toFixed(d));
+  const dim = (name, checks, limits) => {
+    const known = checks.filter((c) => c.ok !== null);
+    return { name, score: known.length ? Math.round(100 * known.filter((c) => c.ok).length / known.length) : null, checks, limits, period: f.lastFY || null };
+  };
+  const c = (text, v, test, show) => ({ text, value: show, ok: v == null || !isFinite(v) ? null : !!test(v) });
+  const fin = f.isFinancial;
+  const dims = [
+    dim('Growth', [c('Sales growth 3y ≥ 10% a year', f.salesCagr3, (v) => v >= 0.1, P(f.salesCagr3)), c('Profit growth 3y ≥ 10% a year', f.profitCagr3, (v) => v >= 0.1, P(f.profitCagr3)), c('Profit grew in the latest year', f.profitGrowth1, (v) => v > 0, P(f.profitGrowth1))], 'Based on annual figures only; one-off items are not adjusted.'),
+    dim('Profitability', [c('ROE ≥ 15%', f.roe, (v) => v >= 0.15, P(f.roe)), ...(fin ? [] : [c('ROCE ≥ 15%', f.roce, (v) => v >= 0.15, P(f.roce)), c('Operating margin ≥ 12%', f.operatingMargin, (v) => v >= 0.12, P(f.operatingMargin))]), c('Net margin ≥ 8%', f.netMargin, (v) => v >= 0.08, P(f.netMargin))], fin ? 'Bank or lender: ROCE and operating margin do not apply. NIM, GNPA and capital adequacy are not available from this source.' : 'ROCE uses total assets minus current liabilities.'),
+    dim('Balance sheet', fin ? [] : [c('Debt/equity ≤ 1', f.debtToEquity, (v) => v <= 1, N(f.debtToEquity, 2)), c('Interest cover ≥ 4×', f.interestCoverage, (v) => v >= 4, N(f.interestCoverage) + '×')], fin ? 'Not scored for banks and lenders: leverage is their business model. Asset-quality data is unavailable.' : 'Total debt includes lease liabilities where Yahoo reports them.'),
+    dim('Cash flow', fin ? [] : [c('Cash from operations ≥ 80% of profit', f.cfoToProfit, (v) => v >= 0.8, N(f.cfoToProfit, 2) + '×'), c('Free cash flow positive', f.fcf, (v) => v > 0, f.fcf == null ? 'n/a' : '₹' + Math.round(f.fcf / 1e7).toLocaleString('en-IN') + ' Cr')], fin ? 'Not scored for banks and lenders: operating cash flow is not meaningful for them.' : 'Latest financial year only.'),
+    dim('Valuation', [c('PE between 0 and 40', f.pe, (v) => v > 0 && v <= 40, N(f.pe)), c('PE below 3y profit growth × 2 (PEG ≤ 2)', f.pe > 0 && f.profitCagr3 > 0 ? f.pe / (f.profitCagr3 * 100) : null, (v) => v <= 2, f.pe > 0 && f.profitCagr3 > 0 ? N(f.pe / (f.profitCagr3 * 100), 2) : 'n/a')], 'No historical valuation bands or peer comparison: no verified source available.'),
+  ];
+  const scored = dims.filter((d) => d.score != null);
+  const total = scored.length ? Math.round(scored.reduce((a, d) => a + d.score, 0) / scored.length) : null;
+  return { dims, total, grade: total == null ? 'Unavailable' : total >= 75 ? 'Strong' : total >= 55 ? 'Good' : total >= 35 ? 'Average' : 'Weak',
+    unavailable: ['Governance / ownership (shareholding, promoter pledge)', 'Earnings momentum (analyst estimates, guidance)', 'Sector-relative strength (no sector classification in the feed)'] };
 }

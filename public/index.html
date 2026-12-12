@@ -15,16 +15,22 @@
       <span>WaveFolio</span>
     </a>
     <div class="search">
-      <input id="q" type="search" placeholder="Search any NSE stock — e.g. TCS, Reliance, ICICI Bank" autocomplete="off" spellcheck="false" aria-label="Search stock">
+      <input id="q" type="search" placeholder="Search NSE stock: TCS, Reliance, NSE:INFY   ( / )" autocomplete="off" spellcheck="false" aria-label="Search stock">
       <ul id="sugg" class="sugg" role="listbox" hidden></ul>
     </div>
-    <nav class="nav"><a href="#/">Screener</a><a href="#/about">Method</a></nav>
+    <nav class="nav" aria-label="Main">
+      <a href="#/">Screener</a><a href="#/watchlist">Watchlist</a><a href="#/alerts">Alerts<span id="alert-n" class="abadge" hidden></span></a><a href="#/about">Methodology</a><a href="#/sources">Data sources</a>
+    </nav>
+    <label class="pref" title="Timeframe opened first on a stock page">Default chart
+      <select id="pref-tf" aria-label="Default chart timeframe"><option value="1d">Daily</option><option value="1wk">Weekly</option><option value="1mo">Monthly</option></select>
+    </label>
   </header>
+  <div class="statusbar"><span id="mkt" aria-live="polite"></span><span class="disc">Research tool only. Not investment advice. Prices are delayed or end-of-day, never real-time.</span></div>
 
   <main id="app"></main>
 
   <footer class="foot">
-    <p>Personal research tool. Wave counts are automated and probability-based; they are not investment advice. Prices and financials: Yahoo Finance (delayed). Stock list: NSE.</p>
+    <p><b>Research tool, not investment advice.</b> Wave counts are produced by an automated rule engine and are probability-based readings, not predictions or recommendations. Nothing here is a buy or sell call. Prices and financial statements come from Yahoo Finance (delayed or end-of-day); the stock list comes from NSE. Check figures against company filings before acting. See <a href="#/about">Methodology</a> and <a href="#/sources">Data sources</a>.</p>
   </footer>
 
   <script src="vendor/lightweight-charts.standalone.production.js"></script>
