@@ -165,6 +165,53 @@
     };
   }
 
+  // Impulse still in progress. P = confirmed pivots 0,1,2,3 (wave 4 running) or 0,1,2,3,4 (wave 5 running).
+  function impulseLive(b, P) {
+    const L = legs(P), [w1, w2, w3, w4] = L, d = w1.dir, last = b.length - 1, n = P.length;
+    const r2 = w2.size / w1.size, lastP = P[n - 1];
+    const rules = [
+      R('Wave 2 ≤ 61.8% of wave 1', r2 <= 0.658, pct(r2)),
+      R('Wave 3 passes the end of wave 1', d === 1 ? P[3].p > P[1].p : P[3].p < P[1].p, ''),
+      R('Wave 3 longer than wave 1 (cannot be the shortest)', w3.size > w1.size, `1=${fmt(w1.size)} 3=${fmt(w3.size)}`),
+      R('Wave 2 longer than wave 1 in time (course)', w2.bars >= w1.bars, `${w2.bars} vs ${w1.bars} bars`, 'guideline'),
+      R('Similarity & balance', sbOK(w1, w2) && sbOK(w2, w3), '', 'guideline'),
+    ];
+    // extreme of the running leg
+    const legDir = n === 4 ? -d : d; let lp = null;
+    for (let j = lastP.i + 1; j <= last; j++) { const v = legDir === 1 ? b[j].h : b[j].l; if (!lp || (legDir === 1 ? v > lp.p : v < lp.p)) lp = { i: j, p: v }; }
+    if (!lp) return null;
+    if (n === 4) {
+      const r4 = Math.abs(lp.p - P[3].p) / w3.size, overlap = d === 1 ? lp.p <= P[1].p : lp.p >= P[1].p;
+      rules.push(R('Wave 4 stays out of wave 1\'s zone', !overlap, overlap ? 'overlap' : `clear of ${fmt(P[1].p)}`));
+      rules.push(R('Wave 4 retraces ≤ 61.8% of wave 3 so far', r4 <= 0.658, pct(r4)));
+      rules.push(R('Alternation: wave 4 should differ from wave 2 in time', null, `wave 2 took ${w2.bars} bars; wave 4 so far ${last - P[3].i}`, 'guideline'));
+      if (!rules.filter((x) => x.kind === 'rule').every((x) => x.ok)) return null;
+      const t1 = P[3].p, t2 = lp.p + d * w1.size;
+      return {
+        type: 'W4', name: 'Impulse: wave 4 pullback under way', dir: d, end: P[3].i, P, labels: ['0', '1', '2', '3'], rules, invalid: false, stage1: false, stage2: false,
+        pastT1: false, livePt: lp, liveLabel: '4',
+        levels: { invalidation: P[1].p, t1, t2 }, line: null,
+        text: `Waves 1, 2 and 3 are done (${P.map((x) => fmt(x.p)).join(' → ')}). Wave 4 is correcting; it must hold above the end of wave 1 (${fmt(P[1].p)})${d === 1 ? '' : ' (below, for a down move)'}. Wave 5 should then retest the wave-3 end (${fmt(t1)}) and can reach about ${fmt(t2)} if it equals wave 1.`,
+      };
+    }
+    const overlap = d === 1 ? P[4].p <= P[1].p : P[4].p >= P[1].p, r4 = w4.size / w3.size;
+    rules.push(R('Wave 4 stays out of wave 1\'s zone', !overlap, overlap ? 'overlap → terminal only' : 'clear'));
+    rules.push(R('Wave 4 retraces ≤ 61.8% of wave 3', r4 <= 0.658, pct(r4)));
+    rules.push(R('Wave 4 longer than wave 3 in time (course)', w4.bars > w3.bars, `${w4.bars} vs ${w3.bars}`, 'guideline'));
+    const r5 = Math.abs(lp.p - P[4].p) / w4.size;
+    rules.push(R('Wave 5 ≥ 38.2% of wave 4', r5 >= 0.382 ? true : null, pct(r5) + ' so far', 'confirmation'));
+    if (!rules.filter((x) => x.kind === 'rule').every((x) => x.ok)) return null;
+    const invalid = firstBeyond(b, P[4].i, P[4].p, -d, last) >= 0;
+    const t1 = P[4].p + d * w1.size, t2 = P[4].p + d * 0.618 * Math.abs(P[3].p - P[0].p);
+    const a = Math.min(t1 * d, t2 * d) * d, z = Math.max(t1 * d, t2 * d) * d;
+    return {
+      type: 'W5', name: 'Impulse: wave 5 under way', dir: d, end: P[4].i, P, labels: ['0', '1', '2', '3', '4'], rules, invalid, stage1: false, stage2: false,
+      pastT1: d === 1 ? b[last].c >= a : b[last].c <= a, livePt: lp, liveLabel: '5',
+      levels: { invalidation: P[4].p, t1: a, t2: z }, line: [P[2], P[4]],
+      text: `Waves 1 to 4 are done (${P.map((x) => fmt(x.p)).join(' → ')}). Wave 5 is running: usual targets are wave 5 = wave 1 (${fmt(t1)}) and 61.8% of waves 1–3 (${fmt(t2)}). This is the last leg of the trend; a larger correction follows.`,
+    };
+  }
+
   function triangle(b, P) {
     const L = legs(P), [A, B, C, D, E] = L, rb = B.size / A.size;
     let n50 = 0; for (let q = 1; q < 5; q++) if (L[q].size / L[q - 1].size >= 0.5) n50++;
@@ -230,6 +277,14 @@
     const combos = (k) => { const out = [], cur = []; const rec = (start) => { if (cur.length === k + 1) { if (cur[k] >= W.length - 4) out.push(cur.map((q) => W[q])); return; } for (let q = start; q < W.length; q++) { if (cur.length && !okSeg(cur[cur.length - 1], q)) continue; cur.push(q); rec(q + 1); cur.pop(); } }; rec(0); return out; };
     for (const P of combos(3)) add(correction(bars, P), 'c');
     for (const P of combos(5)) { add(impulseDone(bars, P), 'c'); add(triangle(bars, P), 'c'); }
+    // impulses still in progress: the pattern must end at the latest confirmed pivot
+    const endsNow = (P) => P[P.length - 1] === W[W.length - 1];
+    for (const P of combos(3)) if (endsNow(P)) add(impulseLive(bars, P), 'c');
+    for (const P of combos(4)) if (endsNow(P)) add(impulseLive(bars, P), 'c');
+    for (const dg of degrees) {
+      const pv = dg.piv, m = pv.length;
+      if (dg.di === 1 && m >= 5) { add(impulseLive(bars, pv.slice(m - 4)), 'd'); add(impulseLive(bars, pv.slice(m - 5)), 'd'); }
+    }
     for (const dg of degrees) {
       const piv = dg.piv, n = piv.length;
       if (n >= 4) add(waveThree(bars, piv, n - 1), 'd'); add(diametric(bars, piv, n - 1), 'd');
@@ -237,11 +292,15 @@
     // de-duplicate identical pivot sets found at several degrees
     const seen = new Set(), uniq = cands.filter((c) => { const k = c.type + c.P.map((x) => x.i).join(','); if (seen.has(k)) return false; seen.add(k); return true; });
     const last = bars.length - 1;
-    uniq.forEach((c) => { c.done = c.levels.t2 != null && c.type !== 'W3' && firstBeyond(bars, c.end, c.levels.t2, c.dir, last) >= 0; });
+    uniq.forEach((c) => { c.done = c.levels.t2 != null && ['CORR', 'IMP', 'TRI'].includes(c.type) && firstBeyond(bars, c.end, c.levels.t2, c.dir, last) >= 0; });
     let valid = uniq.filter((c) => !c.invalid && !c.done);
     if (!valid.length) valid = uniq.filter((c) => !c.invalid).sort((a, b) => b.end - a.end).slice(0, 1);
-    const pri = (c) => (c.type === 'CORR' && c.dir === 1 && c.stage1 && !c.pastT1 ? 9 : c.type === 'DIA' ? 1 : 5);
+    const pri = (c) => (c.type === 'CORR' && c.dir === 1 && c.stage1 && !c.pastT1 ? 9 : c.type === 'DIA' ? 1 : c.type === 'TRI' ? 4 : 5);
     valid.sort((a, b) => (pri(b) - pri(a)) || (b.end - a.end) || (b.span - a.span));
+    valid.forEach((c) => {
+      c.now = nowOf(c);
+      if (c.type === 'W3' && !c.livePt) { let lp = null; for (let j = c.end + 1; j <= last; j++) { const v = c.dir === 1 ? bars[j].h : bars[j].l; if (!lp || (c.dir === 1 ? v > lp.p : v < lp.p)) lp = { i: j, p: v }; } c.livePt = lp; c.liveLabel = '3'; }
+    });
     const primary = valid[0] || null, alternates = valid.slice(1, 3);
     const piv = degrees[1].piv, live = degrees[1].live;
     const close = bars[bars.length - 1].c;
@@ -249,6 +308,19 @@
       interval, name: cfg.name, threshold: thr[thr.length - 1], degrees, pivots: piv, live, cloud, ich,
       primary, alternates, close, bias: biasOf(primary, cloud, close),
     };
+  }
+
+  // Plain-language "where are we now" line
+  function nowOf(p) {
+    const up = p.dir === 1;
+    if (p.done) return 'Last pattern finished and hit its targets. A new structure is forming';
+    if (p.type === 'W3') return `Wave 3 of a 5-wave ${up ? 'rise' : 'fall'}`;
+    if (p.type === 'W4') return `Wave 4 pullback inside a 5-wave ${up ? 'rise' : 'fall'} (wave 5 still to come)`;
+    if (p.type === 'W5') return `Wave 5, the last leg of a 5-wave ${up ? 'rise' : 'fall'}`;
+    if (p.type === 'IMP') return `All 5 waves ${up ? 'down' : 'up'} are complete. Now in the ${up ? 'bounce' : 'pullback'} that corrects them`;
+    if (p.type === 'CORR') return `A-B-C correction ${up ? 'down' : 'up'} is complete. Now in the first leg of the next move ${up ? 'up' : 'down'}`;
+    if (p.type === 'TRI') return `Triangle (A-B-C-D-E) is complete. Now in the thrust ${up ? 'up' : 'down'} out of it`;
+    return `Inside a sideways diametric, leg ${p.labels[p.labels.length - 1]} done`;
   }
 
   // Signal policy from the backtest: only "completed zigzag/flat, long, stage 1 met, not past T1" is a tested Buy.
@@ -262,6 +334,8 @@
     }
     if (p.type === 'CORR' && p.dir === -1) return { label: p.stage1 ? 'Bearish' : 'Caution', tone: 'bear', tested: false, why: 'An upward correction has ended — the larger trend points down. Short signals did not beat random entries in the backtest.' };
     if (p.type === 'W3') return { label: p.dir === 1 ? 'Bullish (wave 3)' : 'Bearish (wave 3)', tone: p.dir === 1 ? 'bull' : 'bear', tested: false, why: 'Trend wave in progress. Wave-3 entries were no better than random in the backtest — hold, don\'t add aggressively.' };
+    if (p.type === 'W4') return { label: p.dir === 1 ? 'Uptrend, wave 4 dip' : 'Downtrend, wave 4 bounce', tone: p.dir === 1 ? 'bull' : 'bear', tested: false, why: 'Wave 4 is a pause inside the trend; one more leg (wave 5) is expected. This entry was not part of the backtest, so treat it as context.' };
+    if (p.type === 'W5') return { label: p.dir === 1 ? 'Late uptrend (wave 5)' : 'Late downtrend (wave 5)', tone: p.dir === 1 ? 'bull' : 'bear', tested: false, why: 'Wave 5 is the final leg. Do not add here; watch for the 2-4 line to break, which signals the trend is over.' };
     if (p.type === 'IMP') return { label: p.dir === 1 ? 'Bounce expected' : 'Pullback expected', tone: p.dir === 1 ? 'bull' : 'bear', tested: false, why: 'Five waves complete — a correction against them should follow.' };
     if (p.type === 'TRI') return { label: p.dir === 1 ? 'Thrust up expected' : 'Thrust down expected', tone: p.dir === 1 ? 'bull' : 'bear', tested: false, why: 'Triangle complete. Triangle thrusts did not beat random entries in the backtest.' };
     return { label: 'Range-bound', tone: 'neutral', tested: false, why: 'Sideways diametric — trade the range or wait for it to complete.' };

@@ -131,3 +131,7 @@ td .nm { color: var(--muted); margin-left: 8px; }
   main { padding: 16px 14px 30px; }
   #chart { height: 380px; }
 }
+
+.nowline { font-size: 13px; color: var(--accent); margin: -2px 0 6px; }
+.nowbox { margin: 0 0 10px; padding: 9px 11px; border-radius: 9px; background: rgba(34,211,238,.08); border: 1px solid rgba(34,211,238,.35); font-weight: 600; }
+.nowbox span { display: block; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin-bottom: 2px; }

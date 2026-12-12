@@ -289,6 +289,7 @@
       return `<div class="card tfcard ${t === view.tf ? 'on' : ''}" data-t="${t}">
         <div class="vrow" style="justify-content:space-between"><span class="tfn">${r.name}</span><span class="badge t-${b.tone} bg-${b.tone}">${esc(b.label)}${b.tested ? ' ✓' : ''}</span></div>
         <div class="pat">${p ? esc(p.name) : 'No clear pattern'}</div>
+        ${p && p.now ? `<div class="nowline">Now in: ${esc(p.now)}</div>` : ''}
         <div class="lv">${p ? [lv.invalidation != null ? `Invalidation ${fmt(lv.invalidation)}` : '', lv.t1 != null ? `T1 ${fmt(lv.t1)}` : '', lv.t2 != null ? `T2 ${fmt(lv.t2)}` : '', lv.rangeLow != null ? `Range ${fmt(lv.rangeLow)}–${fmt(lv.rangeHigh)}` : ''].filter(Boolean).join(' · ') : esc(r.cloud.text)}</div>
       </div>`;
     }).join('');
@@ -329,6 +330,7 @@
     $('#scenario').innerHTML = `<h3>${r.name} scenario${view.scen ? ' — alternate ' + view.scen : ''}</h3>
       ${b ? `<div style="margin-bottom:8px"><span class="badge t-${b.tone} bg-${b.tone}">${esc(b.label)}${b.tested ? ' · backtested' : ''}</span></div>` : ''}
       <p class="scenario-text"><b>${p ? esc(p.name) : 'No rule-valid pattern'}</b></p>
+      ${p && p.now ? `<p class="nowbox"><span>Now in</span>${esc(p.now)}</p>` : ''}
       <p class="scenario-text">${p ? esc(p.text) : 'No pattern that passes the hard rules ends near the current price. The market is most likely inside a larger complex correction.'}</p>
       ${b ? `<p class="scenario-text muted">${esc(b.why)}</p>` : ''}
       <p class="dim" style="font-size:12px;margin:0">Ichimoku: price ${esc(r.cloud.text)}. Swing size ${r.threshold.toFixed(1)}% (×1.8 for the larger degree).</p>`;
@@ -380,6 +382,12 @@
     if (p) {
       const wl = ch.addLineSeries({ color: '#22d3ee', lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
       wl.setData(dedupe(p.P.map((q) => ({ time: T[q.i], value: q.p }))));
+      if (p.livePt && p.livePt.i > p.P[p.P.length - 1].i) {
+        const e = p.P[p.P.length - 1], lv2 = ch.addLineSeries({ color: '#22d3ee', lineWidth: 2, lineStyle: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+        lv2.setData([{ time: T[e.i], value: e.p }, { time: T[p.livePt.i], value: p.livePt.p }]);
+        const hi = p.livePt.p > e.p;
+        markers.push({ time: T[p.livePt.i], position: hi ? 'aboveBar' : 'belowBar', color: '#fbbf24', shape: hi ? 'arrowDown' : 'arrowUp', text: p.liveLabel + ' (now)' });
+      }
       p.P.forEach((q, k) => {
         const nb = p.P[k + 1] || p.P[k - 1], high = nb ? q.p > nb.p : true;
         markers.push({ time: T[q.i], position: high ? 'aboveBar' : 'belowBar', color: '#22d3ee', shape: high ? 'arrowDown' : 'arrowUp', text: p.labels[k] });
