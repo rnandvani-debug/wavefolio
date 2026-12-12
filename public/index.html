@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WaveFolio — NEoWave + fundamentals for NSE stocks</title>
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f172a'/%3E%3Cpath d='M4 22 L10 12 L14 18 L20 7 L28 20' stroke='%2322d3ee' stroke-width='3' fill='none' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#/">
+      <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#0f172a"/><path d="M4 22 L10 12 L14 18 L20 7 L28 20" stroke="#22d3ee" stroke-width="3" fill="none" stroke-linejoin="round"/></svg>
+      <span>WaveFolio</span>
+    </a>
+    <div class="search">
+      <input id="q" type="search" placeholder="Search any NSE stock — e.g. TCS, Reliance, ICICI Bank" autocomplete="off" spellcheck="false" aria-label="Search stock">
+      <ul id="sugg" class="sugg" role="listbox" hidden></ul>
+    </div>
+    <nav class="nav"><a href="#/">Screener</a><a href="#/about">Method</a></nav>
+  </header>
+
+  <main id="app"></main>
+
+  <footer class="foot">
+    <p>Personal research tool. Wave counts are automated and probability-based; they are not investment advice. Prices and financials: Yahoo Finance (delayed). Stock list: NSE.</p>
+  </footer>
+
+  <script src="vendor/lightweight-charts.standalone.production.js"></script>
+  <script src="neowave.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

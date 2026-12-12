@@ -1,0 +1,12 @@
+{
+  "name": "wavefolio",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "NEoWave + fundamentals screener for NSE stocks (Netlify site)",
+  "scripts": {
+    "build": "node scripts/build-universe.mjs",
+    "dev": "netlify dev"
+  },
+  "engines": { "node": ">=20" }
+}
