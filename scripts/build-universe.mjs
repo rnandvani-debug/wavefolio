@@ -10,7 +10,7 @@ const stage = (bars, tf) => { try { return NW.stageOf(NW.analyze(bars, tf)); } c
 const OUT = new URL('../public/data/universe.json', import.meta.url);
 const LIMIT = +(process.env.UNIVERSE_LIMIT || 0);
 const BUDGET = (+(process.env.UNIVERSE_BUDGET_MIN || 11)) * 60e3;
-const CONC = 6;
+const CONC = 10;
 const t0 = Date.now();
 
 async function nseList() {
@@ -26,6 +26,13 @@ async function nseList() {
 
 let old = { stocks: [] };
 try { old = JSON.parse(await fs.readFile(OUT, 'utf8')); } catch { /* first run */ }
+// Builds start from the repo copy each time, so carry progress forward from the copy already live on the site.
+if (process.env.URL) {
+  try {
+    const r = await fetch(process.env.URL + '/data/universe.json', { headers: { 'Cache-Control': 'no-cache' } });
+    if (r.ok) { const liveU = await r.json(); if ((liveU.stocks || []).length >= old.stocks.length) { old = liveU; console.log('Seeded from live site:', liveU.stocks.length, 'stocks'); } }
+  } catch { /* ignore */ }
+}
 const prev = new Map(old.stocks.map((x) => [x.s, x]));
 
 let list;

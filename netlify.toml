@@ -6,7 +6,7 @@
 
 [build.environment]
   NODE_VERSION = "20"
-  UNIVERSE_BUDGET_MIN = "11"
+  UNIVERSE_BUDGET_MIN = "12"
 
 [functions]
   node_bundler = "esbuild"
