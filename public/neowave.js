@@ -212,6 +212,33 @@
     };
   }
 
+  // Wave 1 done, wave 2 pulling back now. pts = confirmed pivots; the last two are 0 and 1, the live leg is wave 2.
+  function waveTwo(b, pts) {
+    const n = pts.length; if (n < 3) return null;
+    const Pm = pts[n - 3], P = pts.slice(n - 2), last = b.length - 1;
+    const [w1] = legs(P), d = w1.dir, prevBars = Math.max(1, P[0].i - Pm.i);
+    let fast = false; for (let j = P[0].i + 1; j <= Math.min(P[1].i, P[0].i + prevBars); j++) if (d === 1 ? b[j].h >= Pm.p : b[j].l <= Pm.p) { fast = true; break; }
+    let lp = null; for (let j = P[1].i + 1; j <= last; j++) { const v = d === 1 ? b[j].l : b[j].h; if (!lp || (d === 1 ? v < lp.p : v > lp.p)) lp = { i: j, p: v }; }
+    if (!lp) return null;
+    const r = Math.abs(lp.p - P[1].p) / w1.size, bars2 = last - P[1].i;
+    const rules = [
+      R('Point 0: prior swing retraced faster than it formed (course)', fast, fast ? 'yes' : 'no'),
+      R('Wave 2 retraces ≤ 61.8% of wave 1', r <= 0.658, pct(r)),
+      R('Wave 2 has retraced at least 23.6%', r >= 0.236, pct(r)),
+      R('Wave 2 has taken at least wave 1\'s time (course)', bars2 >= w1.bars ? true : null, `${bars2} vs ${w1.bars} bars`, 'confirmation'),
+      R('Wave 3 confirmed: price passes the end of wave 1', null, `needs ${fmt(P[1].p)}`, 'confirmation'),
+    ];
+    if (!rules.filter((x) => x.kind === 'rule').every((x) => x.ok)) return null;
+    const ripe = bars2 >= w1.bars && r >= 0.382;
+    const t1 = lp.p + d * w1.size * 1.618, t2 = lp.p + d * w1.size * 2.618;
+    return {
+      type: 'W2', name: ripe ? 'Wave 2 pullback, mature (wave 3 next)' : 'Wave 2 pullback, early', dir: d, end: P[1].i, P, labels: ['0', '1'], rules, invalid: false,
+      stage1: false, stage2: false, pastT1: false, ripe, livePt: lp, liveLabel: '2',
+      levels: { invalidation: P[0].p, trigger: P[1].p, t1, t2 }, line: null,
+      text: `Wave 1 ran ${fmt(P[0].p)} → ${fmt(P[1].p)}. Wave 2 has pulled back ${pct(r)} of it in ${bars2} bars (wave 1 took ${w1.bars}). ${ripe ? 'Price and time are both enough for wave 2 to end here.' : 'Wave 2 usually needs more time or depth before it ends.'} Wave 3 is confirmed above ${fmt(P[1].p)}; from the current wave-2 extreme it would target ${fmt(t1)} (161.8%) and ${fmt(t2)} (261.8%). The count fails below ${fmt(P[0].p)}.`.replace('fails below', d === 1 ? 'fails below' : 'fails above').replace('confirmed above', d === 1 ? 'confirmed above' : 'confirmed below'),
+    };
+  }
+
   function triangle(b, P) {
     const L = legs(P), [A, B, C, D, E] = L, rb = B.size / A.size;
     let n50 = 0; for (let q = 1; q < 5; q++) if (L[q].size / L[q - 1].size >= 0.5) n50++;
@@ -287,7 +314,7 @@
     }
     for (const dg of degrees) {
       const piv = dg.piv, n = piv.length;
-      if (n >= 4) add(waveThree(bars, piv, n - 1), 'd'); add(diametric(bars, piv, n - 1), 'd');
+      if (n >= 4) add(waveThree(bars, piv, n - 1), 'd'); add(waveTwo(bars, piv), 'd'); add(diametric(bars, piv, n - 1), 'd');
     }
     // de-duplicate identical pivot sets found at several degrees
     const seen = new Set(), uniq = cands.filter((c) => { const k = c.type + c.P.map((x) => x.i).join(','); if (seen.has(k)) return false; seen.add(k); return true; });
@@ -295,7 +322,7 @@
     uniq.forEach((c) => { c.done = c.levels.t2 != null && ['CORR', 'IMP', 'TRI'].includes(c.type) && firstBeyond(bars, c.end, c.levels.t2, c.dir, last) >= 0; });
     let valid = uniq.filter((c) => !c.invalid && !c.done);
     if (!valid.length) valid = uniq.filter((c) => !c.invalid).sort((a, b) => b.end - a.end).slice(0, 1);
-    const pri = (c) => (c.type === 'CORR' && c.dir === 1 && c.stage1 && !c.pastT1 ? 9 : c.type === 'DIA' ? 1 : c.type === 'TRI' ? 4 : 5);
+    const pri = (c) => (c.type === 'CORR' && c.dir === 1 && c.stage1 && !c.pastT1 ? 9 : c.type === 'DIA' ? 1 : c.type === 'W2' ? (c.ripe ? 5 : 2) : c.type === 'TRI' ? 4 : 5);
     valid.sort((a, b) => (pri(b) - pri(a)) || (b.end - a.end) || (b.span - a.span));
     valid.forEach((c) => {
       c.now = nowOf(c);
@@ -314,6 +341,7 @@
   function nowOf(p) {
     const up = p.dir === 1;
     if (p.done) return 'Last pattern finished and hit its targets. A new structure is forming';
+    if (p.type === 'W2') return `Wave 2 pullback after a first leg ${up ? 'up' : 'down'}${p.ripe ? '. It has enough depth and time to end, so wave 3 may start soon' : '. Still early'}`;
     if (p.type === 'W3') return `Wave 3 of a 5-wave ${up ? 'rise' : 'fall'}`;
     if (p.type === 'W4') return `Wave 4 pullback inside a 5-wave ${up ? 'rise' : 'fall'} (wave 5 still to come)`;
     if (p.type === 'W5') return `Wave 5, the last leg of a 5-wave ${up ? 'rise' : 'fall'}`;
@@ -334,6 +362,9 @@
     }
     if (p.type === 'CORR' && p.dir === -1) return { label: p.stage1 ? 'Bearish' : 'Caution', tone: 'bear', tested: false, why: 'An upward correction has ended — the larger trend points down. Short signals did not beat random entries in the backtest.' };
     if (p.type === 'W3') return { label: p.dir === 1 ? 'Bullish (wave 3)' : 'Bearish (wave 3)', tone: p.dir === 1 ? 'bull' : 'bear', tested: false, why: 'Trend wave in progress. Wave-3 entries were no better than random in the backtest — hold, don\'t add aggressively.' };
+    if (p.type === 'W2') return p.dir === 1
+      ? { label: p.ripe ? 'Watch: wave 3 may start' : 'Wave 2 dip (early)', tone: 'watch', tested: false, why: `Wave 2 pullback. Wave 3 is confirmed only above ${fmt(p.levels.trigger)}; the count fails below ${fmt(p.levels.invalidation)}. Wave-3 entries did not beat random entries in the backtest, so this is a watchlist signal, not a tested buy.` }
+      : { label: p.ripe ? 'Caution: wave 3 down may start' : 'Wave 2 bounce (early)', tone: 'bear', tested: false, why: `Wave 2 bounce inside a new decline. Wave 3 down is confirmed below ${fmt(p.levels.trigger)}.` };
     if (p.type === 'W4') return { label: p.dir === 1 ? 'Uptrend, wave 4 dip' : 'Downtrend, wave 4 bounce', tone: p.dir === 1 ? 'bull' : 'bear', tested: false, why: 'Wave 4 is a pause inside the trend; one more leg (wave 5) is expected. This entry was not part of the backtest, so treat it as context.' };
     if (p.type === 'W5') return { label: p.dir === 1 ? 'Late uptrend (wave 5)' : 'Late downtrend (wave 5)', tone: p.dir === 1 ? 'bull' : 'bear', tested: false, why: 'Wave 5 is the final leg. Do not add here; watch for the 2-4 line to break, which signals the trend is over.' };
     if (p.type === 'IMP') return { label: p.dir === 1 ? 'Bounce expected' : 'Pullback expected', tone: p.dir === 1 ? 'bull' : 'bear', tested: false, why: 'Five waves complete — a correction against them should follow.' };
@@ -353,6 +384,14 @@
     return { label: 'NEUTRAL', tone: 'neutral', text: 'Timeframes disagree or no clean pattern — no action.' };
   }
 
-  const api = { analyze, overall, atrPct, ichimoku, zigzag, fmt, TF };
+  // Short stage code for lists: BUY, W2R (wave 2 mature), W2, W3, W4, W5, IMP, CORR, TRI, DIA, DONE, NONE + direction
+  function stageOf(r) {
+    if (!r || r.error) return null;
+    const p = r.primary; if (!p) return { c: 'NONE', d: 0, t: 'neutral', l: r.bias.label };
+    const c = p.done ? 'DONE' : r.bias.tested ? 'BUY' : p.type === 'W2' ? (p.ripe ? 'W2R' : 'W2') : p.type;
+    return { c, d: p.dir, t: r.bias.tone, l: r.bias.label };
+  }
+
+  const api = { analyze, overall, stageOf, atrPct, ichimoku, zigzag, fmt, TF };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.NeoWave = api;
 })(typeof window !== 'undefined' ? window : globalThis);

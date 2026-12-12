@@ -3,6 +3,9 @@
 // Env: UNIVERSE_LIMIT (test with a few symbols), UNIVERSE_BUDGET_MIN (stop early, keep old values; default 11).
 import fs from 'node:fs/promises';
 import { getFundamentals, getChart } from '../netlify/shared/yahoo.mjs';
+await import('../public/neowave.js'); // attaches globalThis.NeoWave
+const NW = globalThis.NeoWave;
+const stage = (bars, tf) => { try { return NW.stageOf(NW.analyze(bars, tf)); } catch { return null; } };
 
 const OUT = new URL('../public/data/universe.json', import.meta.url);
 const LIMIT = +(process.env.UNIVERSE_LIMIT || 0);
@@ -38,6 +41,9 @@ async function one({ s, n }) {
     const f = await getFundamentals(s, ch.price);
     const row = { s, n, p: r2(ch.price), pe: r2(f.pe), mc: f.marketCap ? Math.round(f.marketCap / 1e7) : null, roe: r4(f.roe), roce: r4(f.roce),
       de: r2(f.debtToEquity), pb: r2(f.pb), sg: r4(f.salesCagr3), pg: r4(f.profitCagr3), h52: r2(ch.high52), l52: r2(ch.low52), fin: f.isFinancial ? 1 : 0 };
+    // wave stage on daily (bars already fetched) and weekly charts
+    row.wd = stage(ch.bars, '1d');
+    try { row.ww = stage((await getChart(s, '1wk')).bars, '1wk'); } catch { row.ww = null; }
     out.set(s, row);
   } catch { failed++; if (!out.has(s)) out.set(s, { s, n }); }
   done++;
@@ -47,7 +53,8 @@ const r2 = (v) => (v == null || !isFinite(v) ? null : Math.round(v * 100) / 100)
 const r4 = (v) => (v == null || !isFinite(v) ? null : Math.round(v * 10000) / 10000);
 
 // refresh the stalest first so a time-boxed run still makes progress over several builds
-list.sort((a, b) => (prev.get(a.s)?.u || 0) - (prev.get(b.s)?.u || 0));
+const age = (x) => { const r = prev.get(x.s); return r && r.wd !== undefined ? r.u || 0 : 0; };
+list.sort((a, b) => age(a) - age(b));
 const queue = [...list];
 await Promise.all(Array.from({ length: CONC }, async () => {
   while (queue.length) {

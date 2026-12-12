@@ -97,9 +97,9 @@
   const COLS = [
     { k: 's', t: 'Stock' }, { k: 'p', t: 'Price', n: 1 }, { k: 'mc', t: 'MCap (₹ Cr)', n: 1 }, { k: 'pe', t: 'PE', n: 1 },
     { k: 'pb', t: 'PB', n: 1 }, { k: 'roe', t: 'ROE', n: 1, p: 1 }, { k: 'roce', t: 'ROCE', n: 1, p: 1 }, { k: 'de', t: 'D/E', n: 1 },
-    { k: 'sg', t: 'Sales 3y', n: 1, p: 1 }, { k: 'pg', t: 'Profit 3y', n: 1, p: 1 }, { k: 'pos', t: '52w pos', n: 1 }, { k: 'wave', t: 'Wave call' },
+    { k: 'sg', t: 'Sales 3y', n: 1, p: 1 }, { k: 'pg', t: 'Profit 3y', n: 1, p: 1 }, { k: 'pos', t: '52w pos', n: 1 }, { k: 'wd', t: 'Daily wave' }, { k: 'ww', t: 'Weekly wave' }, { k: 'wave', t: 'Overall' },
   ];
-  const scr = { sort: 'mc', asc: false, shown: 100, f: { pe0: true, roe: '', roce: '', pe: '', de: '', mc: '', txt: '', wl: false } };
+  const scr = { sort: 'mc', asc: false, shown: 100, f: { pe0: true, roe: '', roce: '', pe: '', de: '', mc: '', txt: '', wl: false, stage: '', stf: 'any' } };
   const scanned = new Map();
   async function screenerPage() {
     app.innerHTML = '<div class="loading">Loading stock list…</div>';
@@ -122,6 +122,19 @@
         <label>Max PE<input id="f-pe" type="number" value="${scr.f.pe}"></label>
         <label>Max D/E<input id="f-de" type="number" step="0.1" value="${scr.f.de}"></label>
         <label>Min MCap ₹ Cr<input id="f-mc" type="number" value="${scr.f.mc}"></label>
+        <label>Wave stage<select id="f-stage" style="width:230px">
+          <option value="">Any</option>
+          <option value="BUY">Buy setup (backtested)</option>
+          <option value="W2R">Wave 2 ending, wave 3 may start (up)</option>
+          <option value="W2">Wave 2 pullback, early (up)</option>
+          <option value="W3">Wave 3 under way (up)</option>
+          <option value="W4">Wave 4 dip, wave 5 to come (up)</option>
+          <option value="W5">Wave 5, late uptrend</option>
+          <option value="CORR">Correction done, waiting for trigger</option>
+          <option value="IMP">5 waves down complete, bounce due</option>
+          <option value="BEAR">Bearish counts</option>
+        </select></label>
+        <label>On chart<select id="f-stf"><option value="any">Daily or weekly</option><option value="wd">Daily</option><option value="ww">Weekly</option><option value="both">Both</option></select></label>
         <label class="chk"><input id="f-pe0" type="checkbox" ${scr.f.pe0 ? 'checked' : ''} ${hasF ? '' : 'disabled'}> PE &gt; 0 only</label>
         <label class="chk"><input id="f-wl" type="checkbox" ${scr.f.wl ? 'checked' : ''}> Watchlist</label>
         <button class="btn" id="scan" title="Runs the NEoWave analyzer on the first 40 rows">Scan waves (top 40)</button>
@@ -129,9 +142,12 @@
       <div class="tablewrap"><table><thead><tr>${COLS.map((c) => `<th data-k="${c.k}" class="${c.n ? 'n' : ''}">${c.t}</th>`).join('')}</tr></thead><tbody id="rows"></tbody></table></div>
       <div class="more" id="more"></div>
       ${universe.starter ? '<div class="note">Showing the Nifty 50 starter list. The first Netlify build loads every NSE stock with PE, ROE, ROCE and more. Stock pages already work for any NSE symbol: just type it in the search box.</div>' : ''}
-      <div class="note">“Wave call” fills in when you open a stock or press <b>Scan waves</b>. <b>BUY</b> appears only for the setup that beat random entries in the 10-year Nifty 50 backtest (completed zigzag/flat, 0-B line broken, price not yet past target 1).</div>`;
+      ${st.some((x) => x.wd) ? '' : '<div class="note">Wave stages for the whole list are calculated during each site build. They will appear after the next build finishes.</div>'}
+      <div class="note">“Overall” fills in when you open a stock or press <b>Scan waves</b>. <b>BUY</b> appears only for the setup that beat random entries in the 10-year Nifty 50 backtest (completed zigzag/flat, 0-B line broken, price not yet past target 1).</div>`;
     const bind = (id, key, fn = (e) => e.target.value) => $(id).addEventListener('input', (e) => { scr.f[key] = fn(e); scr.shown = 100; drawRows(); });
     bind('#f-txt', 'txt'); bind('#f-roe', 'roe'); bind('#f-roce', 'roce'); bind('#f-pe', 'pe'); bind('#f-de', 'de'); bind('#f-mc', 'mc');
+    $('#f-stage').value = scr.f.stage; $('#f-stf').value = scr.f.stf;
+    bind('#f-stage', 'stage'); bind('#f-stf', 'stf');
     bind('#f-pe0', 'pe0', (e) => e.target.checked); bind('#f-wl', 'wl', (e) => e.target.checked);
     app.querySelectorAll('th').forEach((th) => th.addEventListener('click', () => {
       const k = th.dataset.k; if (scr.sort === k) scr.asc = !scr.asc; else { scr.sort = k; scr.asc = k === 's' || k === 'pe' || k === 'de' || k === 'pb'; }
@@ -152,11 +168,16 @@
       if (pe != null && !(x.pe <= pe)) return false;
       if (de != null && !(x.de <= de)) return false;
       if (mc != null && !(x.mc >= mc)) return false;
+      if (f.stage) {
+        const hit = (w) => !!w && (f.stage === 'BEAR' ? w.t === 'bear' : f.stage === 'CORR' ? (w.c === 'CORR' && w.d === 1 && w.t === 'watch') : f.stage === 'BUY' ? w.c === 'BUY' : (w.c === f.stage && w.d === 1));
+        const d = hit(x.wd), w = hit(x.ww);
+        if (!(f.stf === 'wd' ? d : f.stf === 'ww' ? w : f.stf === 'both' ? d && w : d || w)) return false;
+      }
       if (f.wl && !watch.has(x.s)) return false;
       return true;
     });
     const key = scr.sort, dir = scr.asc ? 1 : -1;
-    const val = (x) => key === 'pos' ? pos52(x) : key === 'wave' ? (scanned.get(x.s)?.rank ?? null) : x[key];
+    const val = (x) => key === 'pos' ? pos52(x) : key === 'wd' || key === 'ww' ? (x[key] ? SRANK[x[key].c] ?? 0 : null) : key === 'wave' ? (scanned.get(x.s)?.rank ?? null) : x[key];
     rows = rows.slice().sort((a, b) => {
       const va = val(a), vb = val(b);
       if (va == null && vb == null) return 0; if (va == null) return 1; if (vb == null) return -1;
@@ -165,6 +186,8 @@
     return rows;
   }
   const pos52 = (x) => (x.p != null && x.h52 > x.l52 ? (x.p - x.l52) / (x.h52 - x.l52) : null);
+  const SRANK = { BUY: 9, W2R: 8, W3: 7, W4: 6, CORR: 5, W2: 4, W5: 3, IMP: 3, TRI: 2, DIA: 1, DONE: 1, NONE: 0 };
+  const stageBadge = (w) => (w ? `<span class="badge t-${w.t} bg-${w.t}" style="font-weight:600">${esc(w.l)}</span>` : '<span class="dim">·</span>');
   const RANK = { BUY: 5, HOLD: 4, WATCH: 3, NEUTRAL: 2, 'AVOID / SELL': 1 };
   function drawRows() {
     const rows = filtered(), body = $('#rows'); if (!body) return;
@@ -177,6 +200,7 @@
         <td class="n">${pct(x.roe)}</td><td class="n">${x.fin ? '<span class="dim">bank</span>' : pct(x.roce)}</td><td class="n">${x.fin ? '—' : num(x.de, 2)}</td>
         <td class="n ${x.sg > 0 ? 'pos' : x.sg < 0 ? 'neg' : ''}">${pct(x.sg)}</td><td class="n ${x.pg > 0 ? 'pos' : x.pg < 0 ? 'neg' : ''}">${pct(x.pg)}</td>
         <td class="n">${p52 == null ? '—' : Math.round(p52 * 100) + '%'}</td>
+        <td>${stageBadge(x.wd)}</td><td>${stageBadge(x.ww)}</td>
         <td>${w ? (w.err ? '<span class="dim">n/a</span>' : `<span class="badge t-${w.tone} bg-${w.tone}">${esc(w.label)}</span>`) : '<span class="dim">·</span>'}</td></tr>`;
     }).join('') || `<tr><td colspan="${COLS.length}" class="muted">No stocks match these filters.</td></tr>`;
     body.querySelectorAll('tr[data-s]').forEach((tr) => tr.addEventListener('click', () => go(tr.dataset.s)));
