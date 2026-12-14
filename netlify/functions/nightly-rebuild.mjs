@@ -1,4 +1,4 @@
-// Triggers a fresh build (which refreshes data/universe.json) every weekday at 19:00 IST.
+// Triggers a fresh build (which refreshes data/universe.json) every weekday at 3:45 PM IST (10:15 UTC), after the NSE close has settled.
 // Create a build hook (Site configuration > Build & deploy > Build hooks) and save its URL as BUILD_HOOK_URL.
 export default async () => {
   const url = process.env.BUILD_HOOK_URL;
@@ -7,4 +7,4 @@ export default async () => {
   return new Response('Build hook: ' + r.status);
 };
 
-export const config = { schedule: '30 13 * * 1-5' };
+export const config = { schedule: '15 10 * * 1-5' };

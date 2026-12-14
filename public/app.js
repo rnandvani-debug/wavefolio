@@ -61,11 +61,12 @@
   }
   function headerStatus() {
     const el = $('#mkt'); if (!el) return; const ms = marketState();
-    el.innerHTML = `<span class="dotc ${ms.open ? 'on' : ''}"></span>${ms.text}<span class="dim"> · by timetable, holidays not checked · list data ${universe.built ? dt(universe.built, true) : 'starter'}</span>`;
+    el.innerHTML = `<span class="dotc ${ms.open ? 'on' : ''}"></span>${ms.text}<span class="dim"> · all prices and wave counts use settled closes, refreshed 3:45 PM IST on trading days · list data ${universe.built ? dt(universe.built, true) : 'starter'}</span>`;
   }
   function freshness(c) {
     if (!c || !c.lastBar) return { k: 'Unavailable', cls: 'neutral' };
     const age = (Date.now() - (c.marketTime || c.lastBar)) / 3600e3;
+    if (c.todayHeld) return { k: 'Last close · today is added after 3:45 PM', cls: 'neutral' };
     if (marketState().open && age < 1) return { k: 'Delayed (about 15 min)', cls: 'watch' };
     if (age > 24 * 5) return { k: 'Stale', cls: 'bear' };
     return { k: 'End-of-day', cls: 'neutral' };
@@ -304,7 +305,7 @@
               <li><b>${useF ? nPE.toLocaleString('en-IN') : '—'}</b> with PE &gt; 0 ${scr.f.pe0 ? '(shown)' : ''}</li>
               <li><b>${useF ? nonPos.toLocaleString('en-IN') : '—'}</b> excluded: loss-making or no earnings data</li>
               <li><b>${noData}</b> with no price data${stats.failed ? ` (${stats.failed} fetch failures in the last build)` : ''}</li>
-              <li>Data as of <b>${universe.built ? dt(universe.built, true) : 'starter list'}</b>, rebuilt every weekday evening</li>
+              <li>Data as of <b>${universe.built ? dt(universe.built, true) : 'starter list'}</b>, rebuilt every weekday at 3:45 PM IST</li>
             </ul>
             <div class="ddh">Wave badges</div>
             <p class="small muted" style="margin:0">▲ bullish ▼ bearish ◇ transitional ◆ sideways · <b>2, 3, 4, 5</b> wave now running · <b>2→3</b> wave 2 ready to end · <b>C</b> A-B-C correction complete, unconfirmed · <b>C✓</b> confirmed by 0-B line break · <b>5✓</b> five waves complete · <b>Tri</b> triangle · <b>Dia</b> diametric.</p>
@@ -839,8 +840,8 @@
     app.innerHTML = `<div class="about wide"><h1>Data sources and freshness</h1>
       <p class="muted">Every number on WaveFolio comes from one of these sources or is calculated from them. Nothing is demo data. Where no verified source exists, the item is marked unavailable.</p>
       <div class="tablewrap"><table class="src"><thead><tr><th>Item</th><th>Source</th><th>Refresh</th><th>Quality</th><th>Notes</th></tr></thead><tbody>
-      ${row('Stock prices and candles (stock page)', 'Yahoo Finance chart API', 'On every page load; cached up to 10 min (daily), 1 hour (weekly, monthly)', toneBadge('Delayed', 'watch'), 'About 15 minutes behind NSE in market hours. End-of-day after close. Not a real-time feed.')}
-      ${row('Screener list (prices, ratios, wave badges)', 'Calculated at build time from Yahoo data', 'Every weekday about 7 PM IST, and on each site update', toneBadge('End-of-day', 'neutral'), `Last build: ${universe.built ? dt(universe.built, true) : '—'}. Open a stock for fresh numbers.`)}
+      ${row('Stock prices and candles (stock page)', 'Yahoo Finance chart API', 'On every page load. During market hours today’s forming candle is left out; it is added after 3:45 PM IST', toneBadge('End-of-day', 'neutral'), 'Settled closing candles only, so counts do not change during the session. About 15 minutes behind NSE in market hours. End-of-day after close. Not a real-time feed.')}
+      ${row('Screener list (prices, ratios, wave badges)', 'Calculated at build time from Yahoo data', 'Every weekday at 3:45 PM IST, and on each site update', toneBadge('End-of-day', 'neutral'), `Last build: ${universe.built ? dt(universe.built, true) : '—'}. Open a stock for fresh numbers.`)}
       ${row('NSE stock list', 'NSE archives (EQUITY_L.csv), series EQ, BE, BZ', 'Each build', toneBadge('End-of-day', 'neutral'), 'PE > 0 filter applied on top. Loss-making companies and those without earnings data are excluded by default.')}
       ${row('Financial statements and ratios', 'Yahoo Finance fundamentals time series', 'Fetched on page load; cached 6 hours', toneBadge('Reported', 'neutral'), 'Annual and recent quarterly figures as standardised by Yahoo. USD reporters are converted to INR. Can differ from annual reports, especially for banks and after mergers.')}
       ${row('Wave counts, confidence, levels', `${esc(NW.VERSION)} running in your browser`, 'Recalculated on every visit', toneBadge('Model output', 'watch'), 'Algorithmic. Not reviewed by an analyst. Confidence is a rule-based grade, not a probability.')}

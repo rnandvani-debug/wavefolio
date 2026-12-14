@@ -22,6 +22,10 @@ export const ySymbol = (s) => {
   return s + '.NS';
 };
 
+const istDay = (t) => new Date(t + 19800e3).toISOString().slice(0, 10);
+// True on weekdays from 9:00 AM until 3:45 PM IST.
+export const inSession = (now = Date.now()) => { const d = new Date(now + 19800e3), mnt = d.getUTCHours() * 60 + d.getUTCMinutes(); return d.getUTCDay() >= 1 && d.getUTCDay() <= 5 && mnt >= 540 && mnt < 945; };
+
 const RANGE = { '1d': '5y', '1wk': '15y', '1mo': 'max' };
 
 export async function getChart(symbol, interval = '1d') {
@@ -44,12 +48,29 @@ export async function getChart(symbol, interval = '1d') {
     if (same) { const x = bars.pop(), y = bars[bars.length - 1]; y.h = Math.max(y.h, x.h); y.l = Math.min(y.l, x.l); y.c = x.c; }
   }
   const m = r.meta || {};
+  // Settled candles only: while the NSE session is running (until 3:45 PM IST, when the delayed feed has the final close)
+  // today's forming candle is left out, so counts do not change during the day.
+  let held = false;
+  if (inSession() && bars.length > 2) {
+    const today = istDay(Date.now());
+    if (interval === '1d') { if (istDay(bars.at(-1).t) === today) { bars.pop(); held = true; } }
+    else if (m.regularMarketTime && istDay(m.regularMarketTime * 1000) === today) {
+      const last = bars.at(-1);
+      const dj = await yget(`/v8/finance/chart/${encodeURIComponent(sym)}?range=3mo&interval=1d&includePrePost=false`);
+      const dr = dj?.chart?.result?.[0], dq = dr?.indicators?.quote?.[0], dts = dr?.timestamp || [];
+      const ds = [];
+      for (let i = 0; i < dts.length; i++) { const t = dts[i] * 1000; if (t >= last.t - 6 * 3600e3 && istDay(t) < today && dq.close[i] != null && dq.high[i] > 0) ds.push({ o: dq.open[i], h: dq.high[i], l: dq.low[i], c: dq.close[i], v: dq.volume?.[i] ?? 0 }); }
+      if (ds.length) Object.assign(last, { o: ds[0].o, h: Math.max(...ds.map((x) => x.h)), l: Math.min(...ds.map((x) => x.l)), c: ds.at(-1).c, v: ds.reduce((n, x) => n + x.v, 0) });
+      else bars.pop();
+      held = true;
+    }
+  }
   return {
-    symbol: sym, interval, currency: m.currency, name: m.longName || m.shortName || sym,
-    price: m.regularMarketPrice ?? bars.at(-1)?.c, prevClose: (interval === '1d' && bars.length > 1 ? bars[bars.length - 2].c : null) ?? m.previousClose ?? m.chartPreviousClose,
+    symbol: sym, interval, currency: m.currency, name: m.longName || m.shortName || sym, settled: true, todayHeld: held,
+    price: held ? bars.at(-1)?.c : m.regularMarketPrice ?? bars.at(-1)?.c, prevClose: (interval === '1d' && bars.length > 1 ? bars[bars.length - 2].c : null) ?? m.previousClose ?? m.chartPreviousClose,
     high52: m.fiftyTwoWeekHigh, low52: m.fiftyTwoWeekLow, exchange: m.fullExchangeName, bars,
-    marketTime: m.regularMarketTime ? m.regularMarketTime * 1000 : null, fetchedAt: Date.now(),
-    source: 'Yahoo Finance chart API (NSE prices, delayed about 15 minutes in market hours)',
+    marketTime: held ? null : m.regularMarketTime ? m.regularMarketTime * 1000 : null, fetchedAt: Date.now(),
+    source: 'Yahoo Finance chart API (NSE closing prices; today is added after 3:45 PM IST)',
     firstBar: bars[0]?.t ?? null, lastBar: bars.at(-1)?.t ?? null,
   };
 }

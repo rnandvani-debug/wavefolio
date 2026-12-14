@@ -19,7 +19,7 @@ export default async (req) => {
     if (route === 'chart') {
       if (!SYM.test(s)) return json({ error: 'Bad symbol' }, 400);
       const i = ['1d', '1wk', '1mo'].includes(url.searchParams.get('i')) ? url.searchParams.get('i') : '1d';
-      return json(await getChart(s, i), 200, i === '1d' ? 600 : 3600);
+      return json(await getChart(s, i), 200, 300);
     }
     if (route === 'fund') {
       if (!SYM.test(s)) return json({ error: 'Bad symbol' }, 400);
