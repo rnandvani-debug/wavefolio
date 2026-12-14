@@ -125,6 +125,8 @@
   const prefTf = $('#pref-tf');
   if (prefTf) { prefTf.value = prefs.tf; prefTf.addEventListener('change', () => { prefs.tf = prefTf.value; store.set('prefs', prefs); }); }
 
+  document.addEventListener('click', (e) => { $$('details.dd[open]').forEach((d) => { if (!d.contains(e.target)) d.open = false; }); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $$('details.dd[open]').forEach((d) => (d.open = false)); });
   // ---------- router ----------
   let activeChart = null;
   function route() {
@@ -168,7 +170,7 @@
   ];
   const F0 = { txt: '', mcMin: '', mcMax: '', peMax: '', pbMax: '', roeMin: '', roceMin: '', deMax: '', sgMin: '', pgMin: '', omMin: '', fcf: '', posMin: '', posMax: '', qMin: '',
     tf: TFKEY[prefs.tf] || 'wd', dir: '', fam: '', wl: '', status: '', cs: '', cf: '', trMax: '', invMax: '', rrMin: '', pe0: true, preset: '' };
-  const scr = { sort: 'rank', asc: false, page: 0, per: 50, f: { ...F0 }, cols: store.get('cols', null) };
+  const scr = { view: store.get('view', 'cards'), sort: 'rank', asc: false, page: 0, per: 48, f: { ...F0 }, cols: store.get('cols', null) };
   const FAM = { imp: ['W2', 'W2R', 'W3', 'W4', 'W5'], impdone: ['IMP'], corr: ['CORR', 'BUY'], tri: ['TRI'], dia: ['DIA'] };
   const WL = { 2: ['W2', 'W2R'], 3: ['W3'], 4: ['W4'], 5: ['W5'], afterC: ['CORR', 'BUY'], after5: ['IMP'], thrust: ['TRI'] };
   const PRESETS = [
@@ -243,61 +245,87 @@
     const hasWave = st.some((x) => x.v);
     const cols = scr.cols || COLS.filter((c) => !c.opt).map((c) => c.k);
     const saved = store.get('filters', {});
+    const IC = {
+      scan: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>',
+      filter: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18l-7 8v6l-4-2v-4z"/></svg>',
+      cols: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></svg>',
+      dl: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14"/></svg>',
+      info: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>',
+      cards: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg>',
+      table: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>',
+    };
+    const curPreset = PRESETS.find((p) => p.id === scr.f.preset);
     app.innerHTML = `
-      <div class="hero">
-        <div><h1>${wlOnly ? 'Watchlist' : 'NSE NEoWave screener'}</h1>
-        <p>${wlOnly ? 'Stocks you starred. Stored in this browser only.' : 'Fundamentals and algorithmic NEoWave counts on daily, weekly and monthly charts. For research, not investment advice.'}</p></div>
+      <div class="hbar">
+        <h1>${wlOnly ? 'Watchlist' : 'Stocks'}</h1>
+        <input class="hfind" data-f="txt" type="text" placeholder="Filter by name…" value="${esc(scr.f.txt)}" aria-label="Filter by name or symbol">
+        <div class="seg" role="group" aria-label="Wave chart timeframe">${[['wd', 'Daily'], ['ww', 'Weekly'], ['wm', 'Monthly']].map(([k, t]) => `<button data-tf="${k}" class="${scr.f.tf === k ? 'on' : ''}">${t}</button>`).join('')}</div>
+        ${wlOnly ? '' : `<details class="dd" id="dd-scan"><summary class="hbtn ${curPreset ? 'act' : ''}">${IC.scan}<span id="scan-l">${curPreset ? esc(curPreset.t) : 'Scans'}</span><i class="car">▾</i></summary>
+          <div class="ddp"><button class="ddi" data-preset="">All stocks <span>No scan applied</span></button>${PRESETS.map((p) => `<button class="ddi ${scr.f.preset === p.id ? 'on' : ''}" data-preset="${p.id}">${p.t}<span>${esc(p.d)}</span></button>`).join('')}</div></details>`}
+        <details class="dd" id="dd-filter"><summary class="hbtn">${IC.filter}<span>Filters</span><b class="fcount" id="fcount" hidden></b><i class="car">▾</i></summary>
+          <div class="ddp wide">
+            <div class="ddh">Wave, on the selected chart</div>
+            <div class="filters">
+              ${sel2('Research status', 'status', [['', 'Any'], ['CONF', 'Confirmed bullish setup'], ['DEV', 'Bullish setup developing'], ['WATCH', 'Watch for confirmation'], ['NEUT', 'Neutral / conflicting'], ['BEAR', 'Bearish risk'], ['NODATA', 'Avoid / insufficient data']])}
+              ${sel2('Direction', 'dir', [['', 'Any'], ['bullish', '▲ Bullish'], ['bearish', '▼ Bearish'], ['transitional', '◇ Transitional'], ['sideways', '◆ Sideways']])}
+              ${sel2('Current wave', 'wl', [['', 'Any'], ['2', 'Wave 2'], ['3', 'Wave 3'], ['4', 'Wave 4'], ['5', 'Wave 5'], ['afterC', 'After C (A-B-C done)'], ['after5', 'After wave 5'], ['thrust', 'Triangle thrust']])}
+              ${sel2('Wave family', 'fam', [['', 'Any'], ['imp', 'Impulse in progress'], ['impdone', 'Impulse complete'], ['corr', 'Zigzag / flat complete'], ['tri', 'Triangle'], ['dia', 'Diametric']])}
+              ${sel2('Confirmation', 'cs', [['', 'Any'], ['confirmed', 'Confirmed'], ['developing', 'Developing'], ['unconfirmed', 'Unconfirmed']])}
+              ${sel2('Confidence', 'cf', [['', 'Any'], ['H', 'High'], ['M', 'Medium'], ['L', 'Low']])}
+              ${inp('tr', 'Trigger within %', 'trMax')}${inp('inv', 'Invalidation within %', 'invMax', '', 110)}${inp('rr', 'Min R/R', 'rrMin', '', 70)}
+            </div>
+            <div class="ddh">Fundamentals</div>
+            <div class="filters">
+              ${inp('q', 'Min quality', 'qMin', '0–100', 78)}${inp('mc', 'Min MCap ₹Cr', 'mcMin', '', 96)}${inp('mcx', 'Max MCap ₹Cr', 'mcMax', '', 96)}${inp('pe', 'Max PE', 'peMax', '', 70)}${inp('pb', 'Max PB', 'pbMax', '', 70)}${inp('roe', 'Min ROE %', 'roeMin', '', 78)}${inp('roce', 'Min ROCE %', 'roceMin', '', 86)}
+              ${inp('de', 'Max D/E', 'deMax', '', 70)}${inp('sg', 'Min sales 3y %', 'sgMin', '', 100)}${inp('pg', 'Min profit 3y %', 'pgMin', '', 104)}${inp('om', 'Min op. margin %', 'omMin', '', 110)}
+              ${sel2('Free cash flow', 'fcf', [['', 'Any'], ['1', 'Positive']])}
+              ${inp('pmin', '52w pos min %', 'posMin', '', 100)}${inp('pmax', '52w pos max %', 'posMax', '', 100)}
+              <label class="chk"><input data-f="pe0" type="checkbox" ${scr.f.pe0 ? 'checked' : ''} ${useF ? '' : 'disabled'}> PE &gt; 0 only</label>
+            </div>
+            <div class="ddh">Saved filters</div>
+            <div class="filters">
+              <label>Load<select id="sv-load"><option value="">Choose…</option>${Object.keys(saved).map((k) => `<option>${esc(k)}</option>`).join('')}</select></label>
+              <label>Save current as<input id="sv-name" type="text" placeholder="name" style="width:130px"></label>
+              <button class="btn sm" id="sv-save">Save</button><button class="btn sm" id="sv-del">Delete selected</button><span class="sp"></span><button class="btn sm" id="reset">Reset all</button>
+            </div>
+            <p class="dim small" style="margin:8px 0 0">Not available as filters (no verified data source): sector, promoter and institutional holding, promoter pledge.</p>
+          </div></details>
+        <label class="hsort" title="Sort order">Sort<select id="sortsel">${[['rank', 'Research status'], ['mc', 'Market cap'], ['chg', 'Day change'], ['q', 'Quality score'], ['pe', 'PE (low first)'], ['rr', 'Risk / reward'], ['trd', 'Nearest to trigger'], ['pos', '52-week position'], ['s', 'Name']].map(([v, t]) => `<option value="${v}" ${scr.sort === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        <span class="sp"></span>
+        <div class="seg icons" role="group" aria-label="View"><button data-view="cards" class="${scr.view === 'cards' ? 'on' : ''}" title="Card view" aria-label="Card view">${IC.cards}</button><button data-view="table" class="${scr.view === 'table' ? 'on' : ''}" title="Table view" aria-label="Table view">${IC.table}</button></div>
+        <details class="dd right" id="dd-cols" ${scr.view === 'table' ? '' : 'hidden'}><summary class="hbtn ico" title="Choose table columns" aria-label="Columns">${IC.cols}</summary>
+          <div class="ddp"><div class="ddh">Table columns</div><div class="colpick">${COLS.filter((c) => !c.fixed).map((c) => `<label><input type="checkbox" data-col="${c.k}" ${cols.includes(c.k) ? 'checked' : ''}> ${c.t}</label>`).join('')}</div></div></details>
+        <button class="hbtn ico" id="csv" title="Download this list as CSV" aria-label="Download CSV">${IC.dl}</button>
+        <details class="dd right" id="dd-info"><summary class="hbtn ico" title="About this list" aria-label="About this list">${IC.info}</summary>
+          <div class="ddp wide">
+            <div class="ddh">This list</div>
+            <ul class="ulist">
+              <li><b>${st.length.toLocaleString('en-IN')}</b> NSE equities (series EQ, BE, BZ)</li>
+              <li><b>${useF ? nPE.toLocaleString('en-IN') : '—'}</b> with PE &gt; 0 ${scr.f.pe0 ? '(shown)' : ''}</li>
+              <li><b>${useF ? nonPos.toLocaleString('en-IN') : '—'}</b> excluded: loss-making or no earnings data</li>
+              <li><b>${noData}</b> with no price data${stats.failed ? ` (${stats.failed} fetch failures in the last build)` : ''}</li>
+              <li>Data as of <b>${universe.built ? dt(universe.built, true) : 'starter list'}</b>, rebuilt every weekday evening</li>
+            </ul>
+            <div class="ddh">Wave badges</div>
+            <p class="small muted" style="margin:0">▲ bullish ▼ bearish ◇ transitional ◆ sideways · <b>2, 3, 4, 5</b> wave now running · <b>2→3</b> wave 2 ready to end · <b>C</b> A-B-C correction complete, unconfirmed · <b>C✓</b> confirmed by 0-B line break · <b>5✓</b> five waves complete · <b>Tri</b> triangle · <b>Dia</b> diametric.</p>
+            <div class="ddh">How to read it</div>
+            <p class="small muted" style="margin:0">Counts are generated by an algorithm (${esc(universe.engine || NW.VERSION)}) and are not reviewed by an analyst. “Confirmed bullish setup” means a completed zigzag or flat with its 0-B line broken. In our 10-year backtest on Nifty 50 stocks (daily charts) that setup beat random entries; it has not been tested on smaller stocks, where results may be worse. Research, not investment advice.</p>
+          </div></details>
       </div>
-      <div class="ubar">
-        <span><b>${st.length.toLocaleString('en-IN')}</b> NSE equities in the list (series EQ, BE, BZ)</span>
-        <span><b>${useF ? nPE.toLocaleString('en-IN') : '—'}</b> with PE &gt; 0 ${scr.f.pe0 ? '(shown)' : ''}</span>
-        <span><b>${useF ? nonPos.toLocaleString('en-IN') : '—'}</b> excluded: loss-making or no earnings data</span>
-        <span><b>${noData}</b> with no price data${stats.failed ? ` (${stats.failed} fetch failures in the last build)` : ''}</span>
-        <span>List data as of <b>${universe.built ? dt(universe.built, true) : 'starter list'}</b> · rebuilt every weekday evening</span>
-      </div>
-      ${wlOnly ? '' : `<div class="presets"><span class="plabel">Preset scans</span>${PRESETS.map((p) => `<button class="chip ${scr.f.preset === p.id ? 'on' : ''}" data-preset="${p.id}" title="${esc(p.d)}">${p.t}</button>`).join('')}</div>`}
-      <div class="filters">
-        <label>Name / symbol<input data-f="txt" type="text" placeholder="filter…" value="${esc(scr.f.txt)}" style="width:130px"></label>
-        ${sel2('Wave chart', 'tf', [['wd', 'Daily'], ['ww', 'Weekly'], ['wm', 'Monthly']])}
-        ${sel2('Research status', 'status', [['', 'Any'], ['CONF', 'Confirmed bullish setup'], ['DEV', 'Bullish setup developing'], ['WATCH', 'Watch for confirmation'], ['NEUT', 'Neutral / conflicting'], ['BEAR', 'Bearish risk'], ['NODATA', 'Avoid / insufficient data']])}
-        ${sel2('Direction', 'dir', [['', 'Any'], ['bullish', '▲ Bullish'], ['bearish', '▼ Bearish'], ['transitional', '◇ Transitional'], ['sideways', '◆ Sideways']])}
-        ${sel2('Current wave', 'wl', [['', 'Any'], ['2', 'Wave 2'], ['3', 'Wave 3'], ['4', 'Wave 4'], ['5', 'Wave 5'], ['afterC', 'After C (A-B-C done)'], ['after5', 'After wave 5'], ['thrust', 'Triangle thrust']])}
-        ${inp('q', 'Min quality', 'qMin', '0–100', 78)}
-        ${inp('mc', 'Min MCap ₹Cr', 'mcMin', '', 96)}
-        <label class="chk"><input data-f="pe0" type="checkbox" ${scr.f.pe0 ? 'checked' : ''} ${useF ? '' : 'disabled'}> PE &gt; 0 only</label>
-        <button class="btn" id="reset">Reset</button>
-      </div>
-      <details class="more-f" ${store.get('moreOpen', false) ? 'open' : ''}><summary>More filters, saved filters and columns</summary>
-        <div class="filters">
-          ${sel2('Wave family', 'fam', [['', 'Any'], ['imp', 'Impulse in progress'], ['impdone', 'Impulse complete'], ['corr', 'Zigzag / flat complete'], ['tri', 'Triangle'], ['dia', 'Diametric']])}
-          ${sel2('Confirmation', 'cs', [['', 'Any'], ['confirmed', 'Confirmed'], ['developing', 'Developing'], ['unconfirmed', 'Unconfirmed']])}
-          ${sel2('Confidence', 'cf', [['', 'Any'], ['H', 'High'], ['M', 'Medium'], ['L', 'Low']])}
-          ${inp('tr', 'Trigger within %', 'trMax')}${inp('inv', 'Invalidation within %', 'invMax', '', 110)}${inp('rr', 'Min R/R', 'rrMin', '', 70)}
-          ${inp('mcx', 'Max MCap ₹Cr', 'mcMax', '', 96)}${inp('pe', 'Max PE', 'peMax', '', 70)}${inp('pb', 'Max PB', 'pbMax', '', 70)}${inp('roe', 'Min ROE %', 'roeMin', '', 78)}${inp('roce', 'Min ROCE %', 'roceMin', '', 86)}
-          ${inp('de', 'Max D/E', 'deMax', '', 70)}${inp('sg', 'Min sales 3y %', 'sgMin', '', 100)}${inp('pg', 'Min profit 3y %', 'pgMin', '', 104)}${inp('om', 'Min op. margin %', 'omMin', '', 110)}
-          ${sel2('Free cash flow', 'fcf', [['', 'Any'], ['1', 'Positive']])}
-          ${inp('pmin', '52w pos min %', 'posMin', '', 100)}${inp('pmax', '52w pos max %', 'posMax', '', 100)}
-        </div>
-        <div class="filters">
-          <label>Saved filters<select id="sv-load"><option value="">Load…</option>${Object.keys(saved).map((k) => `<option>${esc(k)}</option>`).join('')}</select></label>
-          <label>Save current as<input id="sv-name" type="text" placeholder="name" style="width:130px"></label>
-          <button class="btn" id="sv-save">Save</button><button class="btn" id="sv-del">Delete selected</button>
-        </div>
-        <div class="colpick"><span class="plabel">Columns</span>${COLS.filter((c) => !c.fixed).map((c) => `<label><input type="checkbox" data-col="${c.k}" ${cols.includes(c.k) ? 'checked' : ''}> ${c.t}</label>`).join('')}</div>
-        <p class="dim small">Not available as filters because the current data source has no verified figures: sector and industry, promoter and institutional holding, promoter pledge.</p>
-      </details>
-      <div class="tbar"><span id="count" class="muted"></span><span class="sp"></span>
-        <button class="btn" id="csv">Download CSV</button>
-        <button class="btn" id="prev">‹ Prev</button><span id="pg" class="muted"></span><button class="btn" id="next">Next ›</button></div>
-      <div class="tablewrap"><table class="scr"><thead><tr id="thead"></tr></thead><tbody id="rows"></tbody></table></div>
-      <div class="legendbar"><b>Wave badges</b> ▲ bullish ▼ bearish ◇ transitional ◆ sideways · <b>2, 3, 4, 5</b> wave now running · <b>2→3</b> wave 2 ready to end · <b>C</b> A-B-C correction complete, unconfirmed · <b>C✓</b> confirmed by 0-B line break · <b>5✓</b> five waves complete · <b>Tri</b> triangle · <b>Dia</b> diametric. Hover a badge for detail.</div>
-      ${hasWave ? '' : '<div class="note">Research status and monthly counts for the whole list are calculated during the site build. They will fill in when the next build finishes.</div>'}
-      <div class="note">Counts are generated by an algorithm (${esc(universe.engine || NW.VERSION)}) and are not reviewed by an analyst. “Confirmed bullish setup” means a completed zigzag or flat with its 0-B line broken. In our 10-year backtest on Nifty 50 stocks (daily charts) that setup beat random entries; it has not been tested on smaller stocks, where results may be worse. Default order: research status, then quality score.</div>`;
+      <div class="chips" id="chips"></div>
+      <div class="cards" id="cards"></div>
+      <div class="tablewrap" id="twrap"><table class="scr"><thead><tr id="thead"></tr></thead><tbody id="rows"></tbody></table></div>
+      <div class="tbar foot2"><span id="count" class="muted"></span><span class="sp"></span>
+        <button class="btn sm" id="prev">‹ Prev</button><span id="pg" class="muted"></span><button class="btn sm" id="next">Next ›</button></div>
+      ${hasWave ? '' : '<div class="note">Research status and monthly counts for the whole list are calculated during the site build. They will fill in when the next build finishes.</div>'}`;
+    $$('details.dd').forEach((d) => d.addEventListener('toggle', () => { if (d.open) $$('details.dd').forEach((o) => { if (o !== d) o.open = false; }); }));
+    $$('[data-tf]').forEach((b) => b.addEventListener('click', () => { scr.f.tf = b.dataset.tf; $$('[data-tf]').forEach((x) => x.classList.toggle('on', x === b)); scr.page = 0; drawRows(wlOnly); }));
+    $$('[data-view]').forEach((b) => b.addEventListener('click', () => { scr.view = b.dataset.view; store.set('view', scr.view); $$('[data-view]').forEach((x) => x.classList.toggle('on', x === b)); $('#dd-cols').hidden = scr.view !== 'table'; drawRows(wlOnly); }));
+    $('#sortsel').addEventListener('change', (e) => { scr.sort = e.target.value; scr.asc = ['s', 'pe', 'trd'].includes(scr.sort); scr.page = 0; drawRows(wlOnly); });
     const redraw = () => { scr.page = 0; drawRows(wlOnly); };
     $$('[data-f]').forEach((el) => el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', () => { scr.f[el.dataset.f] = el.type === 'checkbox' ? el.checked : el.value; redraw(); }));
-    $$('[data-preset]').forEach((b) => b.addEventListener('click', () => { scr.f.preset = scr.f.preset === b.dataset.preset ? '' : b.dataset.preset; $$('[data-preset]').forEach((x) => x.classList.toggle('on', x.dataset.preset === scr.f.preset)); redraw(); }));
+    $$('[data-preset]').forEach((b) => b.addEventListener('click', () => { scr.f.preset = b.dataset.preset; const pr = PRESETS.find((p) => p.id === scr.f.preset); $$('[data-preset]').forEach((x) => x.classList.toggle('on', !!scr.f.preset && x.dataset.preset === scr.f.preset)); $('#scan-l').textContent = pr ? pr.t : 'Scans'; $('#dd-scan > summary').classList.toggle('act', !!pr); $('#dd-scan').open = false; redraw(); }));
     $('#reset').addEventListener('click', () => { scr.f = { ...F0 }; scr.sort = 'rank'; scr.asc = false; screenerPage(wlOnly); });
-    $('.more-f').addEventListener('toggle', (e) => store.set('moreOpen', e.target.open));
     $$('[data-col]').forEach((c) => c.addEventListener('change', () => { scr.cols = $$('[data-col]').filter((x) => x.checked).map((x) => x.dataset.col); store.set('cols', scr.cols); drawRows(wlOnly); }));
     $('#sv-save').addEventListener('click', () => { const nm = $('#sv-name').value.trim(); if (!nm) return; const s = store.get('filters', {}); s[nm] = { f: scr.f, sort: scr.sort, asc: scr.asc }; store.set('filters', s); screenerPage(wlOnly); });
     $('#sv-load').addEventListener('change', (e) => { const s = store.get('filters', {})[e.target.value]; if (s) { scr.f = { ...F0, ...s.f }; scr.sort = s.sort; scr.asc = s.asc; screenerPage(wlOnly).then(() => { const l = $('#sv-load'); if (l) l.value = e.target.value; }); } });
@@ -343,9 +371,42 @@
       || `<tr><td colspan="${cols.length}" class="muted" style="padding:22px">${wlOnly && !watch.size ? 'Your watchlist is empty. Star a stock in the screener or on its page.' : 'No stocks match these filters.'}</td></tr>`;
     $$('tr[data-s]', body).forEach((tr) => { tr.addEventListener('click', (e) => { if (e.target.closest('[data-star]')) return; go(tr.dataset.s); }); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(tr.dataset.s); }); });
     $$('[data-star]', body).forEach((b) => b.addEventListener('click', () => { const s = b.dataset.star; watch.has(s) ? watch.delete(s) : watch.add(s); saveWatch(); drawRows(wlOnly); }));
+    const cardsEl = $('#cards'), isCards = scr.view === 'cards';
+    cardsEl.hidden = !isCards; $('#twrap').hidden = isCards;
+    if (isCards) {
+      cardsEl.innerHTML = rows.slice(scr.page * scr.per, (scr.page + 1) * scr.per).map(card).join('')
+        || `<div class="muted" style="padding:22px">${wlOnly && !watch.size ? 'Your watchlist is empty. Star a stock to add it.' : 'No stocks match these filters.'}</div>`;
+      $$('.scard', cardsEl).forEach((c) => { c.addEventListener('click', (e) => { if (e.target.closest('[data-star]')) return; go(c.dataset.s); }); c.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(c.dataset.s); }); });
+      $$('[data-star]', cardsEl).forEach((b) => b.addEventListener('click', () => { const s = b.dataset.star; watch.has(s) ? watch.delete(s) : watch.add(s); saveWatch(); drawRows(wlOnly); }));
+    }
+    drawChips(wlOnly);
     $('#count').textContent = `${rows.length.toLocaleString('en-IN')} stocks match` + (scr.sort === 'rank' ? ' · ranked by research status, then quality' : '');
     $('#pg').textContent = `Page ${scr.page + 1} of ${pages}`;
     $('#prev').disabled = scr.page === 0; $('#next').disabled = scr.page >= pages - 1;
+  }
+  function card(x) {
+    const w = selW(x), p52 = pos52(x), t = trd(x), iv = invd(x);
+    const m = (l, v) => `<div><span>${l}</span><b>${v}</b></div>`;
+    return `<div class="scard v-${x.v ? x.v.t : 'neutral'}" data-s="${esc(x.s)}" tabindex="0" role="link" aria-label="Open ${esc(x.s)}">
+      <div class="sc-top"><div class="sc-id"><span class="sym">${esc(x.s)}</span><span class="sc-nm">${esc(x.n || '')}</span></div>
+        <button class="star ${watch.has(x.s) ? 'on' : ''}" data-star="${esc(x.s)}" title="Add to or remove from watchlist" aria-label="Watchlist">${watch.has(x.s) ? '★' : '☆'}</button></div>
+      <div class="sc-px"><b>₹${fmt(x.p)}</b>${ok(x.chg) ? `<span class="${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}">${spct(x.chg, 2)}</span>` : ''}<span class="sp"></span>${x.v ? toneBadge(x.v.l, x.v.t) : ''}</div>
+      <div class="sc-w">${[['D', 'wd'], ['W', 'ww'], ['M', 'wm']].map(([l, k]) => `<span class="${scr.f.tf === k ? 'cur' : ''}"><em>${l}</em>${waveBadge(x[k])}</span>`).join('')}</div>
+      <div class="sc-pat">${w ? esc(w.pn || w.l) + (w.wl ? ` · now: <b>${esc(w.wl)}</b>` : '') : '<span class="dim">No count on this chart</span>'}</div>
+      ${p52 == null ? '' : `<div class="sc-52" title="Position in the 52-week range: ${Math.round(p52 * 100)}%"><i style="left:${Math.max(0, Math.min(100, p52 * 100)).toFixed(0)}%"></i></div>`}
+      <div class="sc-m">${m('Quality', ok(x.q) ? `<span class="qs q${x.q >= 75 ? 4 : x.q >= 55 ? 3 : x.q >= 35 ? 2 : 1}">${x.q}</span>` : '—')}${m('PE', num(x.pe))}${m('MCap ₹Cr', num(x.mc, 0))}${m(t != null ? 'Trigger' : 'Invalid.', t != null ? spct(t) : iv != null ? spct(iv) : '—')}</div>
+    </div>`;
+  }
+  const FLAB = { status: 'Status', dir: 'Direction', wl: 'Wave', fam: 'Family', cs: 'Confirmation', cf: 'Confidence', trMax: 'Trigger within %', invMax: 'Invalidation within %', rrMin: 'Min R/R', qMin: 'Min quality', mcMin: 'Min MCap', mcMax: 'Max MCap', peMax: 'Max PE', pbMax: 'Max PB', roeMin: 'Min ROE %', roceMin: 'Min ROCE %', deMax: 'Max D/E', sgMin: 'Min sales 3y %', pgMin: 'Min profit 3y %', omMin: 'Min op. margin %', fcf: 'Free cash flow', posMin: '52w pos min %', posMax: '52w pos max %' };
+  function drawChips(wlOnly) {
+    const el = $('#chips'); if (!el) return;
+    const act = Object.keys(FLAB).filter((k) => scr.f[k] !== '' && scr.f[k] != null);
+    const pr = PRESETS.find((p) => p.id === scr.f.preset);
+    const txt = (k) => { const sl = document.querySelector(`select[data-f="${k}"]`); return sl ? sl.options[sl.selectedIndex].text : scr.f[k]; };
+    const fc = $('#fcount'); if (fc) { fc.textContent = act.length; fc.hidden = !act.length; }
+    el.innerHTML = (pr ? `<button class="fchip" data-clr="preset" title="Remove this scan">Scan: ${esc(pr.t)} ✕</button>` : '') + act.map((k) => `<button class="fchip" data-clr="${k}" title="Remove this filter">${FLAB[k]}: ${esc(txt(k))} ✕</button>`).join('') + (act.length + (pr ? 1 : 0) > 1 ? '<button class="fchip clr" data-clr="*">Clear all</button>' : '');
+    el.hidden = !act.length && !pr;
+    $$('[data-clr]', el).forEach((b) => b.addEventListener('click', () => { if (b.dataset.clr === '*') { act.forEach((k) => (scr.f[k] = F0[k])); scr.f.preset = ''; } else scr.f[b.dataset.clr] = F0[b.dataset.clr]; screenerPage(wlOnly); }));
   }
   function downloadCSV(rows) {
     const head = ['Symbol', 'Company', 'Price', 'Day change %', 'Market cap (Rs Cr)', 'PE', 'PB', 'ROE %', 'ROCE %', 'Debt/Equity', 'Sales 3y %', 'Profit 3y %', 'Quality score', 'Daily wave', 'Weekly wave', 'Monthly wave', 'Research status', 'Trigger', 'Invalidation', 'Target 1', 'R/R', 'Data date'];
