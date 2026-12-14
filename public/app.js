@@ -137,6 +137,7 @@
     $$('.nav a').forEach((a) => a.classList.toggle('on', a.getAttribute('href') === '#/' + h.split('/')[0] || (h === '' && a.getAttribute('href') === '#/')));
     if (h.startsWith('s/')) return stockPage(cleanSym(decodeURIComponent(h.slice(2))));
     document.title = 'WaveFolio: NEoWave + fundamentals for NSE stocks';
+    if (h === 'performance') return perfPage();
     if (h === 'about') return aboutPage();
     if (h === 'sources') return sourcesPage();
     if (h === 'alerts') return alertsPage();
@@ -851,6 +852,81 @@
       </tbody></table></div>
       <h2>Using the data</h2><p class="muted">Yahoo Finance data is for personal use. If this site is opened to the public or used commercially, replace <code>netlify/shared/yahoo.mjs</code> with a licensed vendor; the rest of the site reads only from that adapter.</p></div>`;
   }
+  // ---------- live performance ----------
+  const PK = { CONF: ['Confirmed bullish setup', 'buy'], DEV: ['Bullish setup developing', 'bull'], BEAR: ['Bearish risk', 'bear'] };
+  const perf = { k: '', newOnly: false, txt: '', sort: 'd', asc: false, page: 0, per: 50 };
+  async function perfPage() {
+    app.innerHTML = '<div class="loading">Loading signal log…</div>';
+    let L = null;
+    try { const r = await fetch('data/signals.json', { cache: 'no-cache' }); if (r.ok) L = await r.json(); } catch { /* none yet */ }
+    await uniReady;
+    if (!L || !Array.isArray(L.sig) || !L.sig.length) {
+      app.innerHTML = `<div class="about"><h1>Live performance</h1><div class="note warn"><b>No signals logged yet.</b> Tracking starts at the next 3:45 PM IST refresh. From then on every bullish and bearish setup is recorded with its date and closing price, and its returns after 1 day, 1 week and 1 month are filled in as the days pass.</div></div>`;
+      return;
+    }
+    const med = (a) => { if (!a.length) return null; const b = a.slice().sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+    const stat = (rows, key) => { const v = rows.map((r) => r[key]).filter(ok); return { n: v.length, win: v.length ? v.filter((x) => x > 0).length / v.length : null, avg: v.length ? v.reduce((a, b) => a + b, 0) / v.length : null, med: med(v) }; };
+    const HZ = [['r1', '1 day'], ['r5', '1 week'], ['r21', '1 month']];
+    const base = () => L.sig.filter((r) => !perf.newOnly || !r.i);
+    const nInit = L.sig.filter((r) => r.i).length;
+    const cell = (st) => (st.n ? `<b class="${st.win >= 0.5 ? 'pos' : 'neg'}">${pct(st.win, 0)}</b><span>${st.n.toLocaleString('en-IN')} signals · avg ${spct(st.avg)} · median ${spct(st.med)}</span>` : '<b class="dim">Pending</b><span>No signal is old enough yet</span>');
+    const draw = () => {
+      const all = base();
+      $('#pf-sum').innerHTML = Object.entries(PK).map(([k, [name, tone]]) => {
+        const rows = all.filter((r) => r.k === k), t = rows.filter((r) => r.o === 'T').length, iv = rows.filter((r) => r.o === 'I').length;
+        return `<div class="card pfcard v-${tone}">
+          <div class="pf-h">${toneBadge(name, tone)}<span class="muted">${rows.length.toLocaleString('en-IN')} signals logged</span></div>
+          <div class="pf-g">${HZ.map(([key, lab]) => `<div><em>After ${lab}</em>${cell(stat(rows, key))}</div>`).join('')}</div>
+          <div class="pf-o small muted">Reached target 1 first: <b class="pos">${t}</b> · Hit invalidation first: <b class="neg">${iv}</b> · Neither yet: <b>${rows.filter((r) => !r.o && r.t1 != null).length}</b>${t + iv ? ` · Target-first rate <b>${pct(t / (t + iv), 0)}</b>` : ''}</div>
+        </div>`;
+      }).join('');
+      const t = perf.txt.trim().toUpperCase();
+      let rows = all.filter((r) => (!perf.k || r.k === perf.k) && (!t || r.s.includes(t)));
+      const dir = perf.asc ? 1 : -1, key = perf.sort;
+      rows.sort((a, b) => { const va = a[key], vb = b[key]; if (va == null && vb == null) return 0; if (va == null) return 1; if (vb == null) return -1; return (typeof va === 'string' ? va.localeCompare(vb) : va - vb) * dir || a.s.localeCompare(b.s); });
+      const pages = Math.max(1, Math.ceil(rows.length / perf.per)); perf.page = Math.min(perf.page, pages - 1);
+      const rc = (v) => `<td class="n ${v > 0 ? 'pos' : v < 0 ? 'neg' : ''}">${ok(v) ? spct(v) : '<span class="dim">pending</span>'}</td>`;
+      $('#pf-rows').innerHTML = rows.slice(perf.page * perf.per, (perf.page + 1) * perf.per).map((r) => `<tr data-s="${esc(r.s)}" tabindex="0">
+        <td class="fx"><span class="sym">${esc(r.s)}</span><span class="nm">${esc(((uniMap.get(r.s) || {}).n || '').slice(0, 26))}</span></td>
+        <td>${toneBadge(PK[r.k][0], PK[r.k][1])}${r.i ? ' <span class="dim small" title="Already in this state when tracking began, so the real start of the setup is earlier">start cohort</span>' : ''}</td>
+        <td class="muted">${esc(r.d)}</td><td class="n">${fmt(r.p)}</td>${rc(r.r1)}${rc(r.r5)}${rc(r.r21)}${rc(r.rl)}
+        <td class="n muted">${r.n ?? 0}</td>
+        <td>${r.o === 'T' ? `<span class="pos">Target 1 hit</span> <span class="dim small">${esc(r.od)}</span>` : r.o === 'I' ? `<span class="neg">Invalidated</span> <span class="dim small">${esc(r.od)}</span>` : r.t1 == null ? '<span class="dim">No levels</span>' : '<span class="muted">Open</span>'}</td>
+        <td class="muted small">${r.x ? 'Setup ended ' + esc(r.x) : 'Still active'}</td></tr>`).join('') || '<tr><td colspan="11" class="muted" style="padding:22px">No signals match.</td></tr>';
+      $$('#pf-rows tr[data-s]').forEach((tr) => { tr.addEventListener('click', () => go(tr.dataset.s)); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(tr.dataset.s); }); });
+      $$('#pf-head th').forEach((th) => th.classList.toggle('sorted', th.dataset.k === perf.sort));
+      $('#pf-count').textContent = `${rows.length.toLocaleString('en-IN')} signals`;
+      $('#pf-pg').textContent = `Page ${perf.page + 1} of ${pages}`; $('#pf-prev').disabled = perf.page === 0; $('#pf-next').disabled = perf.page >= pages - 1;
+      perf._rows = rows;
+    };
+    const cols = [['s', 'Stock'], ['k', 'Setup'], ['d', 'Signal date'], ['p', 'Price at signal'], ['r1', '1 day'], ['r5', '1 week'], ['r21', '1 month'], ['rl', 'Since signal'], ['n', 'Days'], ['o', 'Outcome'], ['x', 'Status']];
+    app.innerHTML = `
+      <div class="hbar"><h1>Live performance</h1>
+        <input class="hfind" id="pf-txt" type="text" placeholder="Filter by symbol…" value="${esc(perf.txt)}" aria-label="Filter by symbol">
+        <label class="hsort">Setup<select id="pf-k"><option value="">All setups</option>${Object.entries(PK).map(([k, [n]]) => `<option value="${k}" ${perf.k === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+        <label class="hsort chk" title="Leave out the ${nInit} stocks that were already in a setup on the day tracking began"><input type="checkbox" id="pf-new" ${perf.newOnly ? 'checked' : ''}> New signals only</label>
+        <span class="sp"></span><button class="hbtn" id="pf-csv" title="Download the signal log as CSV">Download CSV</button></div>
+      <p class="muted small" style="margin:0 0 12px">Tracking began <b>${esc(L.started)}</b>. Prices up to the close of <b>${esc(L.asOf || '—')}</b>. A signal is logged on the day a stock’s research status first becomes one of the three below, at that day’s closing price. Returns are signed by direction: a bearish signal counts as a gain when the price falls. “Accuracy” is the share of signals with a gain at that point. ${nInit ? `${nInit.toLocaleString('en-IN')} stocks were already in a setup on the first day (marked “start cohort”); their setups began earlier, so judge the method mainly on new signals.` : ''}</p>
+      <div class="pfsum" id="pf-sum"></div>
+      <div class="tbar"><span id="pf-count" class="muted"></span><span class="sp"></span><button class="btn sm" id="pf-prev">‹ Prev</button><span id="pf-pg" class="muted"></span><button class="btn sm" id="pf-next">Next ›</button></div>
+      <div class="tablewrap"><table class="scr"><thead><tr id="pf-head">${cols.map(([k, t], i) => `<th data-k="${k}" class="${i >= 3 && i <= 8 ? 'n' : ''} ${i === 0 ? 'fx' : ''}" tabindex="0">${t}</th>`).join('')}</tr></thead><tbody id="pf-rows"></tbody></table></div>
+      <div class="note">This is a record of what happened after each signal, not a forecast and not investment advice. 1 week means 5 trading days and 1 month means 21 trading days after the signal date, using daily closing prices. Costs, slippage and position sizing are not included. Outcome compares the first touch of target 1 or the invalidation level using daily highs and lows; if both are touched on the same day it is counted as invalidated. A signal stops updating about three months after it was logged.</div>`;
+    $('#pf-txt').addEventListener('input', (e) => { perf.txt = e.target.value; perf.page = 0; draw(); });
+    $('#pf-k').addEventListener('change', (e) => { perf.k = e.target.value; perf.page = 0; draw(); });
+    $('#pf-new').addEventListener('change', (e) => { perf.newOnly = e.target.checked; perf.page = 0; draw(); });
+    $('#pf-prev').addEventListener('click', () => { if (perf.page > 0) { perf.page--; draw(); } });
+    $('#pf-next').addEventListener('click', () => { perf.page++; draw(); });
+    $$('#pf-head th').forEach((th) => { const f = () => { const k = th.dataset.k; if (perf.sort === k) perf.asc = !perf.asc; else { perf.sort = k; perf.asc = k === 's'; } draw(); }; th.addEventListener('click', f); th.addEventListener('keydown', (e) => { if (e.key === 'Enter') f(); }); });
+    $('#pf-csv').addEventListener('click', () => {
+      const p = (v) => (ok(v) ? (v * 100).toFixed(2) : '');
+      const head = ['Symbol', 'Setup', 'Direction', 'Signal date', 'Price at signal', 'Return 1 day %', 'Return 1 week %', 'Return 1 month %', 'Return since signal %', 'Trading days', 'Invalidation', 'Target 1', 'Outcome', 'Outcome date', 'Setup ended', 'Start cohort'];
+      const lines = (perf._rows || []).map((r) => [r.s, PK[r.k][0], r.sd === 1 ? 'Bullish' : 'Bearish', r.d, r.p, p(r.r1), p(r.r5), p(r.r21), p(r.rl), r.n, r.inv, r.t1, r.o === 'T' ? 'Target 1 hit' : r.o === 'I' ? 'Invalidated' : '', r.od, r.x, r.i ? 'yes' : ''].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
+      const blob = new Blob([head.join(',') + '\n' + lines.join('\n')], { type: 'text/csv' }), a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = `wavefolio-signals-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    });
+    draw();
+  }
+
   function aboutPage() {
     app.innerHTML = `<div class="about">
       <h1>Methodology</h1>

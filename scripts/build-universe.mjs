@@ -3,6 +3,7 @@
 // Env: UNIVERSE_LIMIT (test with a few symbols), UNIVERSE_BUDGET_MIN (stop early, keep old values; default 11).
 import fs from 'node:fs/promises';
 import { getFundamentals, getChart, scorecard } from '../netlify/shared/yahoo.mjs';
+import { openLedger, updateStock, closeLedger } from './signals.mjs';
 await import('../public/neowave.js'); // attaches globalThis.NeoWave
 const NW = globalThis.NeoWave;
 const stage = (bars, tf) => { try { return NW.stageOf(NW.analyze(bars, tf)); } catch { return null; } };
@@ -35,6 +36,25 @@ if (process.env.URL) {
 }
 const prev = new Map(old.stocks.map((x) => [x.s, x]));
 
+// Live performance ledger. It lives only on the published site, so it must be read back before every build.
+// If the live copy cannot be read the build stops: the previous deploy (and its ledger) then stays in place.
+const SIG = new URL('../public/data/signals.json', import.meta.url);
+let ledgerRaw = null;
+try { ledgerRaw = JSON.parse(await fs.readFile(SIG, 'utf8')); } catch { /* none in the repo */ }
+if (process.env.URL) {
+  let got = false, lastErr;
+  for (let k = 0; k < 4 && !got; k++) {
+    try {
+      const r = await fetch(process.env.URL + '/data/signals.json', { headers: { 'Cache-Control': 'no-cache' } });
+      if (r.status === 404) { got = true; console.log('No signal ledger on the live site yet: starting one.'); }
+      else if (r.ok) { const j = await r.json(); if (!Array.isArray(j.sig)) throw new Error('ledger malformed'); if (!ledgerRaw || j.sig.length >= ledgerRaw.sig.length) ledgerRaw = j; got = true; console.log('Signal ledger from live site:', j.sig.length, 'signals since', j.started); }
+      else throw new Error('HTTP ' + r.status);
+    } catch (e) { lastErr = e; await new Promise((res) => setTimeout(res, 3000 * (k + 1))); }
+  }
+  if (!got) { console.error('Could not read the live signal ledger (' + (lastErr && lastErr.message) + '). Stopping so the ledger is not lost.'); process.exit(1); }
+}
+const ledger = openLedger(ledgerRaw);
+
 let list;
 try { list = await nseList(); console.log('NSE symbols:', list.length); }
 catch (e) { console.warn('Could not fetch NSE list (' + e.message + '); keeping existing universe.'); list = old.stocks.map((x) => ({ s: x.s, n: x.n })); }
@@ -58,6 +78,7 @@ async function one({ s, n }) {
     for (const [k, tf] of [['ww', '1wk'], ['wm', '1mo']]) { try { R[tf] = NW.analyze((await getChart(s, tf)).bars, tf); row[k] = NW.stageOf(R[tf]); } catch { row[k] = null; } }
     try { const v = NW.overall(R); row.v = { c: v.code, l: v.label, t: v.tone, a: v.align.color }; } catch { row.v = null; }
     out.set(s, row);
+    try { updateStock(ledger, s, row, ch.bars); } catch (e) { console.warn('ledger', s, e.message); }
   } catch { failed++; if (!out.has(s)) out.set(s, { s, n }); }
   done++;
   if (done % 100 === 0) console.log(`${done}/${list.length}  ${Math.round((Date.now() - t0) / 1000)}s`);
@@ -82,4 +103,8 @@ const stocks = [...out.values()].filter((x) => live.has(x.s) || LIMIT);
 const universe = { built: new Date().toISOString(), total: stocks.length, peFilter: 'pe > 0', engine: NW.VERSION, stats: { updated: done, failed, skipped: kept, noData: stocks.filter((x) => x.p == null).length, peNonPositive: stocks.filter((x) => x.p != null && !(x.pe > 0)).length }, stocks };
 await fs.mkdir(new URL('../public/data/', import.meta.url), { recursive: true });
 await fs.writeFile(OUT, JSON.stringify(universe));
+const dates = stocks.map((x) => x.d).filter(Boolean).sort();
+const L = closeLedger(ledger, dates.length ? dates[dates.length - 1] : null);
+await fs.writeFile(SIG, JSON.stringify(L));
+console.log(`Signal ledger: ${L.sig.length} signals since ${L.started}.`);
 console.log(`Universe: ${stocks.length} symbols, ${stocks.filter((x) => x.pe > 0).length} with PE > 0. Updated ${done}, skipped (time budget) ${kept}, failed ${failed}.`);
