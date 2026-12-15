@@ -98,9 +98,39 @@ await Promise.all(Array.from({ length: CONC }, async () => {
   }
 }));
 
+// ---------- indices (price and wave counts only; an index has no company fundamentals) ----------
+// Yahoo Finance tickers. A ticker Yahoo does not serve is skipped and reported, never invented.
+const INDICES = [
+  ['^NSEI', 'Nifty 50', 'Broad'], ['^NSMIDCP', 'Nifty Next 50', 'Broad'], ['^CNX100', 'Nifty 100', 'Broad'], ['^CNX200', 'Nifty 200', 'Broad'], ['^CRSLDX', 'Nifty 500', 'Broad'],
+  ['^NSEMDCP50', 'Nifty Midcap 50', 'Broad'], ['NIFTY_MIDCAP_100.NS', 'Nifty Midcap 100', 'Broad'], ['^CNXSC', 'Nifty Smallcap 100', 'Broad'], ['NIFTYMIDCAP150.NS', 'Nifty Midcap 150', 'Broad'], ['NIFTYSMLCAP250.NS', 'Nifty Smallcap 250', 'Broad'],
+  ['^NSEBANK', 'Nifty Bank', 'Sector'], ['^CNXIT', 'Nifty IT', 'Sector'], ['NIFTY_FIN_SERVICE.NS', 'Nifty Financial Services', 'Sector'], ['^CNXAUTO', 'Nifty Auto', 'Sector'], ['^CNXPHARMA', 'Nifty Pharma', 'Sector'],
+  ['^CNXFMCG', 'Nifty FMCG', 'Sector'], ['^CNXMETAL', 'Nifty Metal', 'Sector'], ['^CNXREALTY', 'Nifty Realty', 'Sector'], ['^CNXENERGY', 'Nifty Energy', 'Sector'], ['^CNXINFRA', 'Nifty Infrastructure', 'Sector'],
+  ['^CNXPSUBANK', 'Nifty PSU Bank', 'Sector'], ['NIFTY_PVT_BANK.NS', 'Nifty Private Bank', 'Sector'], ['^CNXMEDIA', 'Nifty Media', 'Sector'], ['NIFTY_HEALTHCARE.NS', 'Nifty Healthcare', 'Sector'], ['NIFTY_CONSR_DURBL.NS', 'Nifty Consumer Durables', 'Sector'], ['NIFTY_OIL_AND_GAS.NS', 'Nifty Oil & Gas', 'Sector'],
+  ['^CNXPSE', 'Nifty PSE', 'Thematic'], ['^CNXCMDT', 'Nifty Commodities', 'Thematic'], ['^CNXCONSUM', 'Nifty India Consumption', 'Thematic'], ['^CNXSERVICE', 'Nifty Services Sector', 'Thematic'], ['^CNXMNC', 'Nifty MNC', 'Thematic'], ['^CNXDIVOPP', 'Nifty Dividend Opportunities 50', 'Thematic'], ['NIFTY_CPSE.NS', 'Nifty CPSE', 'Thematic'], ['NIFTY_IND_DEFENCE.NS', 'Nifty India Defence', 'Thematic'],
+  ['^BSESN', 'BSE Sensex', 'Broad'], ['^INDIAVIX', 'India VIX (volatility, not investable)', 'Other'],
+];
+const prevIdx = new Map((old.indices || []).map((x) => [x.s, x]));
+const indices = [], idxFailed = [];
+for (const [ys, n, g] of INDICES) {
+  const s = ys.replace(/\.NS$/, '');
+  try {
+    const ch = await getChart(ys, '1d');
+    if (!ch.bars || ch.bars.length < 30) throw new Error('too little history');
+    const row = { s, n, g, idx: 1, p: r2(ch.bars.at(-1).c), h52: r2(ch.high52), l52: r2(ch.low52), u: Date.now() };
+    const pb2 = ch.bars.length > 1 ? ch.bars[ch.bars.length - 2].c : null; row.chg = pb2 ? r4(row.p / pb2 - 1) : null;
+    row.d = new Date(ch.lastBar + 19800e3).toISOString().slice(0, 10);
+    const yr = ch.bars.slice(-250); if (!(row.h52 > 0)) { row.h52 = r2(Math.max(...yr.map((b) => b.h))); row.l52 = r2(Math.min(...yr.map((b) => b.l))); }
+    const R = { '1d': NW.analyze(ch.bars, '1d') }; row.wd = NW.stageOf(R['1d']);
+    for (const [k, tf] of [['ww', '1wk'], ['wm', '1mo']]) { try { R[tf] = NW.analyze((await getChart(ys, tf)).bars, tf); row[k] = NW.stageOf(R[tf]); } catch { row[k] = null; } }
+    try { const v = NW.overall(R); row.v = { c: v.code, l: v.label, t: v.tone, a: v.align.color }; } catch { row.v = null; }
+    indices.push(row);
+  } catch (e) { idxFailed.push(n); if (prevIdx.has(s)) indices.push(prevIdx.get(s)); }
+}
+console.log(`Indices: ${indices.length} of ${INDICES.length} available.` + (idxFailed.length ? ' No data today for: ' + idxFailed.join(', ') : ''));
+
 const live = new Set(list.map((x) => x.s));
 const stocks = [...out.values()].filter((x) => live.has(x.s) || LIMIT);
-const universe = { built: new Date().toISOString(), total: stocks.length, peFilter: 'pe > 0', engine: NW.VERSION, stats: { updated: done, failed, skipped: kept, noData: stocks.filter((x) => x.p == null).length, peNonPositive: stocks.filter((x) => x.p != null && !(x.pe > 0)).length }, stocks };
+const universe = { built: new Date().toISOString(), total: stocks.length, peFilter: 'pe > 0', engine: NW.VERSION, stats: { updated: done, failed, skipped: kept, noData: stocks.filter((x) => x.p == null).length, peNonPositive: stocks.filter((x) => x.p != null && !(x.pe > 0)).length, indexFailed: idxFailed }, indices, stocks };
 await fs.mkdir(new URL('../public/data/', import.meta.url), { recursive: true });
 await fs.writeFile(OUT, JSON.stringify(universe));
 const dates = stocks.map((x) => x.d).filter(Boolean).sort();

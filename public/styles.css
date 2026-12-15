@@ -347,3 +347,5 @@ dl { margin: 0; } dt, dd { margin: 0; }
 .pf-g span { display: block; font-size: 11px; color: var(--muted); }
 .pf-o b { color: var(--text); }
 .hsort.chk { cursor: pointer; }
+
+.idx-h { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 18px 0 10px; }

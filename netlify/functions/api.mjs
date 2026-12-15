@@ -9,7 +9,7 @@ const json = (body, status = 200, maxAge = 900) => new Response(JSON.stringify(b
   },
 });
 
-const SYM = /^[A-Z0-9&\-^.]{1,20}$/;
+const SYM = /^[A-Z0-9&\-^._]{1,24}$/;
 
 export default async (req) => {
   const url = new URL(req.url);

@@ -19,6 +19,7 @@ export const ySymbol = (s) => {
   s = String(s || '').trim().toUpperCase();
   if (!s) return s;
   if (s.startsWith('^') || s.endsWith('.NS') || s.endsWith('.BO')) return s;
+  if (/^NIFTY[A-Z0-9]*_|^NIFTYMIDCAP150$|^NIFTYSMLCAP250$/.test(s)) return s + '.NS';
   return s + '.NS';
 };
 
