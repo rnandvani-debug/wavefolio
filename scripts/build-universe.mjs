@@ -111,10 +111,18 @@ const INDICES = [
   ['^CNXPSUBANK', 'Nifty PSU Bank', 'Sector'], ['NIFTY_PVT_BANK.NS', 'Nifty Private Bank', 'Sector'], ['^CNXMEDIA', 'Nifty Media', 'Sector'], ['NIFTY_HEALTHCARE.NS', 'Nifty Healthcare', 'Sector'], ['NIFTY_CONSR_DURBL.NS', 'Nifty Consumer Durables', 'Sector'], ['NIFTY_OIL_AND_GAS.NS', 'Nifty Oil & Gas', 'Sector'],
   ['^CNXPSE', 'Nifty PSE', 'Thematic'], ['^CNXCMDT', 'Nifty Commodities', 'Thematic'], ['^CNXCONSUM', 'Nifty India Consumption', 'Thematic'], ['^CNXSERVICE', 'Nifty Services Sector', 'Thematic'], ['^CNXMNC', 'Nifty MNC', 'Thematic'], ['^CNXDIVOPP', 'Nifty Dividend Opportunities 50', 'Thematic'], ['NIFTY_CPSE.NS', 'Nifty CPSE', 'Thematic'], ['NIFTY_IND_DEFENCE.NS', 'Nifty India Defence', 'Thematic'],
   ['^BSESN', 'BSE Sensex', 'Broad'], ['^INDIAVIX', 'India VIX (volatility, not investable)', 'Other'],
+  // ---- commodities and ETFs (4th value: 'cmd' = global futures price in US dollars, 'etf' = fund traded on NSE in rupees) ----
+  ['GC=F', 'Gold', 'Metal prices', 'cmd'], ['SI=F', 'Silver', 'Metal prices', 'cmd'], ['HG=F', 'Copper', 'Metal prices', 'cmd'], ['PL=F', 'Platinum', 'Metal prices', 'cmd'], ['PA=F', 'Palladium', 'Metal prices', 'cmd'], ['ALI=F', 'Aluminium', 'Metal prices', 'cmd'],
+  ['CL=F', 'Crude oil (WTI)', 'Energy prices', 'cmd'], ['BZ=F', 'Crude oil (Brent)', 'Energy prices', 'cmd'], ['NG=F', 'Natural gas', 'Energy prices', 'cmd'],
+  ['GOLDBEES.NS', 'Nippon India Gold BeES', 'Gold ETFs', 'etf'], ['SETFGOLD.NS', 'SBI Gold ETF', 'Gold ETFs', 'etf'], ['HDFCGOLD.NS', 'HDFC Gold ETF', 'Gold ETFs', 'etf'], ['GOLDIETF.NS', 'ICICI Prudential Gold ETF', 'Gold ETFs', 'etf'], ['AXISGOLD.NS', 'Axis Gold ETF', 'Gold ETFs', 'etf'],
+  ['SILVERBEES.NS', 'Nippon India Silver BeES', 'Silver ETFs', 'etf'], ['SILVERIETF.NS', 'ICICI Prudential Silver ETF', 'Silver ETFs', 'etf'], ['HDFCSILVER.NS', 'HDFC Silver ETF', 'Silver ETFs', 'etf'], ['AXISILVER.NS', 'Axis Silver ETF', 'Silver ETFs', 'etf'],
+  ['NIFTYBEES.NS', 'Nippon India Nifty 50 BeES', 'Index ETFs', 'etf'], ['BANKBEES.NS', 'Nippon India Bank BeES', 'Index ETFs', 'etf'], ['JUNIORBEES.NS', 'Nippon India Junior BeES (Next 50)', 'Index ETFs', 'etf'], ['ITBEES.NS', 'Nippon India IT BeES', 'Index ETFs', 'etf'],
+  ['PSUBNKBEES.NS', 'Nippon India PSU Bank BeES', 'Index ETFs', 'etf'], ['PHARMABEES.NS', 'Nippon India Pharma BeES', 'Index ETFs', 'etf'], ['MID150BEES.NS', 'Nippon India Midcap 150 BeES', 'Index ETFs', 'etf'], ['CPSEETF.NS', 'CPSE ETF', 'Index ETFs', 'etf'],
+  ['MON100.NS', 'Motilal Oswal Nasdaq 100 ETF', 'Index ETFs', 'etf'], ['MAFANG.NS', 'Mirae Asset NYSE FANG+ ETF', 'Index ETFs', 'etf'], ['HNGSNGBEES.NS', 'Nippon India Hang Seng BeES', 'Index ETFs', 'etf'],
 ];
 const prevIdx = new Map((old.indices || []).map((x) => [x.s, x]));
-const indices = [], idxFailed = [], idxPriceOnly = [];
-for (const [ys, n, g] of INDICES) {
+const indices = [], idxFailed = [], idxPriceOnly = [], assetFailed = [];
+for (const [ys, n, g, k] of INDICES) {
   const s = ys.replace(/\.NS$/, '');
   try {
     const ch = await getChart(ys, '1d');
@@ -122,10 +130,10 @@ for (const [ys, n, g] of INDICES) {
       // The feed has a quote for this index but no price history: show the value, and say the wave count is unavailable.
       if (!(ch.price > 0)) throw new Error('no quote');
       const pc = ch.bars.length > 1 ? ch.bars.at(-2).c : ch.prevClose;
-      indices.push({ s, n, g, idx: 1, po: 1, p: r2(ch.price), chg: pc ? r4(ch.price / pc - 1) : null, d: new Date((ch.marketTime || ch.lastBar || Date.now()) + 19800e3).toISOString().slice(0, 10), u: Date.now() });
+      indices.push({ s, n, g, ...(k ? { k, yn: ch.name } : {}), idx: 1, po: 1, p: r2(ch.price), chg: pc ? r4(ch.price / pc - 1) : null, d: new Date((ch.marketTime || ch.lastBar || Date.now()) + 19800e3).toISOString().slice(0, 10), u: Date.now() });
       idxPriceOnly.push(n); continue;
     }
-    const row = { s, n, g, idx: 1, p: r2(ch.bars.at(-1).c), h52: r2(ch.high52), l52: r2(ch.low52), u: Date.now() };
+    const row = { s, n, g, ...(k ? { k, yn: ch.name } : {}), idx: 1, p: r2(ch.bars.at(-1).c), h52: r2(ch.high52), l52: r2(ch.low52), u: Date.now() };
     const pb2 = ch.bars.length > 1 ? ch.bars[ch.bars.length - 2].c : null; row.chg = pb2 ? r4(row.p / pb2 - 1) : null;
     row.d = new Date(ch.lastBar + 19800e3).toISOString().slice(0, 10);
     const yr = ch.bars.slice(-250); if (!(row.h52 > 0)) { row.h52 = r2(Math.max(...yr.map((b) => b.h))); row.l52 = r2(Math.min(...yr.map((b) => b.l))); }
@@ -133,13 +141,13 @@ for (const [ys, n, g] of INDICES) {
     for (const [k, tf] of [['ww', '1wk'], ['wm', '1mo']]) { try { R[tf] = NW.analyze((await getChart(ys, tf)).bars, tf); row[k] = NW.stageOf(R[tf]); } catch { row[k] = null; } }
     try { const v = NW.overall(R); row.v = { c: v.code, l: v.label, t: v.tone, a: v.align.color }; } catch { row.v = null; }
     indices.push(row);
-  } catch (e) { idxFailed.push(n); if (prevIdx.has(s)) indices.push(prevIdx.get(s)); }
+  } catch (e) { (k ? assetFailed : idxFailed).push(n); if (prevIdx.has(s)) indices.push(prevIdx.get(s)); }
 }
 console.log(`Indices: ${indices.length} of ${INDICES.length} available.` + (idxFailed.length ? ' No data today for: ' + idxFailed.join(', ') : ''));
 
 const live = new Set(list.map((x) => x.s));
 const stocks = [...out.values()].filter((x) => live.has(x.s) || LIMIT);
-const universe = { built: new Date().toISOString(), total: stocks.length, peFilter: 'pe > 0', engine: NW.VERSION, stats: { updated: done, failed, skipped: kept, noData: stocks.filter((x) => x.p == null).length, peNonPositive: stocks.filter((x) => x.p != null && !(x.pe > 0)).length, indexFailed: idxFailed, indexPriceOnly: idxPriceOnly }, indices, stocks };
+const universe = { built: new Date().toISOString(), total: stocks.length, peFilter: 'pe > 0', engine: NW.VERSION, stats: { updated: done, failed, skipped: kept, noData: stocks.filter((x) => x.p == null).length, peNonPositive: stocks.filter((x) => x.p != null && !(x.pe > 0)).length, indexFailed: idxFailed, indexPriceOnly: idxPriceOnly, assetFailed }, indices, stocks };
 await fs.mkdir(new URL('../public/data/', import.meta.url), { recursive: true });
 await fs.writeFile(OUT, JSON.stringify(universe));
 const dates = stocks.map((x) => x.d).filter(Boolean).sort();

@@ -18,7 +18,7 @@ async function yget(path) {
 export const ySymbol = (s) => {
   s = String(s || '').trim().toUpperCase();
   if (!s) return s;
-  if (s.startsWith('^') || s.endsWith('.NS') || s.endsWith('.BO')) return s;
+  if (s.startsWith('^') || s.endsWith('.NS') || s.endsWith('.BO') || s.includes('=')) return s; // '=' marks a futures contract such as GC=F
   if (/^NIFTY[A-Z0-9]*_|^NIFTYMIDCAP150$|^NIFTYSMLCAP250$/.test(s)) return s + '.NS';
   return s + '.NS';
 };

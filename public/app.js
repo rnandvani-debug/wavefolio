@@ -98,7 +98,7 @@
       sugg.hidden = false; return;
     }
     items = search(q.value); sel = items.length ? 0 : -1;
-    if (raw && !items.some((x) => x.s === raw) && /^[A-Z0-9&\-^._]{1,24}$/.test(raw)) items.push({ s: raw, n: 'Open this symbol as typed' });
+    if (raw && !items.some((x) => x.s === raw) && /^[A-Z0-9&\-^._=]{1,24}$/.test(raw)) items.push({ s: raw, n: 'Open this symbol as typed' });
     if (!items.length) { sugg.hidden = true; return; }
     sugg.innerHTML = items.map((x, k) => `<li role="option" data-k="${k}" class="${k === sel ? 'on' : ''}"><b>${esc(x.s)}</b><span>${esc(x.n || '')}${x.mc ? ' · ₹' + num(x.mc, 0) + ' Cr' : ''}</span></li>`).join('');
     sugg.hidden = false;
@@ -140,6 +140,7 @@
     document.title = 'WaveFolio: NEoWave + fundamentals for NSE stocks';
     if (h === 'indices') return indicesPage();
     if (h === 'fundamentals') return fundPage();
+    if (h === 'commodities') return indicesPage(true);
     if (h === 'performance') return perfPage();
     if (h === 'about') return aboutPage();
     if (h === 'sources') return sourcesPage();
@@ -161,6 +162,11 @@
   }
   const toneBadge = (label, tone, extra = '') => `<span class="badge t-${tone} bg-${tone}">${esc(label)}${extra}</span>`;
   const VRANK = { CONF: 5, DEV: 4, WATCH: 3, NEUT: 2, NODATA: 1, BEAR: 0 };
+
+  // kind of a non-company instrument: index (points), ETF on NSE (rupees) or global commodity futures (US dollars)
+  const kindOf = (x, sym) => (x && x.k) || (/=F$/.test(sym || (x && x.s) || '') ? 'cmd' : null);
+  const curOf = (x, sym) => { const k = kindOf(x, sym); return k === 'cmd' ? '$' : k === 'etf' || !(x && x.idx) ? '₹' : ''; };
+  const kindLabel = (x) => (x.k === 'cmd' ? 'Futures price · US$ · ' : x.k === 'etf' ? 'ETF · NSE: ' : 'Index · ') + x.s;
 
   // ---------- screener ----------
   const COLS = [
@@ -391,16 +397,16 @@
   }
   function card(x) {
     if (x.po) return `<div class="scard v-neutral" data-s="${esc(x.s)}" tabindex="0" role="link" aria-label="Open ${esc(x.n)}">
-      <div class="sc-top"><div class="sc-id"><span class="sym">${esc(x.n)}</span><span class="sc-nm">${esc('Index · ' + x.s)}</span></div></div>
-      <div class="sc-px"><b>${fmt(x.p)}</b>${ok(x.chg) ? `<span class="${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}">${spct(x.chg, 2)}</span>` : ''}</div>
+      <div class="sc-top"><div class="sc-id"><span class="sym">${esc(x.n)}</span><span class="sc-nm">${esc(kindLabel(x))}</span></div></div>
+      <div class="sc-px"><b>${curOf(x)}${fmt(x.p)}</b>${ok(x.chg) ? `<span class="${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}">${spct(x.chg, 2)}</span>` : ''}</div>
       <div class="sc-note"><span class="na">Wave count unavailable.</span> The price feed gives this index a value but no price history.</div>
     </div>`;
     const w = selW(x), p52 = pos52(x), t = trd(x), iv = invd(x);
     const m = (l, v) => `<div><span>${l}</span><b>${v}</b></div>`;
     return `<div class="scard v-${x.v ? x.v.t : 'neutral'}" data-s="${esc(x.s)}" tabindex="0" role="link" aria-label="Open ${esc(x.s)}">
-      <div class="sc-top"><div class="sc-id"><span class="sym">${esc(x.idx ? x.n : x.s)}</span><span class="sc-nm">${esc(x.idx ? 'Index · ' + x.s : x.n || '')}</span></div>
+      <div class="sc-top"><div class="sc-id"><span class="sym">${esc(x.idx ? x.n : x.s)}</span><span class="sc-nm">${esc(x.idx ? kindLabel(x) : x.n || '')}</span></div>
         <button class="star ${watch.has(x.s) ? 'on' : ''}" data-star="${esc(x.s)}" title="Add to or remove from watchlist" aria-label="Watchlist">${watch.has(x.s) ? '★' : '☆'}</button></div>
-      <div class="sc-px"><b>${x.idx ? '' : '₹'}${fmt(x.p)}</b>${ok(x.chg) ? `<span class="${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}">${spct(x.chg, 2)}</span>` : ''}<span class="sp"></span>${x.v ? toneBadge(x.v.l, x.v.t) : ''}</div>
+      <div class="sc-px"><b>${curOf(x)}${fmt(x.p)}</b>${ok(x.chg) ? `<span class="${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}">${spct(x.chg, 2)}</span>` : ''}<span class="sp"></span>${x.v ? toneBadge(x.v.l, x.v.t) : ''}</div>
       <div class="sc-w">${[['D', 'wd'], ['W', 'ww'], ['M', 'wm']].map(([l, k]) => `<span class="${scr.f.tf === k ? 'cur' : ''}"><em>${l}</em>${waveBadge(x[k])}</span>`).join('')}</div>
       <div class="sc-pat">${w ? esc(w.pn || w.l) + (w.wl ? ` · now: <b>${esc(w.wl)}</b>` : '') : '<span class="dim">No count on this chart</span>'}</div>
       ${p52 == null ? '' : `<div class="sc-52" title="Position in the 52-week range: ${Math.round(p52 * 100)}%"><i style="left:${Math.max(0, Math.min(100, p52 * 100)).toFixed(0)}%"></i></div>`}
@@ -408,22 +414,24 @@
     </div>`;
   }
   // ---------- indices ----------
-  async function indicesPage() {
-    app.innerHTML = '<div class="loading">Loading indices…</div>';
+  async function indicesPage(cmd) {
+    app.innerHTML = '<div class="loading">Loading…</div>';
     await uniReady;
-    const all = universe.indices || [], failed = (universe.stats || {}).indexFailed || [];
-    if (!all.length) { app.innerHTML = `<div class="about"><h1>Indices</h1><div class="note warn">Index data has not been built yet. It is added at the next 3:45 PM IST refresh.</div></div>`; return; }
-    const groups = ['Broad', 'Sector', 'Thematic', 'Other'].map((g) => [g, all.filter((x) => (x.g || 'Other') === g)]).filter(([, a]) => a.length);
+    const all = (universe.indices || []).filter((x) => !!x.k === !!cmd), failed = (universe.stats || {})[cmd ? 'assetFailed' : 'indexFailed'] || [];
+    const title = cmd ? 'Commodities and ETFs' : 'Indices';
+    if (!all.length) { app.innerHTML = `<div class="about"><h1>${title}</h1><div class="note warn">This data has not been built yet. It is added at the next 3:45 PM IST refresh.</div></div>`; return; }
+    const groups = (cmd ? ['Metal prices', 'Gold ETFs', 'Silver ETFs', 'Energy prices', 'Index ETFs'] : ['Broad', 'Sector', 'Thematic', 'Other']).map((g) => [g, all.filter((x) => (x.g || 'Other') === g)]).filter(([, a]) => a.length);
     const drawI = () => {
-      $('#idx-body').innerHTML = groups.map(([g, a]) => `<h2 class="idx-h">${g === 'Broad' ? 'Broad market' : g === 'Sector' ? 'Sectors' : g}</h2><div class="cards">${a.map(card).join('')}</div>`).join('');
+      $('#idx-body').innerHTML = groups.map(([g, a]) => `<h2 class="idx-h">${g === 'Broad' ? 'Broad market' : g === 'Sector' ? 'Sectors' : /prices$/.test(g) ? g + ' (global futures, US dollars)' : /ETFs$/.test(g) ? g + ' (NSE, rupees)' : g}</h2><div class="cards">${a.map(card).join('')}</div>`).join('');
       $$('#idx-body .scard').forEach((c) => { c.addEventListener('click', (e) => { if (e.target.closest('[data-star]')) return; go(c.dataset.s); }); c.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(c.dataset.s); }); });
       $$('#idx-body [data-star]').forEach((b) => b.addEventListener('click', () => { const s = b.dataset.star; watch.has(s) ? watch.delete(s) : watch.add(s); saveWatch(); drawI(); }));
     };
     app.innerHTML = `
-      <div class="hbar"><h1>Indices</h1>
+      <div class="hbar"><h1>${title}</h1>
         <div class="seg" role="group" aria-label="Wave chart timeframe">${[['wd', 'Daily'], ['ww', 'Weekly'], ['wm', 'Monthly']].map(([k, t]) => `<button data-tf="${k}" class="${scr.f.tf === k ? 'on' : ''}">${t}</button>`).join('')}</div>
-        <span class="sp"></span><span class="muted small">${all.length} indices · closes of ${esc(all.map((x) => x.d).filter(Boolean).sort().at(-1) || '—')}</span></div>
-      <p class="muted small" style="margin:0 0 4px">Use these to study an index fund or ETF: the fund follows its index, so the index chart is the one to read. Values are index points. Fund NAVs, expense ratios and tracking difference are not shown (no verified source connected).</p>
+        <span class="sp"></span><span class="muted small">${all.length} ${cmd ? 'instruments' : 'indices'} · closes of ${esc(all.map((x) => x.d).filter(Boolean).sort().at(-1) || '—')}</span></div>
+      ${cmd ? `<p class="muted small" style="margin:0 0 4px">Gold, silver, copper and other commodities with full daily, weekly and monthly wave counts. Metal and energy prices are the global futures contracts (COMEX and NYMEX) in US dollars, because the price feed does not carry MCX. Indian prices also move with the rupee and import duty, so for rupee levels read the ETF charts below (GoldBees, SilverBees and others), which trade on NSE. There is no copper ETF on NSE, so copper is shown as the global price only.</p>` : ''}
+      <p class="muted small" style="margin:0 0 4px" ${cmd ? 'hidden' : ''}>Use these to study an index fund or ETF: the fund follows its index, so the index chart is the one to read. Values are index points. Fund NAVs, expense ratios and tracking difference are not shown (no verified source connected).</p>
       <div id="idx-body"></div>
       ${failed.length ? `<div class="note">No data from the price feed today for: ${failed.map(esc).join(', ')}. ${NA} rather than estimated.</div>` : ''}`;
     $$('[data-tf]').forEach((b) => b.addEventListener('click', () => { scr.f.tf = b.dataset.tf; $$('[data-tf]').forEach((x) => x.classList.toggle('on', x === b)); drawI(); }));
@@ -499,7 +507,7 @@
     if (!daily) { app.innerHTML = `<div class="err">Could not load <b>${esc(sym)}</b>: ${esc(A.charts[0].error)}. Check the NSE symbol (for example <b>M&amp;M</b>, <b>BAJAJ-AUTO</b>). <a href="#/">Back to the screener</a></div>`; return; }
     view.tf = TFS.includes(prefs.tf) && !A.res[prefs.tf].error ? prefs.tf : TFS.find((t) => !A.res[t].error) || '1d'; view.scen = 0; view.log = null;
     const prev = daily.prevClose, chg = prev ? (daily.price - prev) / prev : null;
-    const isIdx = !!u.idx || sym.startsWith('^') || /^NIFTY/.test(sym), cur = isIdx ? '' : '₹';
+    const kind = kindOf(u, sym), isIdx = !!u.idx || !!kind || sym.startsWith('^') || /^NIFTY/.test(sym), cur = kind === 'cmd' ? '$' : kind === 'etf' || !isIdx ? '₹' : '';
     const name = (isIdx && u.n) || daily.name || u.n || sym, fr = freshness(daily);
     const lo = daily.low52, hi = daily.high52, p52 = hi > lo ? Math.min(1, Math.max(0, (daily.price - lo) / (hi - lo))) : null;
     const short = TFS.filter((t) => A.res[t].error);
@@ -509,7 +517,7 @@
       <div class="shead">
         <div>
           <h1>${esc(name)}</h1>
-          <div class="sub">${isIdx ? `Index${u.g ? ' · ' + esc(u.g) : ''} · <b class="mono">${esc(sym)}</b> · values are index points, not rupees` : `NSE: <b class="mono">${esc(sym)}</b> · Sector and industry: ${NA}${ok(u.mc) ? ` · Market cap ₹${num(u.mc, 0)} Cr <span class="dim">(list data)</span>` : ''}`}</div>
+          <div class="sub">${kind === 'cmd' ? `Commodity · global futures contract <b class="mono">${esc(sym)}</b> · price in US dollars, not the MCX rupee price` : kind === 'etf' ? `ETF on NSE · <b class="mono">${esc(sym)}</b> · ${esc(u.g || '')} · price in rupees per unit` : isIdx ? `Index${u.g ? ' · ' + esc(u.g) : ''} · <b class="mono">${esc(sym)}</b> · values are index points, not rupees` : `NSE: <b class="mono">${esc(sym)}</b> · Sector and industry: ${NA}${ok(u.mc) ? ` · Market cap ₹${num(u.mc, 0)} Cr <span class="dim">(list data)</span>` : ''}`}</div>
           <div class="price">${cur}${fmt(daily.price)}${chg != null ? `<small class="${chg >= 0 ? 'pos' : 'neg'}">${spct(chg, 2)}</small>` : ''}</div>
           <div class="sub small">${toneBadge(fr.k, fr.cls)} Last price update ${dt(daily.marketTime || daily.lastBar, true)} IST · Source: Yahoo Finance</div>
           ${p52 != null ? `<div class="range52"><div class="bar"><div class="dot" style="left:calc(${(p52 * 100).toFixed(1)}% - 2px)"></div></div><div class="lbl"><span>52w low ${fmt(lo)}</span><span>52w high ${fmt(hi)}</span></div></div>` : ''}
@@ -574,6 +582,11 @@
     $('#c-full').addEventListener('click', () => { const el = $('#chartcard'); if (document.fullscreenElement) document.exitFullscreen(); else if (el.requestFullscreen) el.requestFullscreen(); });
     $('#c-png').addEventListener('click', () => { if (!activeChart) return; const cv = activeChart.takeScreenshot(), a = document.createElement('a'); a.href = cv.toDataURL('image/png'); a.download = `${sym}-${view.tf}-wavefolio.png`; a.click(); });
     renderTFSummary(sym, A); renderTF(sym, A); renderVerdict(A, null, daily); renderAudit(sym, A, changes);
+    if (kind) {
+      $('#fund').innerHTML = `<h3>Fundamentals</h3><div class="note">${kind === 'cmd' ? 'This is a commodity price, so there are no company financials. The chart is the front-month futures contract in US dollars; when one contract expires and the next takes over, the price can show a small jump that is not a real move. Indian (MCX) prices also depend on the rupee and import duty.' : 'This is an exchange-traded fund, so there are no company financials. Its price follows the metal or index it holds, less costs. Expense ratio, tracking difference and NAV are ' + NA + ' here: no verified source is connected.'}</div>`;
+      const fl = $('#filings'); if (fl) fl.innerHTML = kind === 'cmd' ? `<h3>Official pages</h3><div class="links"><a target="_blank" rel="noopener" href="https://www.mcxindia.com/market-data/market-watch">MCX market watch (rupee prices)</a><a target="_blank" rel="noopener" href="https://www.cmegroup.com/markets/metals.html">CME Group (contract details)</a></div>` : `<h3>Official pages</h3><div class="links"><a target="_blank" rel="noopener" href="https://www.nseindia.com/get-quotes/equity?symbol=${encodeURIComponent(sym)}">NSE quote</a><a target="_blank" rel="noopener" href="https://www.nseindia.com/market-data/exchange-traded-funds-etf">NSE list of ETFs</a></div>`;
+      renderVerdict(A, { index: true }, daily); return;
+    }
     if (isIdx) {
       $('#fund').innerHTML = `<h3>Fundamentals</h3><div class="note">This is an index, so there are no company financials. Index PE, PB and dividend yield are published by NSE but no verified feed is connected here, so they are shown as ${NA}. The wave counts, levels and EMAs above apply to the index itself, and so to index funds and ETFs that track it (before their costs and tracking difference).</div>`;
       const fl = $('#filings'); if (fl) fl.innerHTML = `<h3>Official index pages</h3><div class="links"><a target="_blank" rel="noopener" href="https://www.nseindia.com/market-data/live-market-indices">NSE indices</a><a target="_blank" rel="noopener" href="https://www.niftyindices.com/">Nifty Indices (factsheets, constituents)</a></div>`;
@@ -637,7 +650,7 @@
       : o.code === 'BEAR' ? 'Avoid for now' : o.code === 'NODATA' ? 'Avoid / insufficient data' : good ? 'Research candidate (no wave setup yet)' : 'No setup';
     const src = A.res[o.from] || A.res['1d'] && !A.res['1d'].error && A.res['1d'] || TFS.map((t) => A.res[t]).find((r) => !r.error);
     const p = src && src.primary, lv = p && p.check.ok ? p.levels : {};
-    const loading = f === null, isIdx = /^\^|^NIFTY/.test(daily.symbol || ''), cur = isIdx ? '' : '₹';
+    const loading = f === null, isIdx = /^\^|^NIFTY/.test(daily.symbol || ''), cur = /=F$/.test(daily.symbol || '') ? '$' : isIdx ? '' : '₹';
     $('#verdict').innerHTML = `
       <div class="vtop"><span class="eyebrow">Research verdict</span><span class="dim small">not a buy or sell recommendation</span></div>
       <div class="vbig t-${o.tone} bg-${o.tone}">${esc(o.label)}</div>
@@ -651,7 +664,7 @@
         <div><dt>Invalidation</dt><dd>${p && ok(lv.invalidation) ? `${cur}${fmt(lv.invalidation)} <span class="dim">(${spct(lv.invalidation / daily.price - 1)})</span>` : '—'}</dd></div>
         <div><dt>Next review</dt><dd>${p ? esc(p.next) : 'When a new swing forms.'}</dd></div>
       </dl>
-      ${isIdx ? '<p class="dim small" style="margin:8px 0 0">The backtest behind these labels was run on Nifty 50 stocks, not on indices, so treat an index verdict as untested.</p>' : o.code === 'CONF' || o.code === 'DEV' && o.from ? '<p class="dim small" style="margin:8px 0 0">Evidence: in our 10-year backtest on Nifty 50 stocks (daily charts), this setup reached target 1 about 85% of the time and averaged +0.12 to +0.17R per trade against +0.03 to +0.07R for random entries. Wins were small and losses were a full 1R. It is untested on other stocks and timeframes.</p>' : ''}`;
+      ${isIdx || (f && f.index) ? '<p class="dim small" style="margin:8px 0 0">The backtest behind these labels was run on Nifty 50 stocks, not on indices, ETFs or commodities, so treat this verdict as untested.</p>' : o.code === 'CONF' || o.code === 'DEV' && o.from ? '<p class="dim small" style="margin:8px 0 0">Evidence: in our 10-year backtest on Nifty 50 stocks (daily charts), this setup reached target 1 about 85% of the time and averaged +0.12 to +0.17R per trade against +0.03 to +0.07R for random entries. Wins were small and losses were a full 1R. It is untested on other stocks and timeframes.</p>' : ''}`;
   }
 
   function renderTF(sym, A, keepRange) {
