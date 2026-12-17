@@ -1086,7 +1086,8 @@
   ];
   function rateAll() {
     if (fnd.rated) return fnd.rated;
-    const pool = universe.stocks.filter((x) => ok(x.p) && x.mc > 0 && x.pe > 0);
+    // left out: loss-makers, negative net worth, and PE under 3 (almost always a one-off gain, which would distort every ratio)
+    const pool = universe.stocks.filter((x) => ok(x.p) && x.mc > 0 && x.pe >= 3 && !(x.de < 0) && !(x.pb < 0));
     const R = new Map(pool.map((x) => [x.s, { x, pil: {}, n: {} }]));
     for (const grp of ['non', 'fin']) {
       const rows = pool.filter((x) => (grp === 'fin') === !!x.fin);
@@ -1190,7 +1191,7 @@
       <div class="tbar foot2"><button class="btn sm" id="fd-prev">Previous</button><span id="fd-pg"></span><button class="btn sm" id="fd-next">Next</button><span class="sp"></span><span class="dim small">${RA.list.length.toLocaleString('en-IN')} of ${RA.pool.toLocaleString('en-IN')} profitable companies rated${RA.deep < RA.list.length ? ` · cash-flow and strength figures loaded for ${RA.deep.toLocaleString('en-IN')} so far, the rest fill in at the next 3:45 PM refresh` : ''}</span></div>
       <div class="card fd-how">
         <h3>How the score is built</h3>
-        <p style="margin-top:0">Each company is compared with every other profitable NSE company on five pillars. A pillar score of 80 means the company beats 80% of the others on that pillar. The overall score is the weighted average. Banks and lenders are compared only with each other, on three pillars.</p>
+        <p style="margin-top:0">Each company is compared with every other profitable NSE company on five pillars. A pillar score of 80 means the company beats 80% of the others on that pillar. The overall score is the weighted average. Banks and lenders are compared only with each other, on three pillars. Left out of the ranking: loss-making companies, companies with negative net worth, and companies with a PE under 3, where a one-off gain usually inflates the profit.</p>
         <div class="dims">${PILLARS.map((P) => `<div class="dim-card"><div class="dhead"><b>${P.t}</b><span class="qs q0">${P.w}%</span></div><div class="muted small">${P.d}</div></div>`).join('')}</div>
         <h3 style="margin-top:18px">The eight multibagger traits</h3>
         <ol class="ulist">${TRAITS.map(([t]) => `<li>${t}</li>`).join('')}</ol>
