@@ -400,7 +400,7 @@
     if (x.po) return `<div class="scard v-neutral" data-s="${esc(x.s)}" tabindex="0" role="link" aria-label="Open ${esc(x.n)}">
       <div class="sc-top"><div class="sc-id"><span class="sym">${esc(x.n)}</span><span class="sc-nm">${esc(kindLabel(x))}</span></div></div>
       <div class="sc-px"><b>${curOf(x)}${fmt(x.p)}</b>${ok(x.chg) ? `<span class="${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}">${spct(x.chg, 2)}</span>` : ''}</div>
-      <div class="sc-note"><span class="na">Wave count unavailable.</span> The price feed gives this index a value but no price history.</div>
+      <div class="sc-note"><span class="na">Wave count unavailable.</span> The price feed gives this ${x.k ? "fund" : "index"} a value but no price history.</div>
     </div>`;
     const w = selW(x), p52 = pos52(x), t = trd(x), iv = invd(x);
     const m = (l, v) => `<div><span>${l}</span><b>${v}</b></div>`;
