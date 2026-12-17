@@ -10,7 +10,11 @@ const stage = (bars, tf) => { try { return NW.stageOf(NW.analyze(bars, tf)); } c
 
 const OUT = new URL('../public/data/universe.json', import.meta.url);
 const LIMIT = +(process.env.UNIVERSE_LIMIT || 0);
-const BUDGET = (+(process.env.UNIVERSE_BUDGET_MIN || 11)) * 60e3;
+// A build started by a code push is a quick one: it republishes the stock data already on the live site and only refreshes
+// indices, ETFs and commodities. The full refresh of every stock runs when the daily build hook fires (3:45 PM IST),
+// or when FULL_REFRESH=1 is set. Netlify sets INCOMING_HOOK_TITLE only for hook-triggered builds.
+let FAST = !!process.env.URL && !process.env.INCOMING_HOOK_TITLE && process.env.FULL_REFRESH !== '1';
+let BUDGET = (+(process.env.UNIVERSE_BUDGET_MIN || 11)) * 60e3;
 const CONC = 10;
 const t0 = Date.now();
 
@@ -28,12 +32,18 @@ async function nseList() {
 let old = { stocks: [] };
 try { old = JSON.parse(await fs.readFile(OUT, 'utf8')); } catch { /* first run */ }
 // Builds start from the repo copy each time, so carry progress forward from the copy already live on the site.
+let seeded = false;
 if (process.env.URL) {
   try {
     const r = await fetch(process.env.URL + '/data/universe.json', { headers: { 'Cache-Control': 'no-cache' } });
-    if (r.ok) { const liveU = await r.json(); if ((liveU.stocks || []).length >= old.stocks.length) { old = liveU; console.log('Seeded from live site:', liveU.stocks.length, 'stocks'); } }
+    if (r.ok) { const liveU = await r.json(); if ((liveU.stocks || []).length >= old.stocks.length) { old = liveU; seeded = true; console.log('Seeded from live site:', liveU.stocks.length, 'stocks'); } }
   } catch { /* ignore */ }
 }
+// A quick build is only safe when the live data was read back and is a full list; otherwise do the full refresh.
+const liveAgeH = old.built ? (Date.now() - Date.parse(old.built)) / 3600e3 : Infinity;
+// ...and when that data is under 26 hours old, so a missed daily refresh repairs itself at the next build.
+if (FAST && !(seeded && old.stocks.length > 1000 && liveAgeH < 26)) { FAST = false; console.log('Live data missing or older than 26 hours: doing a full refresh instead of a quick build.'); }
+if (FAST) { BUDGET = 0; console.log('Quick build (code push): keeping the live stock data, refreshing indices, ETFs and commodities only.'); }
 const prev = new Map(old.stocks.map((x) => [x.s, x]));
 
 // Live performance ledger. It lives only on the published site, so it must be read back before every build.
@@ -147,11 +157,11 @@ console.log(`Indices: ${indices.length} of ${INDICES.length} available.` + (idxF
 
 const live = new Set(list.map((x) => x.s));
 const stocks = [...out.values()].filter((x) => live.has(x.s) || LIMIT);
-const universe = { built: new Date().toISOString(), total: stocks.length, peFilter: 'pe > 0', engine: NW.VERSION, stats: { updated: done, failed, skipped: kept, noData: stocks.filter((x) => x.p == null).length, peNonPositive: stocks.filter((x) => x.p != null && !(x.pe > 0)).length, indexFailed: idxFailed, indexPriceOnly: idxPriceOnly, assetFailed }, indices, stocks };
+const universe = { built: FAST && old.built ? old.built : new Date().toISOString(), published: new Date().toISOString(), total: stocks.length, peFilter: 'pe > 0', engine: NW.VERSION, stats: { updated: done, failed, skipped: kept, noData: stocks.filter((x) => x.p == null).length, peNonPositive: stocks.filter((x) => x.p != null && !(x.pe > 0)).length, indexFailed: idxFailed, indexPriceOnly: idxPriceOnly, assetFailed }, indices, stocks };
 await fs.mkdir(new URL('../public/data/', import.meta.url), { recursive: true });
 await fs.writeFile(OUT, JSON.stringify(universe));
 const dates = stocks.map((x) => x.d).filter(Boolean).sort();
-const L = closeLedger(ledger, dates.length ? dates[dates.length - 1] : null);
+const L = FAST && ledgerRaw ? ledgerRaw : closeLedger(ledger, dates.length ? dates[dates.length - 1] : null);
 await fs.writeFile(SIG, JSON.stringify(L));
 console.log(`Signal ledger: ${L.sig.length} signals since ${L.started}.`);
 console.log(`Universe: ${stocks.length} symbols, ${stocks.filter((x) => x.pe > 0).length} with PE > 0. Updated ${done}, skipped (time budget) ${kept}, failed ${failed}.`);
