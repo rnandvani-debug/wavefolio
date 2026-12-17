@@ -1,11 +1,11 @@
-import { getChart, getFundamentals, qualityScore, scorecard } from '../shared/yahoo.mjs';
+import { getChart, getFundamentals, getQuotes, inSession, qualityScore, scorecard } from '../shared/yahoo.mjs';
 
-const json = (body, status = 200, maxAge = 900) => new Response(JSON.stringify(body), {
+const json = (body, status = 200, maxAge = 900, swr = 3600) => new Response(JSON.stringify(body), {
   status,
   headers: {
     'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'public, max-age=60',
-    'Netlify-CDN-Cache-Control': `public, s-maxage=${maxAge}, stale-while-revalidate=3600`,
+    'Cache-Control': `public, max-age=${Math.min(60, maxAge)}`,
+    'Netlify-CDN-Cache-Control': `public, s-maxage=${maxAge}, stale-while-revalidate=${swr}`,
   },
 });
 
@@ -16,6 +16,7 @@ export default async (req) => {
   const route = url.pathname.replace(/^\/api\/?/, '');
   const s = (url.searchParams.get('s') || '').toUpperCase();
   try {
+    if (route === 'quotes') { const live = inSession(); return json({ ...(await getQuotes()), session: live }, 200, live ? 20 : 300, live ? 20 : 300); }
     if (route === 'chart') {
       if (!SYM.test(s)) return json({ error: 'Bad symbol' }, 400);
       const i = ['1d', '1wk', '1mo'].includes(url.searchParams.get('i')) ? url.searchParams.get('i') : '1d';

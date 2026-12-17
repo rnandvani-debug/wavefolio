@@ -76,10 +76,33 @@ export async function getChart(symbol, interval = '1d') {
   };
 }
 
+// Index ticker shown at the top of every page. Fixed list; "s" is the key used on the site.
+export const TICKER = [['^NSEI', 'Nifty 50'], ['^BSESN', 'Sensex'], ['^NSEBANK', 'Nifty Bank'], ['^CNXIT', 'Nifty IT'], ['NIFTY_FIN_SERVICE.NS', 'Nifty Fin Services'],
+  ['NIFTY_MIDCAP_100.NS', 'Nifty Midcap 100'], ['^CNXSC', 'Nifty Smallcap 100'], ['^NSMIDCP', 'Nifty Next 50'], ['^CNXAUTO', 'Nifty Auto'], ['^CNXPHARMA', 'Nifty Pharma'],
+  ['^CNXFMCG', 'Nifty FMCG'], ['^CNXMETAL', 'Nifty Metal'], ['^CNXREALTY', 'Nifty Realty'], ['^CNXENERGY', 'Nifty Energy'], ['^INDIAVIX', 'India VIX']];
+
+// Latest quote for each ticker index: last traded value from the feed, the previous session's close, and the feed's own quote time.
+export async function getQuotes(list = TICKER) {
+  const rows = await Promise.all(list.map(async ([ys, n]) => {
+    try {
+      const j = await yget(`/v8/finance/chart/${encodeURIComponent(ys)}?range=5d&interval=1d&includePrePost=false`);
+      const r = j?.chart?.result?.[0], m = r?.meta || {};
+      if (!(m.regularMarketPrice > 0)) return null;
+      const t = m.regularMarketTime ? m.regularMarketTime * 1000 : null, day = t ? istDay(t) : null;
+      const ts = r.timestamp || [], cl = r.indicators?.quote?.[0]?.close || [];
+      let prev = null;
+      for (let i = ts.length - 1; i >= 0; i--) if (cl[i] != null && (!day || istDay(ts[i] * 1000) < day)) { prev = cl[i]; break; }
+      if (prev == null) prev = m.previousClose ?? m.chartPreviousClose ?? null;
+      return { s: ys.replace(/\.NS$/, ''), n, p: m.regularMarketPrice, pc: prev, chg: prev ? m.regularMarketPrice / prev - 1 : null, t };
+    } catch { return null; }
+  }));
+  return { quotes: rows.filter(Boolean), fetchedAt: Date.now(), source: 'Yahoo Finance quote feed (can lag the exchange)' };
+}
+
 const TYPES = ['annualEBIT', 'annualTotalAssets', 'annualCurrentLiabilities', 'annualStockholdersEquity', 'annualNetIncome',
   'trailingNetIncome', 'annualOrdinarySharesNumber', 'annualTotalDebt', 'annualOperatingRevenue', 'annualTotalRevenue',
   'annualOperatingCashFlow', 'annualPretaxIncome', 'annualInterestExpense', 'annualCashAndCashEquivalents', 'annualFreeCashFlow',
-  'annualCapitalExpenditure', 'quarterlyOperatingRevenue', 'quarterlyTotalRevenue', 'quarterlyNetIncome', 'quarterlyEBIT'];
+  'annualCapitalExpenditure', 'annualCurrentAssets', 'annualGrossProfit', 'quarterlyOperatingRevenue', 'quarterlyTotalRevenue', 'quarterlyNetIncome', 'quarterlyEBIT'];
 
 export async function getFundamentals(symbol, price) {
   const sym = ySymbol(symbol);
@@ -153,6 +176,47 @@ export function computeMetrics(S, price) {
       const ds = [...new Set([...(qr || []), ...qn].map((x) => x.d))].sort().slice(-6);
       return ds.map((d) => ({ period: d, revenue: atYear(qr, d), netIncome: atYear(qn, d), ebit: atYear(qe, d) })); })(),
     isFinancial: lastV(ebit) == null && (S.annualInterestExpense?.length > 0),
+    ...deepMetrics(S, price),
+  };
+}
+
+// Extra measures for the Fundamentals tab: a Piotroski-style 9-point strength test, consistency over the years on record, and yields.
+function deepMetrics(S, price) {
+  const ni = S.annualNetIncome || [], ta = S.annualTotalAssets, cl = S.annualCurrentLiabilities, ca = S.annualCurrentAssets, eq = S.annualStockholdersEquity;
+  const ebit = S.annualEBIT, rev = S.annualOperatingRevenue?.length ? S.annualOperatingRevenue : S.annualTotalRevenue;
+  const cfo = S.annualOperatingCashFlow, debt = S.annualTotalDebt, gp = S.annualGrossProfit, sh = S.annualOrdinarySharesNumber;
+  const fin = lastV(ebit) == null && (S.annualInterestExpense?.length > 0);
+  const ds = ni.map((x) => x.d), d1 = ds.at(-1), d0 = ds.at(-2);
+  const A = (a, d) => (d ? atYear(a, d) : null), div = (a, b) => (a != null && b > 0 ? a / b : null);
+  const up = (a, b) => (a == null || b == null ? null : a > b);
+  let tests = null;
+  if (!fin && d1 && d0) {
+    const gm = (d) => div(A(gp, d), A(rev, d)) ?? div(A(ebit, d), A(rev, d));
+    tests = [
+      ['Net profit positive', A(ni, d1) == null ? null : A(ni, d1) > 0],
+      ['Operating cash flow positive', A(cfo, d1) == null ? null : A(cfo, d1) > 0],
+      ['Return on assets improved', up(div(A(ni, d1), A(ta, d1)), div(A(ni, d0), A(ta, d0)))],
+      ['Cash flow higher than profit', A(cfo, d1) == null || A(ni, d1) == null ? null : A(cfo, d1) > A(ni, d1)],
+      ['Debt to assets fell or stayed nil', (() => { const a = div(A(debt, d1) ?? 0, A(ta, d1)), b = div(A(debt, d0) ?? 0, A(ta, d0)); return a == null || b == null ? null : a <= b; })()],
+      ['Current ratio improved', up(div(A(ca, d1), A(cl, d1)), div(A(ca, d0), A(cl, d0)))],
+      ['No new shares issued', A(sh, d1) == null || A(sh, d0) == null ? null : A(sh, d1) <= A(sh, d0) * 1.01],
+      ['Margin improved', up(gm(d1), gm(d0))],
+      ['Asset turnover improved', up(div(A(rev, d1), A(ta, d1)), div(A(rev, d0), A(ta, d0)))],
+    ].map(([name, ok]) => ({ name, ok }));
+  }
+  const known = tests ? tests.filter((t) => t.ok !== null) : [];
+  // lowest return on capital (return on equity for lenders) over the last four years on record
+  const rets = ds.slice(-4).map((d) => (fin ? div(A(ni, d), A(eq, d)) : (A(ebit, d) != null && A(ta, d) != null && A(cl, d) != null ? div(A(ebit, d), A(ta, d) - A(cl, d)) : null))).filter((v) => v != null);
+  const last5 = ni.slice(-5); let gy = 0; for (let i = 1; i < last5.length; i++) if (last5[i].v > last5[i - 1].v) gy++;
+  const shares = lastV(sh), mcap = price && shares ? price * shares : null;
+  const ev = mcap != null ? mcap + (lastV(debt) || 0) - (lastV(S.annualCashAndCashEquivalents) || 0) : null;
+  return {
+    fscore: known.length >= 7 ? known.filter((t) => t.ok).length : null, fscoreOf: known.length >= 7 ? known.length : null, fscoreTests: tests,
+    minReturn: rets.length >= 3 ? Math.min(...rets) : null, minReturnYears: rets.length,
+    growthYears: last5.length > 1 ? gy : null, growthYearsOf: last5.length > 1 ? last5.length - 1 : null,
+    fcfYield: lastV(S.annualFreeCashFlow) != null && mcap > 0 ? lastV(S.annualFreeCashFlow) / mcap : null,
+    earningsYield: lastV(ebit) != null && ev > 0 ? lastV(ebit) / ev : null,
+    assetCagr3: cagr(ta, 3), ebitCagr3: cagr(ebit, 3),
   };
 }
 

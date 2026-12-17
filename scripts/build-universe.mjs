@@ -70,6 +70,9 @@ async function one({ s, n }) {
       de: r2(f.debtToEquity), pb: r2(f.pb), sg: r4(f.salesCagr3), pg: r4(f.profitCagr3), h52: r2(ch.high52), l52: r2(ch.low52), fin: f.isFinancial ? 1 : 0 };
     const sc = scorecard(f); row.q = sc.total; row.qg = sc.grade[0];
     row.om = r4(f.operatingMargin); row.nm = r4(f.netMargin); row.fcf = f.fcf == null ? null : f.fcf > 0 ? 1 : 0;
+    // Fundamentals tab inputs (null when the feed lacks the figure)
+    Object.assign(row, { fy: r4(f.fcfYield), ey: r4(f.earningsYield), cfp: r2(f.cfoToProfit), ic: r2(f.interestCoverage), sg5: r4(f.salesCagr5), pg5: r4(f.profitCagr5),
+      fs: f.fscore, fsn: f.fscoreOf, cmin: r4(f.minReturn), gy: f.growthYears, gyn: f.growthYearsOf, ag: r4(f.assetCagr3), eg: r4(f.ebitCagr3) });
     const pb2 = ch.bars.length > 1 ? ch.bars[ch.bars.length - 2].c : null; row.chg = pb2 ? r4(ch.price / pb2 - 1) : null;
     row.d = ch.lastBar ? new Date(ch.lastBar + 19800e3).toISOString().slice(0, 10) : null;
     // wave stage on daily (bars already fetched) and weekly charts
@@ -87,7 +90,7 @@ const r2 = (v) => (v == null || !isFinite(v) ? null : Math.round(v * 100) / 100)
 const r4 = (v) => (v == null || !isFinite(v) ? null : Math.round(v * 10000) / 10000);
 
 // refresh the stalest first so a time-boxed run still makes progress over several builds
-const age = (x) => { const r = prev.get(x.s); return r && r.v !== undefined ? r.u || 0 : 0; };
+const age = (x) => { const r = prev.get(x.s); return r && r.v !== undefined && r.fy !== undefined ? r.u || 0 : 0; };
 list.sort((a, b) => age(a) - age(b));
 const queue = [...list];
 await Promise.all(Array.from({ length: CONC }, async () => {
@@ -110,12 +113,18 @@ const INDICES = [
   ['^BSESN', 'BSE Sensex', 'Broad'], ['^INDIAVIX', 'India VIX (volatility, not investable)', 'Other'],
 ];
 const prevIdx = new Map((old.indices || []).map((x) => [x.s, x]));
-const indices = [], idxFailed = [];
+const indices = [], idxFailed = [], idxPriceOnly = [];
 for (const [ys, n, g] of INDICES) {
   const s = ys.replace(/\.NS$/, '');
   try {
     const ch = await getChart(ys, '1d');
-    if (!ch.bars || ch.bars.length < 30) throw new Error('too little history');
+    if (!ch.bars || ch.bars.length < 30) {
+      // The feed has a quote for this index but no price history: show the value, and say the wave count is unavailable.
+      if (!(ch.price > 0)) throw new Error('no quote');
+      const pc = ch.bars.length > 1 ? ch.bars.at(-2).c : ch.prevClose;
+      indices.push({ s, n, g, idx: 1, po: 1, p: r2(ch.price), chg: pc ? r4(ch.price / pc - 1) : null, d: new Date((ch.marketTime || ch.lastBar || Date.now()) + 19800e3).toISOString().slice(0, 10), u: Date.now() });
+      idxPriceOnly.push(n); continue;
+    }
     const row = { s, n, g, idx: 1, p: r2(ch.bars.at(-1).c), h52: r2(ch.high52), l52: r2(ch.low52), u: Date.now() };
     const pb2 = ch.bars.length > 1 ? ch.bars[ch.bars.length - 2].c : null; row.chg = pb2 ? r4(row.p / pb2 - 1) : null;
     row.d = new Date(ch.lastBar + 19800e3).toISOString().slice(0, 10);
@@ -130,7 +139,7 @@ console.log(`Indices: ${indices.length} of ${INDICES.length} available.` + (idxF
 
 const live = new Set(list.map((x) => x.s));
 const stocks = [...out.values()].filter((x) => live.has(x.s) || LIMIT);
-const universe = { built: new Date().toISOString(), total: stocks.length, peFilter: 'pe > 0', engine: NW.VERSION, stats: { updated: done, failed, skipped: kept, noData: stocks.filter((x) => x.p == null).length, peNonPositive: stocks.filter((x) => x.p != null && !(x.pe > 0)).length, indexFailed: idxFailed }, indices, stocks };
+const universe = { built: new Date().toISOString(), total: stocks.length, peFilter: 'pe > 0', engine: NW.VERSION, stats: { updated: done, failed, skipped: kept, noData: stocks.filter((x) => x.p == null).length, peNonPositive: stocks.filter((x) => x.p != null && !(x.pe > 0)).length, indexFailed: idxFailed, indexPriceOnly: idxPriceOnly }, indices, stocks };
 await fs.mkdir(new URL('../public/data/', import.meta.url), { recursive: true });
 await fs.writeFile(OUT, JSON.stringify(universe));
 const dates = stocks.map((x) => x.d).filter(Boolean).sort();

@@ -61,7 +61,7 @@
   }
   function headerStatus() {
     const el = $('#mkt'); if (!el) return; const ms = marketState();
-    el.innerHTML = `<span class="dotc ${ms.open ? 'on' : ''}"></span>${ms.text}<span class="dim"> · all prices and wave counts use settled closes, refreshed 3:45 PM IST on trading days · list data ${universe.built ? dt(universe.built, true) : 'starter'}</span>`;
+    el.innerHTML = `<span class="dotc ${ms.open ? 'on' : ''}"></span>${ms.text}<span class="dim"><span class="sb-long"> · charts and wave counts use settled closes, refreshed 3:45 PM IST on trading days · list data ${universe.built ? dt(universe.built, true) : 'starter'}</span></span>`;
   }
   function freshness(c) {
     if (!c || !c.lastBar) return { k: 'Unavailable', cls: 'neutral' };
@@ -133,11 +133,13 @@
   function route() {
     if (activeChart) { activeChart.remove(); activeChart = null; }
     const h = location.hash.replace(/^#\/?/, '');
-    window.scrollTo(0, 0);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    app.classList.remove('enter'); void app.offsetWidth; app.classList.add('enter');
     $$('.nav a').forEach((a) => a.classList.toggle('on', a.getAttribute('href') === '#/' + h.split('/')[0] || (h === '' && a.getAttribute('href') === '#/')));
     if (h.startsWith('s/')) return stockPage(cleanSym(decodeURIComponent(h.slice(2))));
     document.title = 'WaveFolio: NEoWave + fundamentals for NSE stocks';
     if (h === 'indices') return indicesPage();
+    if (h === 'fundamentals') return fundPage();
     if (h === 'performance') return perfPage();
     if (h === 'about') return aboutPage();
     if (h === 'sources') return sourcesPage();
@@ -388,6 +390,11 @@
     $('#prev').disabled = scr.page === 0; $('#next').disabled = scr.page >= pages - 1;
   }
   function card(x) {
+    if (x.po) return `<div class="scard v-neutral" data-s="${esc(x.s)}" tabindex="0" role="link" aria-label="Open ${esc(x.n)}">
+      <div class="sc-top"><div class="sc-id"><span class="sym">${esc(x.n)}</span><span class="sc-nm">${esc('Index · ' + x.s)}</span></div></div>
+      <div class="sc-px"><b>${fmt(x.p)}</b>${ok(x.chg) ? `<span class="${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}">${spct(x.chg, 2)}</span>` : ''}</div>
+      <div class="sc-note"><span class="na">Wave count unavailable.</span> The price feed gives this index a value but no price history.</div>
+    </div>`;
     const w = selW(x), p52 = pos52(x), t = trd(x), iv = invd(x);
     const m = (l, v) => `<div><span>${l}</span><b>${v}</b></div>`;
     return `<div class="scard v-${x.v ? x.v.t : 'neutral'}" data-s="${esc(x.s)}" tabindex="0" role="link" aria-label="Open ${esc(x.s)}">
@@ -481,6 +488,9 @@
     await uniReady;
     const u = uniMap.get(sym) || { s: sym };
     document.title = `${sym} · WaveFolio`;
+    if (u.po) { app.innerHTML = `<div class="about"><div class="shead"><div><h1>${esc(u.n)}</h1><div class="sub">Index${u.g ? ' · ' + esc(u.g) : ''} · <b class="mono">${esc(sym)}</b> · values are index points</div>
+      <div class="price">${fmt(u.p)}${ok(u.chg) ? `<small class="${u.chg >= 0 ? 'pos' : 'neg'}">${spct(u.chg, 2)}</small>` : ''}</div><div class="sub small">Close of ${esc(u.d || '—')} · Source: Yahoo Finance</div></div></div>
+      <div class="note warn"><b>Chart and wave count: ${NA}.</b> Yahoo Finance gives this index a current value but no price history, so there is nothing to count waves on. No chart is drawn rather than an estimated one. <a href="#/indices">Back to all indices</a></div></div>`; return; }
     app.innerHTML = `<div class="loading">Analysing ${esc(sym)} on daily, weekly and monthly charts…</div>`;
     let A;
     try { A = await analyzeAll(sym); } catch (e) { app.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
@@ -859,6 +869,9 @@
         <div class="dims">${sc.dims.map((d) => `<div class="dim-card"><div class="dhead"><b>${esc(d.name)}</b><span class="qs q${d.score == null ? 0 : d.score >= 75 ? 4 : d.score >= 55 ? 3 : d.score >= 35 ? 2 : 1}">${d.score == null ? 'not scored' : d.score}</span></div>
           <ul class="checks">${d.checks.map((c) => `<li><span>${c.ok === true ? '<span class="ok">✓</span>' : c.ok === false ? '<span class="bad">✗</span>' : '<span class="dim">?</span>'} ${esc(c.text)}</span><span class="muted">${esc(c.value)}</span></li>`).join('') || '<li class="dim">No checks apply.</li>'}</ul>
           <div class="dim small">Period: FY ending ${esc((d.period || '—').slice(0, 7))}. Limits: ${esc(d.limits)}</div></div>`).join('')}</div>
+        ${f.fscoreTests ? `<div class="dim-card" style="margin-top:10px"><div class="dhead"><b>Strength test (Piotroski-style, latest year against the year before)</b><span class="qs q${f.fscore == null ? 0 : f.fscore >= 7 ? 4 : f.fscore >= 5 ? 3 : f.fscore >= 3 ? 2 : 1}">${f.fscore == null ? 'not scored' : f.fscore + ' of ' + f.fscoreOf}</span></div>
+          <ul class="checks two">${f.fscoreTests.map((c) => `<li><span>${c.ok === true ? '<span class="ok">✓</span>' : c.ok === false ? '<span class="bad">✗</span>' : '<span class="dim">?</span>'} ${esc(c.name)}</span></li>`).join('')}</ul>
+          <div class="dim small">A "?" means the feed lacks a figure for that test. See the <a href="#/fundamentals">Fundamentals</a> tab for how this company ranks against the rest.</div></div>` : ''}
         <p class="dim small">Not scored, no verified source: ${sc.unavailable.map(esc).join('; ')}.</p>` : NA,
       'Not available': `<table class="levels">${[['Business overview and revenue segments', 'Annual report on NSE'], ['Shareholding pattern, promoter pledge, ownership changes', 'NSE shareholding filings'], ['Peer comparison and historical valuation bands', 'No sector classification in the feed'], ['Forward PE, analyst estimates, guidance', 'No licensed estimates source'], ['Concall summaries and management commentary', 'Transcripts on BSE/NSE filings; not summarised here'], ['Order book and pipeline', 'Company presentations; not parsed here'], ['Bank metrics: NIM, GNPA, NNPA, CASA, capital adequacy', 'Quarterly results on NSE'], ['Corporate actions, insider and bulk/block deals', 'NSE corporate filings'], ['Dividend yield', 'Not in the current feed']].map(([a, b]) => `<tr><td>${a}<div class="dim small">Where to find it: ${b}</div></td><td><span class="na">No verified source available</span></td></tr>`).join('')}</table>`,
     };
@@ -883,6 +896,8 @@
       ${row('Financial statements and ratios', 'Yahoo Finance fundamentals time series', 'Fetched on page load; cached 6 hours', toneBadge('Reported', 'neutral'), 'Annual and recent quarterly figures as standardised by Yahoo. USD reporters are converted to INR. Can differ from annual reports, especially for banks and after mergers.')}
       ${row('Wave counts, confidence, levels', `${esc(NW.VERSION)} running in your browser`, 'Recalculated on every visit', toneBadge('Model output', 'watch'), 'Algorithmic. Not reviewed by an analyst. Confidence is a rule-based grade, not a probability.')}
       ${row('Backtest statistics', 'Our own test: Nifty 50, 10 years, daily candles', 'One-time (Dec 2026)', toneBadge('Limited scope', 'watch'), 'Only the completed zigzag/flat long setup beat random entries. Not tested on other stocks or timeframes.')}
+      ${row('Index ticker at the top of each page', 'Yahoo Finance quote feed', 'Every 20 seconds while NSE is open', toneBadge('Follows the feed', 'watch'), 'The only part of the site that moves during the day. The time beside LIVE is the feed’s own quote time; it can run behind the exchange, and it is labelled DELAYED when the quote is over 20 minutes old. Charts and wave counts do not use it.')}
+      ${row('Fundamentals tab (scores, lenses, traits)', 'Calculated in your browser from the screener list', 'Every weekday at 3:45 PM IST', toneBadge('Model output', 'watch'), 'Scores are percentile ranks against other profitable NSE companies, built on four to five years of accounts. A ranking of past numbers, not a forecast. Method and research sources are on the Fundamentals page.')}
       ${row('Market open / closed', 'Timetable (Mon–Fri 9:15–15:30 IST)', 'Live clock', toneBadge('Approximate', 'neutral'), 'Exchange holidays are not checked.')}
       ${row('Sector, shareholding, concalls, order book, bank ratios, corporate actions, estimates', '—', '—', '<span class="na">Unavailable</span>', 'No verified source connected. Links to NSE and BSE are provided on each stock page.')}
       </tbody></table></div>
@@ -990,9 +1005,207 @@
       <ul><li>10-year backtest on Nifty 50 stocks, daily candles: only the confirmed zigzag/flat long setup beat random entries (about +0.12 to +0.17R per trade against +0.03 to +0.07R; about 85% reached target 1; positive each year 2017 to 2026). Wins were small and losses a full 1R.</li>
       <li>Short setups, triangle thrusts and wave-3 entries were no better than random, so they are shown as context only.</li>
       <li>Nothing has been tested on mid and small caps or on weekly and monthly charts.</li></ul>
+      <h2>Fundamentals ranking</h2>
+      <p>The <a href="#/fundamentals">Fundamentals</a> tab ranks every profitable company against the others on profitability, growth, financial strength, cash generation and valuation, and offers lenses based on published research (quality investing, the Piotroski strength test, Greenblatt's return-and-yield ranking, and studies of past multibaggers). The method, its sources and its limits are set out on that page.</p>
       <h2>Fundamental scorecard</h2>
       <p class="muted">Five dimensions (growth, profitability, balance sheet, cash flow, valuation). Each is the share of simple, visible checks that pass; the total is their plain average. Banks and lenders skip balance-sheet and cash-flow checks. Governance, earnings momentum and sector-relative strength are not scored because no verified source is connected.</p>
     </div>`;
+  }
+
+  // ---------- index ticker (top of every page) ----------
+  // Follows the quote feed while the market is open. Charts and wave counts are separate and stay on settled closes.
+  const tk = { q: [], at: null, session: false, timer: null, built: '' };
+  const tkItem = (x) => `<a class="tk-i" href="#/s/${encodeURIComponent(x.s)}" data-tk="${esc(x.s)}"><span class="tk-n">${esc(x.n)}</span><b class="tk-p">${fmt(x.p)}</b><span class="tk-c ${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}">${ok(x.chg) ? (x.chg > 0 ? '▲ ' : x.chg < 0 ? '▼ ' : '') + spct(x.chg, 2) : ''}</span></a>`;
+  function tkDraw() {
+    const track = $('#tk-track'), bar = $('#ticker'); if (!track || !tk.q.length) return;
+    const key = tk.q.map((x) => x.s).join('|');
+    if (key !== tk.built) {
+      // two copies, so the strip can loop without a gap
+      track.innerHTML = `<div class="tk-set">${tk.q.map(tkItem).join('')}</div><div class="tk-set" aria-hidden="true">${tk.q.map(tkItem).join('')}</div>`;
+      track.style.animationDuration = Math.max(40, tk.q.length * 5) + 's';
+      tk.built = key; bar.hidden = false;
+    } else {
+      for (const x of tk.q) $$(`[data-tk="${CSS.escape(x.s)}"]`, track).forEach((el) => {
+        const p = $('.tk-p', el), c = $('.tk-c', el), old = p.textContent, nw = fmt(x.p);
+        if (old !== nw) { p.textContent = nw; el.classList.remove('up', 'down'); void el.offsetWidth; el.classList.add(parseFloat(nw.replace(/,/g, '')) >= parseFloat(old.replace(/,/g, '')) ? 'up' : 'down'); }
+        c.className = 'tk-c ' + (x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : '');
+        c.textContent = ok(x.chg) ? (x.chg > 0 ? '▲ ' : x.chg < 0 ? '▼ ' : '') + spct(x.chg, 2) : '';
+      });
+    }
+    const st = $('#tk-state'), open = marketState().open, newest = Math.max(0, ...tk.q.map((x) => x.t || 0));
+    const fresh = newest && Date.now() - newest < 20 * 60e3;
+    const hhmm = newest ? new Date(newest).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '';
+    st.className = 'tk-tag ' + (open && fresh ? 'live' : '');
+    st.innerHTML = open && fresh ? `<i></i>LIVE<small>${hhmm}</small>` : open ? `<i></i>DELAYED<small>${hhmm}</small>` : `<i></i>CLOSED<small>last close</small>`;
+    st.title = open ? 'Index values follow the Yahoo quote feed and refresh every 20 seconds. The time shown is the feed\'s own quote time; it can lag the exchange. Charts and wave counts use settled closes only.' : 'Market closed: showing the last closing values.';
+  }
+  async function tkPoll() {
+    try {
+      const r = await fetch(API + '/quotes', { cache: 'no-store' }); const j = await r.json();
+      if (r.ok && j.quotes && j.quotes.length) { tk.q = j.quotes; tk.at = j.fetchedAt; tkDraw(); }
+    } catch { /* keep the last values */ }
+  }
+  function tkLoop() {
+    clearTimeout(tk.timer);
+    if (document.hidden) return;
+    const now = new Date(Date.now() + 19800e3), m = now.getUTCHours() * 60 + now.getUTCMinutes(), wd = now.getUTCDay() >= 1 && now.getUTCDay() <= 5;
+    const active = wd && m >= 550 && m <= 950; // 9:10 AM to 3:50 PM IST
+    tkPoll(); tk.timer = setTimeout(tkLoop, active ? 20000 : 300000);
+  }
+  document.addEventListener('visibilitychange', tkLoop);
+  uniReady.then(() => {
+    // first paint from the last closes in the list data, then the feed takes over
+    const want = ['^NSEI', '^BSESN', '^NSEBANK', '^CNXIT', 'NIFTY_FIN_SERVICE', 'NIFTY_MIDCAP_100', '^CNXSC', '^NSMIDCP', '^CNXAUTO', '^CNXPHARMA', '^CNXFMCG', '^CNXMETAL', '^CNXREALTY', '^CNXENERGY', '^INDIAVIX'];
+    if (!tk.q.length) { tk.q = want.map((s) => uniMap.get(s)).filter((x) => x && ok(x.p)).map((x) => ({ s: x.s, n: x.n.replace(/ \(.*/, '').replace('BSE ', '').replace('Financial', 'Fin'), p: x.p, chg: x.chg, t: null })); tkDraw(); }
+    tkLoop();
+  });
+
+  // ---------- fundamentals ----------
+  const fnd = { lens: 'all', mc: '', fin: true, txt: '', page: 0, per: 50, rated: null };
+  const g5 = (x) => x.sg5 ?? x.sg, p5 = (x) => x.pg5 ?? x.pg;
+  const peg = (x) => (x.pe > 0 && p5(x) > 0 ? x.pe / (p5(x) * 100) : null);
+  const invPE = (x) => (x.pe > 0 ? 1 / x.pe : null);
+  const PILLARS = [
+    { k: 'prof', t: 'Profitability', s: 'P', w: 25, non: [[(x) => x.roce, 1], [(x) => x.cmin, 1], [(x) => x.om, 1]], fin: [[(x) => x.roe, 1], [(x) => x.cmin, 1], [(x) => x.nm, 1]], d: 'Return on capital now, its lowest level in the last four years, and operating margin. Lenders: return on equity and net margin.' },
+    { k: 'grow', t: 'Growth', s: 'G', w: 20, non: [[g5, 1], [p5, 1], [(x) => (x.gyn ? x.gy / x.gyn : null), 1]], d: 'Sales growth and profit growth a year (five years where on record, else three), and in how many of those years profit rose.' },
+    { k: 'str', t: 'Financial strength', s: 'S', w: 20, non: [[(x) => x.de, -1], [(x) => x.ic, 1], [(x) => (x.fsn ? x.fs / x.fsn : null), 1]], fin: [], d: 'Debt to equity, interest cover and the nine-point strength test. Not rated for banks and lenders: their asset-quality data is unavailable.' },
+    { k: 'cash', t: 'Cash generation', s: 'C', w: 15, non: [[(x) => (x.nm > 0 && ok(x.cfp) ? Math.min(x.cfp, 2) : null), 1], [(x) => x.fy, 1]], fin: [], d: 'Cash from operations against reported profit, and free cash flow as a share of market value. Not rated for lenders.' },
+    { k: 'val', t: 'Valuation', s: 'V', w: 20, non: [[(x) => x.ey, 1], [invPE, 1], [peg, -1]], fin: [[invPE, 1], [(x) => (x.pb > 0 ? x.pb : null), -1]], d: 'Operating profit against enterprise value, price to earnings, and price to earnings against growth. Cheaper ranks higher.' },
+  ];
+  PILLARS[1].fin = PILLARS[1].non;
+  ['Profit', 'Growth', 'Strength', 'Cash', 'Value'].forEach((c, i) => { PILLARS[i].c = c; });
+  const TRAITS = [
+    ['Small company (under ₹10,000 Cr)', (x) => (ok(x.mc) ? x.mc < 10000 : null)],
+    ['Free cash flow yield 4% or more', (x) => (ok(x.fy) ? x.fy >= 0.04 : null)],
+    ['ROCE 15%+ and never under 12% in four years', (x) => (ok(x.roce) && ok(x.cmin) ? x.roce >= 0.15 && x.cmin >= 0.12 : null)],
+    ['Profit growing 15%+ and sales 10%+ a year', (x) => (ok(p5(x)) && ok(g5(x)) ? p5(x) >= 0.15 && g5(x) >= 0.1 : null)],
+    ['Low debt (debt to equity 0.5 or less)', (x) => (ok(x.de) ? x.de <= 0.5 : null)],
+    ['Price reasonable for its growth (PEG 1.5 or less)', (x) => (peg(x) == null ? null : peg(x) <= 1.5)],
+    ['Operating profit growing at least as fast as assets', (x) => (ok(x.eg) && ok(x.ag) ? x.eg >= x.ag : null)],
+    ['Price in the lower half of its 52-week range', (x) => (pos52(x) == null ? null : pos52(x) <= 0.5)],
+  ];
+  function rateAll() {
+    if (fnd.rated) return fnd.rated;
+    const pool = universe.stocks.filter((x) => ok(x.p) && x.mc > 0 && x.pe > 0);
+    const R = new Map(pool.map((x) => [x.s, { x, pil: {}, n: {} }]));
+    for (const grp of ['non', 'fin']) {
+      const rows = pool.filter((x) => (grp === 'fin') === !!x.fin);
+      for (const P of PILLARS) {
+        const acc = new Map();
+        for (const [get, dir] of P[grp]) {
+          const a = rows.map((x) => [x.s, get(x)]).filter(([, v]) => ok(v)).sort((p, q) => p[1] - q[1]);
+          for (let i = 0; i < a.length;) {
+            let j = i; while (j < a.length && a[j][1] === a[i][1]) j++;
+            const pc = a.length > 1 ? 100 * ((i + j - 1) / 2) / (a.length - 1) : 50;
+            for (let k = i; k < j; k++) { const e = acc.get(a[k][0]) || [0, 0]; e[0] += dir > 0 ? pc : 100 - pc; e[1]++; acc.set(a[k][0], e); }
+            i = j;
+          }
+        }
+        const need = Math.ceil(P[grp].length / 2);
+        for (const [s, [sum, n]] of acc) if (n >= need) { R.get(s).pil[P.k] = sum / n; R.get(s).n[P.k] = n; }
+      }
+    }
+    const list = [];
+    for (const r of R.values()) {
+      const have = PILLARS.filter((P) => r.pil[P.k] != null);
+      const core = ['prof', 'grow', 'val'].every((k) => r.pil[k] != null) && (r.x.fin || r.pil.str != null || r.pil.cash != null);
+      if (!core) continue;
+      r.score = have.reduce((a, P) => a + r.pil[P.k] * P.w, 0) / have.reduce((a, P) => a + P.w, 0);
+      r.tr = r.x.fin ? null : TRAITS.map(([, fn]) => fn(r.x));
+      r.tc = r.tr ? r.tr.filter((v) => v === true).length : null; r.tk = r.tr ? r.tr.filter((v) => v !== null).length : null;
+      list.push(r);
+    }
+    list.sort((a, b) => b.score - a.score); list.forEach((r, i) => { r.rank = i + 1; });
+    // "good and cheap": add the rank on return on capital to the rank on earnings yield (Greenblatt's approach), larger companies only
+    const mf = list.filter((r) => !r.x.fin && r.x.ey > 0 && r.x.roce > 0 && r.x.mc >= 500);
+    const byR = [...mf].sort((a, b) => b.x.roce - a.x.roce), byE = [...mf].sort((a, b) => b.x.ey - a.x.ey);
+    byR.forEach((r, i) => { r.mf = i; }); byE.forEach((r, i) => { r.mf += i; });
+    fnd.rated = { list, pool: pool.length, deep: list.filter((r) => r.x.fy !== undefined).length };
+    return fnd.rated;
+  }
+  const LENSES = [
+    { id: 'all', t: 'Best overall', d: 'Every rated company, highest score first.', fn: () => true },
+    { id: 'comp', t: 'Consistent compounders', d: 'Return on capital never under 15% in the last four years, sales and profit both growing 10%+ a year, profit up in nearly every year, debt to equity 1 or less.', fn: (r) => { const x = r.x; return x.cmin >= 0.15 && g5(x) >= 0.1 && p5(x) >= 0.1 && x.gyn >= 3 && x.gy >= x.gyn - 1 && (x.fin || x.de <= 1); } },
+    { id: 'mf', t: 'Good and cheap', d: 'High return on capital and a high earnings yield together (Joel Greenblatt\'s "magic formula" idea). Companies of ₹500 Cr and above, lenders left out.', fn: (r) => r.mf != null, sort: (a, b) => a.mf - b.mf },
+    { id: 'strong', t: 'Financially strong', d: 'Passes 7 or more of the 9 tests in a Piotroski-style strength check: profit, cash flow, falling debt, rising margins and efficiency, no new shares.', fn: (r) => r.x.fsn >= 8 && r.x.fs >= 7, sort: (a, b) => b.x.fs / b.x.fsn - a.x.fs / a.x.fsn || b.score - a.score },
+    { id: 'multi', t: 'Multibagger traits', d: 'Companies showing at least 5 of the 8 traits that studies of past 10-baggers and 100-baggers found most often. A checklist of resemblance, not a forecast.', fn: (r) => r.tc >= 5, sort: (a, b) => b.tc - a.tc || b.score - a.score },
+  ];
+  const sq = (v) => (v == null ? 0 : v >= 75 ? 4 : v >= 55 ? 3 : v >= 35 ? 2 : 1);
+  const pbars = (r) => `<span class="pbars" role="img" aria-label="${PILLARS.map((P) => P.t + ' ' + (r.pil[P.k] == null ? 'not rated' : Math.round(r.pil[P.k]))).join(', ')}">${PILLARS.map((P) => `<span class="pb" title="${P.t}: ${r.pil[P.k] == null ? 'not rated' : Math.round(r.pil[P.k]) + ' of 100'}"><i class="q${sq(r.pil[P.k])}" style="height:${r.pil[P.k] == null ? 0 : Math.max(8, Math.round(r.pil[P.k]))}%"></i><em>${P.s}</em></span>`).join('')}</span>`;
+  async function fundPage() {
+    app.innerHTML = '<div class="loading">Rating companies…</div>';
+    await uniReady;
+    const RA = rateAll();
+    if (!RA.list.length) { app.innerHTML = `<div class="about"><h1>Fundamentals</h1><div class="note warn">Company figures have not been built yet. They are added at the next 3:45 PM IST refresh.</div></div>`; return; }
+    const rowsNow = () => {
+      const L = LENSES.find((l) => l.id === fnd.lens), t = fnd.txt.trim().toUpperCase();
+      let a = RA.list.filter((r) => L.fn(r) && (fnd.fin || !r.x.fin) && (!t || r.x.s.includes(t) || (r.x.n || '').toUpperCase().includes(t)));
+      if (fnd.mc === 'L') a = a.filter((r) => r.x.mc >= 50000); else if (fnd.mc === 'M') a = a.filter((r) => r.x.mc >= 10000 && r.x.mc < 50000); else if (fnd.mc === 'S') a = a.filter((r) => r.x.mc >= 1000 && r.x.mc < 10000); else if (fnd.mc === 'X') a = a.filter((r) => r.x.mc < 1000);
+      if (L.sort) a = a.slice().sort(L.sort);
+      return a;
+    };
+    const draw = () => {
+      const L = LENSES.find((l) => l.id === fnd.lens), all = rowsNow(), pages = Math.max(1, Math.ceil(all.length / fnd.per));
+      fnd.page = Math.min(fnd.page, pages - 1);
+      const rows = all.slice(fnd.page * fnd.per, (fnd.page + 1) * fnd.per);
+      $('#fd-lens-d').textContent = L.d;
+      $('#fd-count').textContent = `${all.length.toLocaleString('en-IN')} companies`;
+      const ret = (x) => (x.fin ? x.roe : x.roce);
+      const fsc = (x) => (x.fsn ? `${x.fs}/${x.fsn}` : '—');
+      const trc = (r) => (r.tr ? `<span class="trc" title="${TRAITS.map(([t], i) => (r.tr[i] === true ? '✓ ' : r.tr[i] === false ? '✗ ' : '? ') + t).join('\n')}">${r.tc}/8</span>` : '—');
+      $('#fd-rows').innerHTML = rows.map((r, i) => { const x = r.x; return `<tr data-s="${esc(x.s)}" tabindex="0">
+        <td class="n dim">${L.sort ? fnd.page * fnd.per + i + 1 : r.rank}</td><td class="fx"><span class="sym">${esc(x.s)}</span><span class="nm">${esc((x.n || '').slice(0, 30))}</span>${x.fin ? ' <span class="tag tag-fact">Lender</span>' : ''}</td>
+        <td class="n"><span class="qs q${sq(r.score)}">${Math.round(r.score)}</span></td><td>${pbars(r)}</td>
+        <td class="n">${pct(ret(x))}</td><td class="n">${pct(g5(x))}</td><td class="n">${pct(p5(x))}</td><td class="n">${x.fin ? '—' : num(x.de, 2)}</td><td class="n">${x.fin ? '—' : pct(x.fy)}</td><td class="n">${num(x.pe)}</td><td class="n">${fsc(x)}</td><td class="n">${trc(r)}</td><td class="n">${num(x.mc, 0)}</td></tr>`; }).join('') || '<tr><td colspan="13" class="muted" style="text-align:center;padding:30px">No company matches. Loosen the filters.</td></tr>';
+      const mm = (l, v) => `<div><span>${l}</span><b>${v}</b></div>`;
+      $('#fd-cards').innerHTML = rows.map((r, i) => { const x = r.x; return `<div class="fcard" data-s="${esc(x.s)}" tabindex="0" role="link" aria-label="Open ${esc(x.s)}">
+        <div class="fc-top"><span class="fc-rk">${L.sort ? fnd.page * fnd.per + i + 1 : r.rank}</span><div class="sc-id"><span class="sym">${esc(x.s)}</span><span class="sc-nm">${esc(x.n || '')}${x.fin ? ' · lender' : ''}</span></div><span class="fc-sc qs q${sq(r.score)}">${Math.round(r.score)}</span></div>
+        <div class="fc-pil">${PILLARS.map((P) => `<div title="${P.t}"><span>${P.c}</span><div class="hb"><i class="q${sq(r.pil[P.k])}" style="width:${r.pil[P.k] == null ? 0 : Math.round(r.pil[P.k])}%"></i></div><b>${r.pil[P.k] == null ? '—' : Math.round(r.pil[P.k])}</b></div>`).join('')}</div>
+        <div class="fc-m">${mm(x.fin ? 'ROE' : 'ROCE', pct(ret(x))) + mm('Sales growth', pct(g5(x))) + mm('Profit growth', pct(p5(x))) + mm('Debt/equity', x.fin ? '—' : num(x.de, 2)) + mm('FCF yield', x.fin ? '—' : pct(x.fy)) + mm('PE', num(x.pe)) + mm('Strength', fsc(x)) + mm('Traits', r.tr ? r.tc + '/8' : '—') + mm('MCap ₹Cr', num(x.mc, 0))}</div>
+        ${fnd.lens === 'multi' && r.tr ? `<ul class="fc-tr">${TRAITS.map(([t], k) => `<li class="${r.tr[k] === true ? 'ok' : r.tr[k] === false ? 'bad' : 'dim'}">${r.tr[k] === true ? '✓' : r.tr[k] === false ? '✗' : '?'} ${t}</li>`).join('')}</ul>` : ''}
+      </div>`; }).join('') || '<div class="note">No company matches. Loosen the filters.</div>';
+      $('#fd-pg').textContent = `Page ${fnd.page + 1} of ${pages}`;
+      $('#fd-prev').disabled = fnd.page === 0; $('#fd-next').disabled = fnd.page >= pages - 1;
+      $$('#fd-rows tr[data-s], #fd-cards .fcard').forEach((el) => { el.addEventListener('click', () => go(el.dataset.s)); el.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(el.dataset.s); }); });
+      $$('[data-lens]').forEach((b) => b.classList.toggle('on', b.dataset.lens === fnd.lens));
+    };
+    const SRC = [
+      ['Yartseva (2025), "The Alchemy of Multibagger Stocks"', 'https://www.open-access.bcu.ac.uk/16180/', '464 US stocks that rose ten-fold between 2009 and 2024. Free cash flow yield was the strongest driver, cheaper price-to-book helped, small companies did better, and firms whose assets grew faster than their operating profit did worse. Entry near the 12-month low helped. Past earnings growth rates on their own did not predict the winners.'],
+      ['Christopher Mayer, "100 Baggers"', 'https://www.livewiremarkets.com/wires/100-baggers-common-traits', '365 stocks that rose 100-fold between 1962 and 2014. Most started small, earned high returns on capital and reinvested them for many years, were often run by owner-managers, and took 16 to 30 years. No single sector dominated.'],
+      ['MSCI Quality index method', 'https://www.msci.com/documents/1296102/8473352/Quality-brochure.pdf', 'Defines quality as high return on equity, low debt and steady earnings. The quality index has beaten the broad world index over the long run, with stretches of lagging.'],
+      ['Motilal Oswal QGLP', 'https://www.motilaloswalmf.com/motilal-oswal-edge/qglp', 'An Indian framework: Quality of business and management, Growth in earnings, Longevity of both, at a reasonable Price.'],
+      ['Piotroski F-score', 'https://en.wikipedia.org/wiki/Piotroski_F-score', 'Nine yes-or-no tests on profit, cash flow, debt, liquidity, dilution, margin and efficiency. Used here as the "strength test".'],
+      ['Greenblatt "magic formula"', 'https://en.wikipedia.org/wiki/Magic_formula_investing', 'Rank companies on return on capital and on earnings yield, and prefer those high on both. Used here as "Good and cheap".'],
+    ];
+    app.innerHTML = `
+      <div class="hbar"><h1>Fundamentals</h1>
+        <input class="hfind" id="fd-txt" type="search" placeholder="Filter by name" aria-label="Filter by name" value="${esc(fnd.txt)}">
+        <label class="hsort show">Size <select id="fd-mc" aria-label="Company size"><option value="">All sizes</option><option value="L">Large (₹50,000 Cr+)</option><option value="M">Mid (₹10,000 to 50,000 Cr)</option><option value="S">Small (₹1,000 to 10,000 Cr)</option><option value="X">Micro (under ₹1,000 Cr)</option></select></label>
+        <label class="hsort show chk"><input type="checkbox" id="fd-fin" ${fnd.fin ? 'checked' : ''}> Banks and lenders</label>
+        <span class="sp"></span><span class="muted small" id="fd-count"></span></div>
+      <div class="lens" role="group" aria-label="Ranking lens">${LENSES.map((l) => `<button class="chip" data-lens="${l.id}">${l.t}</button>`).join('')}</div>
+      <p class="muted small" id="fd-lens-d" style="margin:0 0 10px"></p>
+      <div class="tablewrap fd-table"><table class="scr"><thead><tr><th class="n">#</th><th class="fx">Company</th><th class="n" title="Overall score, 0 to 100">Score</th><th title="Profitability, Growth, Strength, Cash, Valuation">P G S C V</th><th class="n" title="Return on capital employed (return on equity for lenders)">ROCE</th><th class="n">Sales growth</th><th class="n">Profit growth</th><th class="n">Debt/equity</th><th class="n" title="Free cash flow as a share of market value">FCF yield</th><th class="n">PE</th><th class="n" title="Strength test: tests passed out of those that could be checked">Strength</th><th class="n" title="Multibagger traits met, out of 8">Traits</th><th class="n">MCap ₹Cr</th></tr></thead><tbody id="fd-rows"></tbody></table></div>
+      <div class="fd-cards" id="fd-cards"></div>
+      <div class="tbar foot2"><button class="btn sm" id="fd-prev">Previous</button><span id="fd-pg"></span><button class="btn sm" id="fd-next">Next</button><span class="sp"></span><span class="dim small">${RA.list.length.toLocaleString('en-IN')} of ${RA.pool.toLocaleString('en-IN')} profitable companies rated${RA.deep < RA.list.length ? ` · cash-flow and strength figures loaded for ${RA.deep.toLocaleString('en-IN')} so far, the rest fill in at the next 3:45 PM refresh` : ''}</span></div>
+      <div class="card fd-how">
+        <h3>How the score is built</h3>
+        <p style="margin-top:0">Each company is compared with every other profitable NSE company on five pillars. A pillar score of 80 means the company beats 80% of the others on that pillar. The overall score is the weighted average. Banks and lenders are compared only with each other, on three pillars.</p>
+        <div class="dims">${PILLARS.map((P) => `<div class="dim-card"><div class="dhead"><b>${P.t}</b><span class="qs q0">${P.w}%</span></div><div class="muted small">${P.d}</div></div>`).join('')}</div>
+        <h3 style="margin-top:18px">The eight multibagger traits</h3>
+        <ol class="ulist">${TRAITS.map(([t]) => `<li>${t}</li>`).join('')}</ol>
+        <h3 style="margin-top:18px">What the research says</h3>
+        <div class="srcs">${SRC.map(([t, u, d]) => `<div><a target="_blank" rel="noopener" href="${u}">${t}</a><p class="muted small">${d}</p></div>`).join('')}</div>
+        <div class="note warn" style="margin-top:12px"><b>Read this before using the list.</b> A high score describes the last few years of reported numbers. It does not forecast the share price, and it is not a recommendation. The multibagger studies looked back at winners, mostly in the US, and most companies with the same traits did not become multibaggers. Only four to five years of accounts are available from the data feed, so "consistent" here means consistent over that period. Management quality, promoter holding and pledges, and sector outlook are not in the data and are not rated. Figures come from Yahoo Finance and can contain errors: check the annual report before acting.</div>
+      </div>`;
+    $('#fd-mc').value = fnd.mc;
+    $$('[data-lens]').forEach((b) => b.addEventListener('click', () => { fnd.lens = b.dataset.lens; fnd.page = 0; draw(); }));
+    $('#fd-txt').addEventListener('input', (e) => { fnd.txt = e.target.value; fnd.page = 0; draw(); });
+    $('#fd-mc').addEventListener('change', (e) => { fnd.mc = e.target.value; fnd.page = 0; draw(); });
+    $('#fd-fin').addEventListener('change', (e) => { fnd.fin = e.target.checked; fnd.page = 0; draw(); });
+    $('#fd-prev').addEventListener('click', () => { if (fnd.page > 0) { fnd.page--; draw(); app.scrollIntoView(); } });
+    $('#fd-next').addEventListener('click', () => { fnd.page++; draw(); app.scrollIntoView(); });
+    draw();
   }
 
   setInterval(headerStatus, 60000); headerStatus(); badge();
