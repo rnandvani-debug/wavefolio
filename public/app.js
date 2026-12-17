@@ -141,6 +141,7 @@
     if (h === 'indices') return indicesPage();
     if (h === 'fundamentals') return fundPage();
     if (h === 'commodities') return indicesPage(true);
+    if (h === 'learn' || h.startsWith('learn/')) return window.WFLearn ? window.WFLearn.render(app, h) : aboutPage();
     if (h === 'performance') return perfPage();
     if (h === 'about') return aboutPage();
     if (h === 'sources') return sourcesPage();
@@ -692,7 +693,7 @@
     const up = p && p.dir === 1;
     $('#scenario').innerHTML = `<h3>${r.name} scenario · ${isAlt ? 'alternate ' + view.scen : 'primary count'}</h3>
       ${p ? `
-      <div class="schead"><b>${esc(p.name)}</b><span class="wb wb-${p.direction}"><i>${ICON[p.direction]}</i>${p.direction}</span></div>
+      <div class="schead"><b>${esc(p.name)}</b><span class="wb wb-${p.direction}"><i>${ICON[p.direction]}</i>${p.direction}</span>${window.WFLearn ? `<a class="small lhelp" href="#/learn/${window.WFLearn.lessonFor(p.name)}">What is a ${esc(p.name.toLowerCase())}?</a>` : ''}</div>
       <p class="nowbox"><span>Current wave</span>${esc(p.waveLabel)} <em class="dim">· ${esc(p.now || '')}</em></p>
       <dl class="sgrid">
         <div><dt>Bias</dt><dd>${b ? esc(b.label) : (p.dir === 1 ? 'Conditional bullish' : p.dir === -1 ? 'Conditional bearish' : 'Neutral')}</dd></div>
