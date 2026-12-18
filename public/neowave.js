@@ -344,9 +344,15 @@
       const z = zigzag(bars, thr.map((x) => x * m));
       return { di, mult: m, thr: thr[thr.length - 1] * m, piv: z.piv, live: z.live };
     });
-    const cands = [], base = degrees[0].piv, N = base.length;
-    const add = (c, tag) => { if (c) { c.span = Math.abs(Math.log(Math.max(...c.P.map((x) => x.p)) / Math.min(...c.P.map((x) => x.p)))); c.tag = tag; cands.push(c); } };
-    // Compaction: pick k+1 pivots from the last 16 base pivots so every skipped swing stays inside its segment.
+    const cands = [];
+    // NEoWave charting rule: the straight line from one wave label to the next must not pass through any candle body.
+    // A count that needs such a line is rejected (it is the wrong count, or the wrong timeframe for it).
+    const straight = (c) => { for (let k = 1; k < c.P.length; k++) if (bodyCuts(bars, c.P[k - 1], c.P[k])) return false; return !(c.livePt && c.livePt.i > c.P[c.P.length - 1].i && bodyCuts(bars, c.P[c.P.length - 1], c.livePt)); };
+    const add = (c, tag) => { if (c && straight(c)) { c.span = Math.abs(Math.log(Math.max(...c.P.map((x) => x.p)) / Math.min(...c.P.map((x) => x.p)))); c.tag = tag; cands.push(c); } };
+    // Compaction: pick k+1 pivots from the last 16 swing points so every skipped swing stays inside its segment.
+    // Done on a finer swing set too, because straight clean legs are often found only among smaller swings.
+    for (const m of [0.3, 0.5, 0.75, 1]) {
+    const base = m === 1 ? degrees[0].piv : zigzag(bars, thr.map((x) => x * m)).piv, N = base.length;
     const W = base.slice(Math.max(0, N - 16)), off = N - W.length;
     const okSeg = (a, z) => { const lo = Math.min(W[a].p, W[z].p), hi = Math.max(W[a].p, W[z].p); for (let q = a + 1; q < z; q++) if (W[q].p < lo - 1e-9 || W[q].p > hi + 1e-9) return false; return (z - a) % 2 === 1; };
     const combos = (k) => { const out = [], cur = []; const rec = (start) => { if (cur.length === k + 1) { if (cur[k] >= W.length - 4) out.push(cur.map((q) => W[q])); return; } for (let q = start; q < W.length; q++) { if (cur.length && !okSeg(cur[cur.length - 1], q)) continue; cur.push(q); rec(q + 1); cur.pop(); } }; rec(0); return out; };
@@ -356,6 +362,7 @@
     const endsNow = (P) => P[P.length - 1] === W[W.length - 1];
     for (const P of combos(3)) if (endsNow(P)) add(impulseLive(bars, P), 'c');
     for (const P of combos(4)) if (endsNow(P)) add(impulseLive(bars, P), 'c');
+    }
     for (const dg of degrees) {
       const pv = dg.piv, m = pv.length;
       if (dg.di === 1 && m >= 5) { add(impulseLive(bars, pv.slice(m - 4)), 'd'); add(impulseLive(bars, pv.slice(m - 5)), 'd'); }
@@ -368,6 +375,8 @@
     const seen = new Set(), uniq = cands.filter((c) => { const k = c.type + c.P.map((x) => x.i).join(','); if (seen.has(k)) return false; seen.add(k); return true; });
     const last = bars.length - 1;
     uniq.forEach((c) => { c.done = c.levels.t2 != null && ['CORR', 'IMP', 'TRI'].includes(c.type) && firstBeyond(bars, c.end, c.levels.t2, c.dir, last) >= 0; });
+    uniq.forEach((c) => { if (c.type === 'W3' && !c.livePt) { let lp = null; for (let j = c.end + 1; j <= last; j++) { const v = c.dir === 1 ? bars[j].h : bars[j].l; if (!lp || (c.dir === 1 ? v > lp.p : v < lp.p)) lp = { i: j, p: v }; } c.livePt = lp; c.liveLabel = '3'; } });
+    for (let q = uniq.length - 1; q >= 0; q--) if (!straight(uniq[q])) uniq.splice(q, 1);
     let valid = uniq.filter((c) => !c.invalid && !c.done);
     if (!valid.length) valid = uniq.filter((c) => !c.invalid).sort((a, b) => b.end - a.end).slice(0, 1);
     const pri = (c) => (c.type === 'CORR' && c.dir === 1 && c.stage1 && !c.pastT1 ? 9 : c.type === 'DIA' ? 1 : c.type === 'W2' ? (c.ripe ? 5 : 2) : c.type === 'TRI' ? 4 : 5);
@@ -387,7 +396,7 @@
     };
   }
 
-  const VERSION = 'WaveFolio rule engine v2.5';
+  const VERSION = 'WaveFolio rule engine v2.6';
   const TFDAYS = { '1d': 1.45, '1wk': 7, '1mo': 30.4 };
   // Adds current wave label, structure, degree, confirmation state, level-order check, risk/reward, confidence and next event.
   function enrich(p, b, interval, close, alts) {

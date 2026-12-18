@@ -28,7 +28,7 @@ export default async (req) => {
       const bullDn = st.filter((r) => r.v && ['CONF', 'DEV'].includes(r.v.c) && r.wd && r.wd.d === -1).map((r) => r.s);
       const ex = (lab) => st.filter((r) => r.v && r.v.l === lab).slice(0, 8).map((r) => r.s);
       return json({ audit: U.audit || null, updatedStocks: U.stats && U.stats.updated, keptStocks: U.stats && U.stats.skipped, lineAudit: U.lineAudit || null, built: U.built, asOf: L.asOf, updated: L.updated, engine: U.engine || null, stocks: st.length,
-        verdicts: cnt(st, (r) => (r.v ? r.v.l : 'none')), noLevelsT1: st.filter((r) => r.wd && r.wd.inv != null && r.wd.t1 == null).length,
+        verdicts: cnt(st, (r) => (r.v ? r.v.l : 'none')), withCount: { d: st.filter((r) => r.wd && r.wd.c !== 'NONE').length, w: st.filter((r) => r.ww && r.ww.c !== 'NONE').length, m: st.filter((r) => r.wm && r.wm.c !== 'NONE').length, any: st.filter((r) => [r.wd, r.ww, r.wm].some((w) => w && w.c !== 'NONE')).length }, noLevelsT1: st.filter((r) => r.wd && r.wd.inv != null && r.wd.t1 == null).length,
         bearishButDailyUp: bearUp.length, bearishButDailyUpEx: bearUp.slice(0, 10), bullishButDailyDown: bullDn.length, bullishButDailyDownEx: bullDn.slice(0, 10),
         bounceEx: ex('Bounce inside a downtrend'), pullbackEx: ex('Pullback inside an uptrend'),
         signals: sig.length, open: open.length, byKind: cnt(sig, (r) => r.k), outcomes: cnt(sig, (r) => r.o || 'pending'), recounts: sig.filter((r) => r.rc).length,

@@ -26,7 +26,8 @@ export function auditCount(A, NW, sym, tf, bars, p) {
   }
   for (let k = 2; k < P.length; k++) if (Math.sign(P[k].p - P[k - 1].p) === Math.sign(P[k - 1].p - P[k - 2].p)) { f('labels do not alternate up/down'); break; }
   // 2. drawn lines
-  const C = NW.cleanPath(bars, P); for (let k = 1; k < C.length; k++) if (NW.bodyCuts(bars, C[k - 1], C[k])) { f('drawn wave line cuts a candle body'); break; }
+  for (let k = 1; k < P.length; k++) if (NW.bodyCuts(bars, P[k - 1], P[k])) { f('straight wave line cuts a candle body'); break; }
+  if (p.livePt && p.livePt.i > P[P.length - 1].i && NW.bodyCuts(bars, P[P.length - 1], p.livePt)) f('running wave line cuts a candle body');
   if (p.line && NW.bodyCuts(bars, p.line[0], p.line[1])) f('trendline cuts a candle body');
   // 3. hard rules by pattern
   const T = p.type;

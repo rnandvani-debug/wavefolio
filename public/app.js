@@ -625,7 +625,7 @@
       const r = A.res[t];
       if (r.error) return `<div class="card tfcard"><div class="tfn">${NW.TF[t].name}</div><div class="pat">${NA}</div><div class="muted small">${esc(r.error)}</div></div>`;
       const p = r.primary, b = r.bias;
-      if (!p) return `<div class="card tfcard" data-t="${t}"><div class="tfhead"><span class="tfn">${r.name}</span><span class="wb wb-sideways"><i>◆</i>No count</span></div><div class="pat">No rule-valid pattern</div><p class="tftext">No pattern that passes the hard rules ends near the current price. Most likely a larger complex correction is still forming.</p></div>`;
+      if (!p) return `<div class="card tfcard" data-t="${t}"><div class="tfhead"><span class="tfn">${r.name}</span><span class="wb wb-sideways"><i>◆</i>No count</span></div><div class="pat">No rule-valid pattern</div><p class="tftext">No pattern that passes the hard rules ends near the current price, including the charting rule that the straight line between two wave labels must not pass through any candle body. Try the other timeframes: a wave that is not clean here is often clean on a higher one. Most likely a larger complex correction is still forming.</p></div>`;
       const lv = p.check.ok ? p.levels : {}, d = p.direction;
       return `<div class="card tfcard ${t === view.tf ? 'on' : ''}" data-t="${t}" tabindex="0">
         <div class="tfhead"><span class="tfn">${r.name}</span><span class="wb wb-${d}"><i>${ICON[d]}</i>${d[0].toUpperCase() + d.slice(1)}</span></div>
@@ -711,7 +711,7 @@
       ${!isAlt && sc.length > 1 ? `<p class="st"><b>Alternates.</b> ${sc.slice(1).map((a, k) => `${k + 1}. ${esc(a.name)} (${a.direction}, ${a.confidence.toLowerCase()} confidence)`).join(' · ')}. ${ok(primary.levels.invalidation) ? `An alternate becomes preferred if price moves ${primary.dir === 1 ? 'below' : 'above'} ₹${fmt(primary.levels.invalidation)}, which invalidates the primary.` : ''}</p>` : ''}
       ${isAlt ? `<p class="st muted">This is not the preferred count. It ranks below the primary because of ${p.confidence.toLowerCase()} confidence or an earlier end point.</p>` : ''}
       <p class="dim small" style="margin:6px 0 0">No time estimate is given: the method has no tested timing rule. <span class="tag tag-fact">Observed</span> Ichimoku: price ${esc(r.cloud.text)}. Swing filter ${r.threshold.toFixed(1)}%.</p>`
-      : `<p class="st"><b>No rule-valid pattern.</b> No pattern that passes the hard rules ends near the current price. The market is most likely inside a larger complex correction. Nothing is confirmed or invalidated; wait for a new swing.</p>`}`;
+      : `<p class="st"><b>No rule-valid pattern.</b> No pattern that passes the hard rules ends near the current price, including the charting rule that the straight line between two wave labels must not pass through any candle body. Try the other timeframes: a wave that is not clean here is often clean on a higher one. The market is most likely inside a larger complex correction. Nothing is confirmed or invalidated; wait for a new swing.</p>`}`;
     // levels (always ordered by price for the trade direction)
     const L = [];
     if (p) {
@@ -790,14 +790,14 @@
     if (ov.swings && r.pivots?.length) line('rgba(100,116,139,.8)', 1, 2).setData(dedupe(NW.cleanPath(bars, [...r.pivots, r.live].filter(Boolean)).map((q) => ({ time: T[q.i], value: q.p }))));
     const markers = [], pivAt = new Map();
     if (p) {
-      line('#22d3ee', 2).setData(dedupe(NW.cleanPath(bars, p.P).map((q) => ({ time: T[q.i], value: q.p })))); // bends at inner swings so no candle body is cut
+      line('#22d3ee', 2).setData(dedupe(p.P.map((q) => ({ time: T[q.i], value: q.p })))); // straight label-to-label lines; the engine only keeps counts whose lines cut no candle body
       p.P.forEach((q, k) => {
         const nb = p.P[k + 1] || p.P[k - 1], high = nb ? q.p > nb.p : true; pivAt.set(q.i, p.labels[k]);
         if (ov.labels) markers.push({ time: T[q.i], position: high ? 'aboveBar' : 'belowBar', color: '#22d3ee', shape: high ? 'arrowDown' : 'arrowUp', text: p.labels[k] });
       });
       if (p.livePt && p.livePt.i > p.P[p.P.length - 1].i) {
         const e = p.P[p.P.length - 1];
-        line('#22d3ee', 2, 2).setData(dedupe(NW.cleanPath(bars, [e, p.livePt]).map((q) => ({ time: T[q.i], value: q.p }))));
+        line('#22d3ee', 2, 2).setData([{ time: T[e.i], value: e.p }, { time: T[p.livePt.i], value: p.livePt.p }]);
         const hi = p.livePt.p > e.p; pivAt.set(p.livePt.i, p.liveLabel + ' (running)');
         if (ov.labels) markers.push({ time: T[p.livePt.i], position: hi ? 'aboveBar' : 'belowBar', color: '#fbbf24', shape: hi ? 'arrowDown' : 'arrowUp', text: p.liveLabel + ' now' });
       }
