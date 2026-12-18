@@ -91,6 +91,8 @@
   const R = (name, ok, detail, kind = 'rule') => ({ name, ok: ok === null ? null : !!ok, detail, kind });
   // EW = classic Elliott pass (used only when no clean NEoWave count exists). Neely-only rules become guidelines there.
   let EW = false;
+  const MIN_SPAN = 30, MIN_LEG = 3;
+  const IMPT = ['IMP', 'W3', 'W4', 'W5'];
   const NR = (name, ok, detail) => R(name, ok, detail, EW ? 'guideline' : 'rule');
   const dateOf = (b, i) => b[Math.min(i, b.length - 1)].t;
 
@@ -356,12 +358,15 @@
     // NEoWave charting rule: the straight line from one wave label to the next must not pass through any candle body.
     // A count that needs such a line is rejected (it is the wrong count, or the wrong timeframe for it).
     const straight = (c) => { if (EW) return true; for (let k = 1; k < c.P.length; k++) if (bodyCuts(bars, c.P[k - 1], c.P[k])) return false; return !(c.livePt && c.livePt.i > c.P[c.P.length - 1].i && bodyCuts(bars, c.P[c.P.length - 1], c.livePt)); };
-    const add = (c, tag) => { if (c && straight(c)) { c.method = EW ? 'EW' : 'NEO'; c.span = Math.abs(Math.log(Math.max(...c.P.map((x) => x.p)) / Math.min(...c.P.map((x) => x.p)))); c.tag = tag; cands.push(c); } };
+    // Neely's data-density idea: a pattern needs enough candles to show its structure. At least 30 candles per pattern and
+    // 3 per finished wave; shorter moves belong on a lower timeframe.
+    const longEnough = (c) => { const endI = Math.max(c.P[c.P.length - 1].i, c.livePt ? c.livePt.i : 0); if (endI - c.P[0].i < MIN_SPAN) return false; for (let k = 1; k < c.P.length; k++) if (c.P[k].i - c.P[k - 1].i < MIN_LEG) return false; return true; };
+    const add = (c, tag) => { if (c && longEnough(c) && straight(c)) { c.method = EW ? 'EW' : 'NEO'; c.span = Math.abs(Math.log(Math.max(...c.P.map((x) => x.p)) / Math.min(...c.P.map((x) => x.p)))); c.tag = tag; cands.push(c); } };
     // Compaction: pick k+1 pivots from the last 16 swing points so every skipped swing stays inside its segment.
     // Done on a finer swing set too, because straight clean legs are often found only among smaller swings.
     for (const m of [0.3, 0.5, 0.75, 1]) {
     const base = m === 1 ? degrees[0].piv : zigzag(bars, thr.map((x) => x * m)).piv, N = base.length;
-    const W = base.slice(Math.max(0, N - 16)), off = N - W.length;
+    const W = base.slice(Math.max(0, N - 24)), off = N - W.length;
     const okSeg = (a, z) => { const lo = Math.min(W[a].p, W[z].p), hi = Math.max(W[a].p, W[z].p); for (let q = a + 1; q < z; q++) if (W[q].p < lo - 1e-9 || W[q].p > hi + 1e-9) return false; return (z - a) % 2 === 1; };
     const combos = (k) => { const out = [], cur = []; const rec = (start) => { if (cur.length === k + 1) { if (cur[k] >= W.length - 4) out.push(cur.map((q) => W[q])); return; } for (let q = start; q < W.length; q++) { if (cur.length && !okSeg(cur[cur.length - 1], q)) continue; cur.push(q); rec(q + 1); cur.pop(); } }; rec(0); return out; };
     for (const P of combos(3)) add(correction(bars, P), 'c');
@@ -394,13 +399,14 @@
       if (c.type === 'W3' && !c.livePt) { let lp = null; for (let j = c.end + 1; j <= last; j++) { const v = c.dir === 1 ? bars[j].h : bars[j].l; if (!lp || (c.dir === 1 ? v > lp.p : v < lp.p)) lp = { i: j, p: v }; } c.livePt = lp; c.liveLabel = '3'; }
     });
     const primary = valid[0] || null, alternates = valid.slice(1, 3);
+    const pool = valid;
     const closeNow = bars[bars.length - 1].c;
     [primary, ...alternates].filter(Boolean).forEach((c) => enrich(c, bars, interval, closeNow, c === primary ? alternates : []));
     const piv = degrees[1].piv, live = degrees[1].live;
     const close = bars[bars.length - 1].c;
     return {
       interval, name: cfg.name, threshold: thr[thr.length - 1], degrees, pivots: piv, live, cloud, ich,
-      primary, alternates, close, bias: biasOf(primary, cloud, close), method: primary ? (EW ? 'EW' : 'NEO') : null,
+      primary, alternates, close, bias: biasOf(primary, cloud, close), method: primary ? (EW ? 'EW' : 'NEO') : null, pool,
     };
   }
 
@@ -410,16 +416,62 @@
   function analyze(bars, interval) {
     EW = false;
     const n = analyzeOnce(bars, interval);
-    if (n.error || n.primary) return n;
+    if (n.error) return n;
+    let e = null;
+    const ew = () => { if (!e) { EW = true; try { e = analyzeOnce(bars, interval); } finally { EW = false; } } return e; };
+    let r = n;
+    if (!n.primary && ew().primary) {
+      r = e;
+      if (r.bias && r.bias.tested) { r.bias.tested = false; r.bias.tone = 'bull'; r.bias.label = 'Bullish (Elliott count)'; r.bias.why = 'Completed correction with the 0-B line broken, but on classic Elliott rules only (no clean NEoWave count here). The backtest covered NEoWave counts, so this is not rated as the tested setup.'; }
+    }
+    // every chart also offers a 1-5 impulse reading as an alternate: NEoWave if one fits, else classic Elliott
+    const shown = [r.primary, ...(r.alternates || [])].filter(Boolean);
+    if (!shown.some((c) => IMPT.includes(c.type))) {
+      let imp = (n.pool || []).find((c) => IMPT.includes(c.type)) || (ew().pool || []).find((c) => IMPT.includes(c.type)) || impulseSearch(bars, interval);
+      if (imp) {
+        const wasEW = imp.method === 'EW'; EW = wasEW;
+        try { if (!imp.check) enrich(imp, bars, interval, bars[bars.length - 1].c, []); imp.now = imp.now || nowOf(imp); } finally { EW = false; }
+        imp.impAlt = true;
+        if (!r.primary) { r.primary = imp; r.method = imp.method; r.bias = biasOf(imp, r.cloud, r.close); if (r.bias.tested) r.bias.tested = false; }
+        else r.alternates = [...(r.alternates || []).slice(0, 1), imp];
+      }
+    }
+    return r;
+  }
+  // wider hunt for a 1-5 impulse (finished or running) on larger swing sizes, classic Elliott rules
+  function impulseSearch(bars, interval) {
+    const cfg = TF[interval] || TF['1d'], atr = atrPct(bars), thr = atr.map((a) => Math.max(cfg.min, (a || cfg.min / cfg.k) * cfg.k));
     EW = true;
-    let e;
-    try { e = analyzeOnce(bars, interval); } finally { EW = false; }
-    if (!e.primary) return n;
-    if (e.bias && e.bias.tested) { e.bias.tested = false; e.bias.tone = 'bull'; e.bias.label = 'Bullish (Elliott count)'; e.bias.why = 'Completed correction with the 0-B line broken, but on classic Elliott rules only (no clean NEoWave count here). The backtest covered NEoWave counts, so this is not rated as the tested setup.'; }
-    return e;
+    try {
+      for (const m of [0.3, 0.5, 0.75, 1, 1.4, 2, 2.8]) {
+        const piv = zigzag(bars, thr.map((x) => x * m)).piv, N = piv.length;
+        const tries = [];
+        const e0 = N - 1;
+        if (e0 >= 4) tries.push(() => impulseLive(bars, piv.slice(e0 - 4, e0 + 1)));
+        if (e0 >= 3) tries.push(() => impulseLive(bars, piv.slice(e0 - 3, e0 + 1)));
+        for (let back = 0; back <= 12; back++) { const e = e0 - back; if (e >= 5) tries.push(() => impulseDone(bars, piv.slice(e - 5, e + 1))); }
+        if (e0 >= 3) tries.push(() => waveThree(bars, piv, e0));
+        // compaction: skip inner swings (each skipped swing must stay inside its leg)
+        const W = piv.slice(Math.max(0, N - 14));
+        const okSeg = (x, z) => { const lo = Math.min(W[x].p, W[z].p), hi = Math.max(W[x].p, W[z].p); for (let q = x + 1; q < z; q++) if (W[q].p < lo - 1e-9 || W[q].p > hi + 1e-9) return false; return (z - x) % 2 === 1; };
+        const sets = (k, endMin) => { const out = [], cur = []; const rec = (st) => { if (cur.length === k + 1) { if (cur[k] >= endMin) out.push(cur.map((q) => W[q])); return; } for (let q = st; q < W.length; q++) { if (cur.length && !okSeg(cur[cur.length - 1], q)) continue; cur.push(q); rec(q + 1); cur.pop(); } }; rec(0); return out; };
+        for (const P of sets(4, W.length - 1)) tries.push(() => impulseLive(bars, P));
+        for (const P of sets(3, W.length - 1)) tries.push(() => impulseLive(bars, P));
+        for (const P of sets(5, W.length - 8)) tries.push(() => impulseDone(bars, P));
+        for (const t of tries) {
+          const c = t(); if (!c || c.invalid) continue;
+          const endI = Math.max(c.P[c.P.length - 1].i, c.livePt ? c.livePt.i : 0);
+          if (endI - c.P[0].i < MIN_SPAN || c.P.some((q, k) => k && q.i - c.P[k - 1].i < MIN_LEG)) continue;
+          c.method = 'EW'; c.tag = 'imp'; c.span = Math.abs(Math.log(Math.max(...c.P.map((x) => x.p)) / Math.min(...c.P.map((x) => x.p))));
+          return c;
+        }
+      }
+    } finally { EW = false; }
+    return null;
   }
 
-  const VERSION = 'WaveFolio rule engine v3.0 (NEoWave + Elliott fallback)';
+
+  const VERSION = 'WaveFolio rule engine v3.1 (NEoWave + Elliott fallback)';
   const TFDAYS = { '1d': 1.45, '1wk': 7, '1mo': 30.4 };
   // Adds current wave label, structure, degree, confirmation state, level-order check, risk/reward, confidence and next event.
   function enrich(p, b, interval, close, alts) {
@@ -561,7 +613,8 @@
     const p = r.primary; if (!p) return { c: 'NONE', d: 0, t: 'neutral', l: r.bias.label };
     const c = p.done ? 'DONE' : r.bias.tested ? 'BUY' : p.type === 'W2' ? (p.ripe ? 'W2R' : 'W2') : p.type;
     const r2 = (v) => (v == null || !isFinite(v) ? null : Math.round(v * 100) / 100), lv = p.levels, ok = p.check.ok;
-    return { m: r.method === 'EW' ? 'E' : 'N', c, d: p.dir, t: r.bias.tone, l: r.bias.label, pn: p.name, wl: p.waveLabel, dr: p.direction, cf: p.confidence[0], cs: p.confirm, dg: p.degree,
+    const ia = [p, ...(r.alternates || [])].some((c) => c && IMPT.includes(c.type)) ? 1 : 0;
+    return { ia, m: r.method === 'EW' ? 'E' : 'N', c, d: p.dir, t: r.bias.tone, l: r.bias.label, pn: p.name, wl: p.waveLabel, dr: p.direction, cf: p.confidence[0], cs: p.confirm, dg: p.degree,
       tr: ok && lv.trigger != null && !p.stage1 ? r2(lv.trigger) : null, inv: ok ? r2(lv.invalidation) : null, t1: ok ? r2(lv.t1) : null, rr: r2(p.check.rr) };
   }
 

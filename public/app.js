@@ -692,7 +692,7 @@
     $$('#tabs button').forEach((b) => { b.classList.toggle('on', b.dataset.t === view.tf); b.setAttribute('aria-selected', b.dataset.t === view.tf); });
     $$('#tfsum .tfcard').forEach((x) => x.classList.toggle('on', x.dataset.t === view.tf));
     const sc = scenarios(r), p = sc[view.scen] || null, primary = sc[0];
-    $('#scen').innerHTML = sc.map((s, k) => `<button data-k="${k}" class="${k === view.scen ? 'on' : ''} ${k ? 'alt' : ''}" title="${esc(s.name)}">${k ? 'Alternate ' + k : 'Primary'}</button>`).join('');
+    $('#scen').innerHTML = sc.map((s, k) => `<button data-k="${k}" class="${k === view.scen ? 'on' : ''} ${k ? 'alt' : ''}" title="${esc(s.name)}">${k ? (s.impAlt ? '1-5 alternate' : 'Alternate ' + k) : 'Primary'}${s.method === 'EW' ? '<b class="mth mth-e">EW</b>' : '<b class="mth mth-n">NW</b>'}</button>`).join('');
     const useLog = view.log ?? view.tf === '1mo'; $('#tg-log').checked = useLog;
     drawChart(bars, r, p, useLog, keepRange);
     const isAlt = view.scen > 0, b = isAlt ? null : r.bias, close = r.close;
@@ -700,7 +700,7 @@
     const up = p && p.dir === 1;
     $('#scenario').innerHTML = `<h3>${r.name} scenario · ${isAlt ? 'alternate ' + view.scen : 'primary count'}</h3>
       ${p ? `
-      <div class="schead"><b>${esc(p.name)}</b><span class="wb wb-${p.direction}"><i>${ICON[p.direction]}</i>${p.direction}</span>${window.WFLearn ? `<a class="small lhelp" href="#/learn/${window.WFLearn.lessonFor(p.name)}">What is a ${esc(p.name.toLowerCase())}?</a>` : ''}</div>
+      <div class="schead"><b>${esc(p.name)}</b>${p.method === 'EW' ? '<b class="mth mth-e" title="Classic Elliott Wave rules">Elliott Wave</b>' : '<b class="mth mth-n" title="All NEoWave rules, straight clean wave lines">NEoWave</b>'}<span class="wb wb-${p.direction}"><i>${ICON[p.direction]}</i>${p.direction}</span>${window.WFLearn ? `<a class="small lhelp" href="#/learn/${window.WFLearn.lessonFor(p.name)}">What is a ${esc(p.name.toLowerCase())}?</a>` : ''}</div>
       <p class="nowbox"><span>Current wave</span>${esc(p.waveLabel)} <em class="dim">· ${esc(p.now || '')}</em></p>
       <dl class="sgrid">
         <div><dt>Bias</dt><dd>${b ? esc(b.label) : (p.dir === 1 ? 'Conditional bullish' : p.dir === -1 ? 'Conditional bearish' : 'Neutral')}</dd></div>
