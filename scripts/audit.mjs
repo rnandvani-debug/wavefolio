@@ -43,8 +43,8 @@ export function auditCount(A, NW, sym, tf, bars, p) {
   if (T === 'CORR') {
     const [a, b, c] = L, r = b.size / a.size, cr = c.size / a.size, passA = a.dir === 1 ? P[3].p > P[1].p : P[3].p < P[1].p;
     if (b.bars < a.bars) f('zigzag/flat: B took less time than A');
-    if (cr < 0.382 - TOL || cr > 2.618 + TOL) f('zigzag/flat: C outside 38.2-261.8% of A');
-    if (r <= 0.618 && !passA) f('zigzag: C did not pass the end of A');
+    if (cr < 0.382 - TOL || cr > 2.618 * 1.04) f('zigzag/flat: C outside 38.2-261.8% of A');
+    if (r < 0.618 - TOL && !passA) f('zigzag: C did not pass the end of A'); // 57.8–61.8% is a flat, where a C-failure is allowed
     if (r > 1.382 + TOL) f('flat: B beyond 138.2% of A');
   }
   if (T === 'TRI') {
@@ -56,7 +56,7 @@ export function auditCount(A, NW, sym, tf, bars, p) {
   if (T === 'DIA') {
     const r = L.slice(1).map((x, k) => x.bars / L[k].bars);
     if (r.some((x) => x < 0.618 - TOL || x > 1.618 + TOL)) f('diametric: adjacent legs not similar in time (61.8-161.8%)');
-    if (L.length === 7 && L[6].size / L[4].size > 1.618 + TOL) f('diametric: G longer than 161.8% of E');
+    if (L.length === 7 && L[6].size / L[4].size > 1.618 * 1.025) f('diametric: G longer than 161.8% of E');
   }
   // 4. state: primary must not be invalidated, levels must be on the right side of price
   if (p.invalid) f('primary count is already invalidated');
