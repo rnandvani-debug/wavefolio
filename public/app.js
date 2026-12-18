@@ -159,7 +159,8 @@
     if (!w) return '<span class="na" title="No price history or fetch failed">n/a</span>';
     const dr = w.dr || (w.t === 'bear' ? 'bearish' : w.t === 'bull' || w.t === 'buy' ? 'bullish' : 'sideways');
     const title = `${w.pn || w.l} · ${dr}${w.cs ? ' · ' + w.cs : ''}${w.cf ? ' · confidence ' + ({ H: 'high', M: 'medium', L: 'low' }[w.cf]) : ''}`;
-    return `<span class="wb wb-${dr}" title="${esc(title)}"><i>${ICON[dr] || '◆'}</i>${esc(SHORT[w.c] || w.c)}</span>`;
+    const m = w.c === 'NONE' ? '' : w.m === 'E' ? '<b class="mth mth-e" title="Classic Elliott Wave count: no clean NEoWave count on this chart">EW</b>' : '<b class="mth mth-n" title="NEoWave count: all Neely rules and clean straight wave lines">NW</b>';
+    return `<span class="wb wb-${dr}" title="${esc((w.m === 'E' ? 'Elliott Wave count · ' : w.c === 'NONE' ? '' : 'NEoWave count · ') + title)}"><i>${ICON[dr] || '◆'}</i>${esc(SHORT[w.c] || w.c)}${m}</span>`;
   }
   const toneBadge = (label, tone, extra = '') => `<span class="badge t-${tone} bg-${tone}">${esc(label)}${extra}</span>`;
   const VRANK = { CONF: 5, DEV: 4, WATCH: 3, NEUT: 2, NODATA: 1, BEAR: 0 };
@@ -181,7 +182,7 @@
     { k: 'sg', t: 'Sales 3y', n: 1, opt: 1 }, { k: 'pg', t: 'Profit 3y', n: 1, opt: 1 }, { k: 'pos', t: '52w pos', n: 1, opt: 1 }, { k: 'd', t: 'Updated', opt: 1 },
   ];
   const F0 = { txt: '', mcMin: '', mcMax: '', peMax: '', pbMax: '', roeMin: '', roceMin: '', deMax: '', sgMin: '', pgMin: '', omMin: '', fcf: '', posMin: '', posMax: '', qMin: '',
-    tf: TFKEY[prefs.tf] || 'wd', dir: '', fam: '', wl: '', status: '', cs: '', cf: '', trMax: '', invMax: '', rrMin: '', pe0: true, preset: '' };
+    tf: TFKEY[prefs.tf] || 'wd', meth: '', dir: '', fam: '', wl: '', status: '', cs: '', cf: '', trMax: '', invMax: '', rrMin: '', pe0: true, preset: '' };
   const scr = { view: store.get('view', 'cards'), sort: 'rank', asc: false, page: 0, per: 48, f: { ...F0 }, cols: store.get('cols', null) };
   const FAM = { imp: ['W2', 'W2R', 'W3', 'W4', 'W5'], impdone: ['IMP'], corr: ['CORR', 'BUY'], tri: ['TRI'], dia: ['DIA'] };
   const WL = { 2: ['W2', 'W2R'], 3: ['W3'], 4: ['W4'], 5: ['W5'], afterC: ['CORR', 'BUY'], after5: ['IMP'], thrust: ['TRI'] };
@@ -231,6 +232,7 @@
       if (f.wl && !(w && WL[f.wl].includes(w.c))) return false;
       if (f.cs && !(w && w.cs === f.cs)) return false;
       if (f.cf && !(w && w.cf === f.cf)) return false;
+      if (f.meth && !(w && w.c !== 'NONE' && (w.m || 'N') === f.meth)) return false;
       if (lim.trMax != null) { const d = trd(x); if (!(d != null && Math.abs(d) * 100 <= lim.trMax)) return false; }
       if (lim.invMax != null) { const d = invd(x); if (!(d != null && Math.abs(d) * 100 <= lim.invMax)) return false; }
       if (lim.rrMin != null && !(w && w.rr >= lim.rrMin)) return false;
@@ -284,6 +286,7 @@
               ${sel2('Wave family', 'fam', [['', 'Any'], ['imp', 'Impulse in progress'], ['impdone', 'Impulse complete'], ['corr', 'Zigzag / flat complete'], ['tri', 'Triangle'], ['dia', 'Diametric']])}
               ${sel2('Confirmation', 'cs', [['', 'Any'], ['confirmed', 'Confirmed'], ['developing', 'Developing'], ['unconfirmed', 'Unconfirmed']])}
               ${sel2('Confidence', 'cf', [['', 'Any'], ['H', 'High'], ['M', 'Medium'], ['L', 'Low']])}
+              ${sel2('Wave method', 'meth', [['', 'Any'], ['N', 'NEoWave'], ['E', 'Elliott Wave']])}
               ${inp('tr', 'Trigger within %', 'trMax')}${inp('inv', 'Invalidation within %', 'invMax', '', 110)}${inp('rr', 'Min R/R', 'rrMin', '', 70)}
             </div>
             <div class="ddh">Fundamentals</div>
@@ -629,6 +632,7 @@
       const lv = p.check.ok ? p.levels : {}, d = p.direction;
       return `<div class="card tfcard ${t === view.tf ? 'on' : ''}" data-t="${t}" tabindex="0">
         <div class="tfhead"><span class="tfn">${r.name}</span><span class="wb wb-${d}"><i>${ICON[d]}</i>${d[0].toUpperCase() + d.slice(1)}</span></div>
+        <div class="mthline">${r.method === 'EW' ? '<b class="mth mth-e">Elliott Wave</b> <span class="dim small">No clean NEoWave count here, so classic Elliott rules are used.</span>' : '<b class="mth mth-n">NEoWave</b> <span class="dim small">All Neely rules met, straight wave lines.</span>'}</div>
         <div class="pat">${esc(p.name)}</div>
         <dl class="kvl">
           <div><dt>Current wave</dt><dd>${esc(p.waveLabel)}</dd></div>
@@ -658,7 +662,7 @@
     $('#verdict').innerHTML = `
       <div class="vtop"><span class="eyebrow">Research verdict</span><span class="dim small">not a buy or sell recommendation</span></div>
       <div class="vbig t-${o.tone} bg-${o.tone}">${esc(o.label)}</div>
-      <div class="vcls">${esc(cls)}</div>
+      <div class="vcls">${esc(cls)}${o.method === 'NEO' ? ' <b class="mth mth-n">NEoWave</b>' : o.method === 'EW' ? ' <b class="mth mth-e">Elliott Wave</b>' : o.method === 'MIXED' ? ' <b class="mth mth-n">NEoWave</b><b class="mth mth-e">Elliott Wave</b>' : ''}</div>
       <p class="vtext">${esc(o.text)}</p>
       <dl class="vgrid">
         <div><dt>Fundamental score</dt><dd>${loading ? '<span class="dim">loading…</span>' : sc && sc.total != null ? `<b>${sc.total}/100</b> ${esc(sc.grade)} <span class="dim">· ${esc(sc.dims.filter((d) => d.score != null).sort((a, b) => b.score - a.score).slice(0, 1).map((d) => 'best: ' + d.name.toLowerCase()).join(''))}${sc.dims.some((d) => d.score != null && d.score < 50) ? ', weak: ' + esc(sc.dims.filter((d) => d.score != null && d.score < 50).map((d) => d.name.toLowerCase()).join(', ')) : ''}</span>` : isIdx ? 'Not applicable (index)' : NA}</dd></div>

@@ -103,7 +103,7 @@ async function one({ s, n }) {
     const R = { '1d': NW.analyze(ch.bars, '1d') }, B = { '1d': ch.bars };
     row.wd = NW.stageOf(R['1d']);
     for (const [k, tf] of [['ww', '1wk'], ['wm', '1mo']]) { try { B[tf] = (await getChart(s, tf)).bars; R[tf] = NW.analyze(B[tf], tf); row[k] = NW.stageOf(R[tf]); } catch { row[k] = null; } }
-    try { const v = NW.overall(R); row.v = { c: v.code, l: v.label, t: v.tone, a: v.align.color }; } catch { row.v = null; }
+    try { const v = NW.overall(R); row.v = { c: v.code, l: v.label, t: v.tone, a: v.align.color, m: v.method }; } catch { row.v = null; }
     try { auditLines(s, R, B); for (const tf of Object.keys(R)) { const r = R[tf]; if (r) for (const p of [r.primary, ...(r.alternates || [])]) auditCount(AU, NW, s, tf, B[tf], p); } } catch { /* audit only */ }
     out.set(s, row);
     try { updateStock(ledger, s, row, ch.bars); } catch (e) { console.warn('ledger', s, e.message); }
@@ -164,7 +164,7 @@ for (const [ys, n, g, k] of INDICES) {
     const yr = ch.bars.slice(-250); if (!(row.h52 > 0)) { row.h52 = r2(Math.max(...yr.map((b) => b.h))); row.l52 = r2(Math.min(...yr.map((b) => b.l))); }
     const R = { '1d': NW.analyze(ch.bars, '1d') }; row.wd = NW.stageOf(R['1d']);
     for (const [k, tf] of [['ww', '1wk'], ['wm', '1mo']]) { try { R[tf] = NW.analyze((await getChart(ys, tf)).bars, tf); row[k] = NW.stageOf(R[tf]); } catch { row[k] = null; } }
-    try { const v = NW.overall(R); row.v = { c: v.code, l: v.label, t: v.tone, a: v.align.color }; } catch { row.v = null; }
+    try { const v = NW.overall(R); row.v = { c: v.code, l: v.label, t: v.tone, a: v.align.color, m: v.method }; } catch { row.v = null; }
     indices.push(row);
   } catch (e) { (k ? assetFailed : idxFailed).push(n); if (prevIdx.has(s)) indices.push(prevIdx.get(s)); }
 }

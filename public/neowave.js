@@ -89,6 +89,9 @@
   const sbOK = (a, b) => Math.min(a.size, b.size) / Math.max(a.size, b.size) >= 1 / 3 && Math.min(a.bars, b.bars) / Math.max(a.bars, b.bars) >= 1 / 3;
   const lineAt = (a, b, j) => a.p + (b.p - a.p) / Math.max(1, b.i - a.i) * (j - a.i);
   const R = (name, ok, detail, kind = 'rule') => ({ name, ok: ok === null ? null : !!ok, detail, kind });
+  // EW = classic Elliott pass (used only when no clean NEoWave count exists). Neely-only rules become guidelines there.
+  let EW = false;
+  const NR = (name, ok, detail) => R(name, ok, detail, EW ? 'guideline' : 'rule');
   const dateOf = (b, i) => b[Math.min(i, b.length - 1)].t;
 
   // first bar after `from` where the close crosses line a-b in direction d (within maxJ), else -1
@@ -128,14 +131,14 @@
     const [A, B, C] = legs(P), r = B.size / A.size, c = C.size / A.size;
     const passA = A.dir === 1 ? P[3].p > P[1].p : P[3].p < P[1].p;
     const rules = [
-      R('B takes at least A\'s time', B.bars >= A.bars, `${B.bars} vs ${A.bars} bars`),
-      R('C is 38.2–261.8% of A', c >= 0.342 && c <= 2.7, pct(c)),
+      NR('B takes at least A\'s time', B.bars >= A.bars, `${B.bars} vs ${A.bars} bars`),
+      NR('C is 38.2–261.8% of A', c >= 0.342 && c <= 2.7, pct(c)),
       R('Similarity & balance (price and time ≥ ⅓)', sbOK(A, B) && sbOK(B, C), 'A-B, B-C', 'guideline'),
-      R('A, B, C not all equal in time', Math.max(A.bars, B.bars, C.bars) / Math.min(A.bars, B.bars, C.bars) >= 1.1, `${A.bars}, ${B.bars}, ${C.bars} bars`),
-      (() => { const n = bodyCuts(b, P[0], P[2]); return R('0-B line does not cut any candle body', n === 0, n ? `${n} bodies cut` : 'clean'); })(),
+      NR('A, B, C not all equal in time', Math.max(A.bars, B.bars, C.bars) / Math.min(A.bars, B.bars, C.bars) >= 1.1, `${A.bars}, ${B.bars}, ${C.bars} bars`),
+      (() => { const n = bodyCuts(b, P[0], P[2]); return NR('0-B line does not cut any candle body', n === 0, n ? `${n} bodies cut` : 'clean'); })(),
     ];
     let name = null;
-    if (r >= 0.01 && r <= 0.658 && passA) { name = c < 0.618 ? 'Zigzag (truncated C)' : c <= 1.618 ? 'Zigzag' : 'Zigzag (elongated C)'; rules.unshift(R('B retraces 1–61.8% of A', true, pct(r)), R('C passes the end of A', true, '')); }
+    if (r >= 0.01 && r <= (EW ? 0.999 : 0.658) && passA) { name = c < 0.618 ? 'Zigzag (truncated C)' : c <= 1.618 ? 'Zigzag' : 'Zigzag (elongated C)'; rules.unshift(R('B retraces 1–61.8% of A', true, pct(r)), R('C passes the end of A', true, '')); }
     else if (r >= 0.578 && r <= 1.382) { name = r <= 0.8 ? 'Flat (weak B)' : r <= 1 ? 'Flat (normal B)' : 'Flat (strong B)'; rules.unshift(R('B retraces ≥ 61.8% of A', true, pct(r)), R('C passes the end of A', passA, passA ? 'yes' : 'C-failure', 'info')); }
     else return null;
     if (!rules.every((x) => x.ok || x.kind !== 'rule')) return null;
@@ -161,16 +164,17 @@
     const overlap = up ? P[4].p <= P[1].p : P[4].p >= P[1].p;
     const t = L.map((x) => x.bars), three = [0, 1, 2].some((q) => { const m = t.slice(q, q + 3); return Math.max(...m) / Math.min(...m) < 1.1; });
     const rules = [
-      R('Wave 2 ≤ 61.8% of wave 1', w2.size / w1.size <= 0.658, pct(w2.size / w1.size)),
+      NR('Wave 2 ≤ 61.8% of wave 1', w2.size / w1.size <= 0.658, pct(w2.size / w1.size)),
+      R('Wave 2 does not go past the start of wave 1', w2.size < w1.size, pct(w2.size / w1.size)),
       R('Wave 3 not the shortest', w3.size > Math.min(w1.size, w5.size), `1=${fmt(w1.size)} 3=${fmt(w3.size)} 5=${fmt(w5.size)}`),
       R('Wave 4 stays out of wave 1\'s zone', !overlap, overlap ? 'overlap → terminal only' : 'clear'),
-      R('One extension ≥ 161.8% of next longest', s[0] / s[1] >= 1.578, (s[0] / s[1]).toFixed(2) + '×'),
-      R('Wave 5 ≥ 38.2% of wave 4', w5.size / w4.size >= 0.342, pct(w5.size / w4.size)),
-      R('5th failure allowed only after extended 3, wave 4 ≥ 61.8% of 3 and > wave 2', (up ? P[5].p > P[3].p : P[5].p < P[3].p) || (w3.size === s[0] && w4.size / w3.size >= 0.618 && w4.size > w2.size), (up ? P[5].p > P[3].p : P[5].p < P[3].p) ? 'wave 5 passed wave 3' : '5th failure'),
-      R('No three adjacent waves equal in time', !three, t.join(', ') + ' bars'),
+      NR('One extension ≥ 161.8% of next longest', s[0] / s[1] >= 1.578, (s[0] / s[1]).toFixed(2) + '×'),
+      NR('Wave 5 ≥ 38.2% of wave 4', w5.size / w4.size >= 0.342, pct(w5.size / w4.size)),
+      NR('5th failure allowed only after extended 3, wave 4 ≥ 61.8% of 3 and > wave 2', (up ? P[5].p > P[3].p : P[5].p < P[3].p) || (w3.size === s[0] && w4.size / w3.size >= 0.618 && w4.size > w2.size), (up ? P[5].p > P[3].p : P[5].p < P[3].p) ? 'wave 5 passed wave 3' : '5th failure'),
+      NR('No three adjacent waves equal in time', !three, t.join(', ') + ' bars'),
       R('Wave 2 longer than wave 1 in time (course)', w2.bars > w1.bars, `${w2.bars} vs ${w1.bars}`, 'guideline'),
       R('Wave 4 longer than wave 3 in time (course)', w4.bars > w3.bars, `${w4.bars} vs ${w3.bars}`, 'guideline'),
-      (() => { const n = bodyCuts(b, P[2], P[4]); return R('2-4 line does not cut any candle body', n === 0, n ? `${n} bodies cut` : 'clean'); })(),
+      (() => { const n = bodyCuts(b, P[2], P[4]); return NR('2-4 line does not cut any candle body', n === 0, n ? `${n} bodies cut` : 'clean'); })(),
     ];
     if (!rules.filter((r) => r.kind === 'rule').every((r) => r.ok)) return null;
     const ext = s[0] === w1.size ? 1 : s[0] === w3.size ? 3 : 5, d = up ? -1 : 1, last = b.length - 1;
@@ -194,9 +198,10 @@
     let fast = false; for (let j = P[0].i + 1; j <= Math.min(P[1].i, P[0].i + prev.bars); j++) if (w1.dir === 1 ? b[j].h >= Pm.p : b[j].l <= Pm.p) { fast = true; break; }
     const r = w2.size / w1.size;
     const rules = [
-      R('Point 0: prior swing retraced faster than it formed (course)', fast, fast ? 'yes' : 'no'),
-      R('Wave 2 ≤ 61.8% of wave 1', r <= 0.658, pct(r)),
-      R('Wave 2 longer than wave 1 in time (course)', w2.bars >= w1.bars, `${w2.bars} vs ${w1.bars} bars`),
+      NR('Point 0: prior swing retraced faster than it formed (course)', fast, fast ? 'yes' : 'no'),
+      NR('Wave 2 ≤ 61.8% of wave 1', r <= 0.658, pct(r)),
+      R('Wave 2 does not go past the start of wave 1', r < 1, pct(r)),
+      NR('Wave 2 longer than wave 1 in time (course)', w2.bars >= w1.bars, `${w2.bars} vs ${w1.bars} bars`),
       R('Similarity & balance', sbOK(w1, w2), '', 'guideline'),
     ];
     if (!rules.filter((x) => x.kind === 'rule').every((x) => x.ok)) return null;
@@ -216,7 +221,8 @@
     const L = legs(P), [w1, w2, w3, w4] = L, d = w1.dir, last = b.length - 1, n = P.length;
     const r2 = w2.size / w1.size, lastP = P[n - 1];
     const rules = [
-      R('Wave 2 ≤ 61.8% of wave 1', r2 <= 0.658, pct(r2)),
+      NR('Wave 2 ≤ 61.8% of wave 1', r2 <= 0.658, pct(r2)),
+      R('Wave 2 does not go past the start of wave 1', r2 < 1, pct(r2)),
       R('Wave 3 passes the end of wave 1', d === 1 ? P[3].p > P[1].p : P[3].p < P[1].p, ''),
       R('Wave 3 longer than wave 1 (cannot be the shortest)', w3.size > w1.size, `1=${fmt(w1.size)} 3=${fmt(w3.size)}`),
       R('Wave 2 longer than wave 1 in time (course)', w2.bars >= w1.bars, `${w2.bars} vs ${w1.bars} bars`, 'guideline'),
@@ -229,7 +235,7 @@
     if (n === 4) {
       const r4 = Math.abs(lp.p - P[3].p) / w3.size, overlap = d === 1 ? lp.p <= P[1].p : lp.p >= P[1].p;
       rules.push(R('Wave 4 stays out of wave 1\'s zone', !overlap, overlap ? 'overlap' : `clear of ${fmt(P[1].p)}`));
-      rules.push(R('Wave 4 retraces ≤ 61.8% of wave 3 so far', r4 <= 0.658, pct(r4)));
+      rules.push(NR('Wave 4 retraces ≤ 61.8% of wave 3 so far', r4 <= 0.658, pct(r4)));
       rules.push(R('Alternation: wave 4 should differ from wave 2 in time', null, `wave 2 took ${w2.bars} bars; wave 4 so far ${last - P[3].i}`, 'guideline'));
       if (!rules.filter((x) => x.kind === 'rule').every((x) => x.ok)) return null;
       const t1 = P[3].p, t2 = lp.p + d * w1.size;
@@ -242,9 +248,9 @@
     }
     const overlap = d === 1 ? P[4].p <= P[1].p : P[4].p >= P[1].p, r4 = w4.size / w3.size;
     rules.push(R('Wave 4 stays out of wave 1\'s zone', !overlap, overlap ? 'overlap → terminal only' : 'clear'));
-    rules.push(R('Wave 4 retraces ≤ 61.8% of wave 3', r4 <= 0.658, pct(r4)));
+    rules.push(NR('Wave 4 retraces ≤ 61.8% of wave 3', r4 <= 0.658, pct(r4)));
     rules.push(R('Wave 4 longer than wave 3 in time (course)', w4.bars > w3.bars, `${w4.bars} vs ${w3.bars}`, 'guideline'));
-    { const n = bodyCuts(b, P[2], P[4]); rules.push(R('2-4 line does not cut any candle body', n === 0, n ? `${n} bodies cut` : 'clean')); }
+    { const n = bodyCuts(b, P[2], P[4]); rules.push(NR('2-4 line does not cut any candle body', n === 0, n ? `${n} bodies cut` : 'clean')); }
     const r5 = Math.abs(lp.p - P[4].p) / w4.size;
     rules.push(R('Wave 5 ≥ 38.2% of wave 4', r5 >= 0.382 ? true : null, pct(r5) + ' so far', 'confirmation'));
     if (!rules.filter((x) => x.kind === 'rule').every((x) => x.ok)) return null;
@@ -269,8 +275,9 @@
     if (!lp) return null;
     const r = Math.abs(lp.p - P[1].p) / w1.size, bars2 = last - P[1].i;
     const rules = [
-      R('Point 0: prior swing retraced faster than it formed (course)', fast, fast ? 'yes' : 'no'),
-      R('Wave 2 retraces ≤ 61.8% of wave 1', r <= 0.658, pct(r)),
+      NR('Point 0: prior swing retraced faster than it formed (course)', fast, fast ? 'yes' : 'no'),
+      NR('Wave 2 retraces ≤ 61.8% of wave 1', r <= 0.658, pct(r)),
+      R('Wave 2 does not go past the start of wave 1', r < 1, pct(r)),
       R('Wave 2 has retraced at least 23.6%', r >= 0.236, pct(r)),
       R('Wave 2 has taken at least wave 1\'s time (course)', bars2 >= w1.bars ? true : null, `${bars2} vs ${w1.bars} bars`, 'confirmation'),
       R('Wave 3 confirmed: price passes the end of wave 1', null, `needs ${fmt(P[1].p)}`, 'confirmation'),
@@ -291,7 +298,7 @@
     let n50 = 0; for (let q = 1; q < 5; q++) if (L[q].size / L[q - 1].size >= 0.5) n50++;
     let clean = true; for (let j = P[2].i + 1; j < P[5].i; j++) { if (j === P[4].i) continue; const lv = lineAt(P[2], P[4], j); if (P[2].p > P[1].p ? b[j].h > lv * 1.002 : b[j].l < lv * 0.998) { clean = false; break; } }
     const rules = [
-      R('B took less time than A', B.bars < A.bars, `${B.bars} vs ${A.bars}`),
+      NR('B took less time than A', B.bars < A.bars, `${B.bars} vs ${A.bars}`),
       R('B is 38.2–261.8% of A', rb >= 0.342 && rb <= 2.618, pct(rb)),
       R('≥ 3 of 4 legs retrace ≥ 50%', n50 >= 3, `${n50} of 4`),
       R('B-D line clean', clean, ''),
@@ -311,6 +318,7 @@
   }
 
   function diametric(b, pts, e) {
+    if (EW) return null; // diametrics are a NEoWave pattern, not part of classic Elliott
     // 5–7 recent legs with similar times (adjacent 61.8–161.8%) → diametric forming
     for (const nl of [7, 6, 5]) {
       if (e < nl) continue;
@@ -335,7 +343,7 @@
   function day(b, i) { const d = new Date(dateOf(b, i)); return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: '2-digit', timeZone: 'Asia/Kolkata' }); }
 
   // ---------- per-timeframe analysis ----------
-  function analyze(bars, interval) {
+  function analyzeOnce(bars, interval) {
     const cfg = TF[interval] || TF['1d'];
     if (!bars || bars.length < 60) return { interval, name: cfg.name, error: 'Not enough history' };
     const atr = atrPct(bars), thr = atr.map((a) => Math.max(cfg.min, (a || cfg.min / cfg.k) * cfg.k));
@@ -347,8 +355,8 @@
     const cands = [];
     // NEoWave charting rule: the straight line from one wave label to the next must not pass through any candle body.
     // A count that needs such a line is rejected (it is the wrong count, or the wrong timeframe for it).
-    const straight = (c) => { for (let k = 1; k < c.P.length; k++) if (bodyCuts(bars, c.P[k - 1], c.P[k])) return false; return !(c.livePt && c.livePt.i > c.P[c.P.length - 1].i && bodyCuts(bars, c.P[c.P.length - 1], c.livePt)); };
-    const add = (c, tag) => { if (c && straight(c)) { c.span = Math.abs(Math.log(Math.max(...c.P.map((x) => x.p)) / Math.min(...c.P.map((x) => x.p)))); c.tag = tag; cands.push(c); } };
+    const straight = (c) => { if (EW) return true; for (let k = 1; k < c.P.length; k++) if (bodyCuts(bars, c.P[k - 1], c.P[k])) return false; return !(c.livePt && c.livePt.i > c.P[c.P.length - 1].i && bodyCuts(bars, c.P[c.P.length - 1], c.livePt)); };
+    const add = (c, tag) => { if (c && straight(c)) { c.method = EW ? 'EW' : 'NEO'; c.span = Math.abs(Math.log(Math.max(...c.P.map((x) => x.p)) / Math.min(...c.P.map((x) => x.p)))); c.tag = tag; cands.push(c); } };
     // Compaction: pick k+1 pivots from the last 16 swing points so every skipped swing stays inside its segment.
     // Done on a finer swing set too, because straight clean legs are often found only among smaller swings.
     for (const m of [0.3, 0.5, 0.75, 1]) {
@@ -392,11 +400,26 @@
     const close = bars[bars.length - 1].c;
     return {
       interval, name: cfg.name, threshold: thr[thr.length - 1], degrees, pivots: piv, live, cloud, ich,
-      primary, alternates, close, bias: biasOf(primary, cloud, close),
+      primary, alternates, close, bias: biasOf(primary, cloud, close), method: primary ? (EW ? 'EW' : 'NEO') : null,
     };
   }
 
-  const VERSION = 'WaveFolio rule engine v2.6';
+  // NEoWave first (all Neely rules + straight clean wave lines). If no clean NEoWave count exists on this chart,
+  // fall back to classic Elliott Wave rules (wave 2 < 100% of 1, wave 3 not shortest, wave 4 no overlap, 5-3-5 / 3-3-5).
+  // Elliott counts are never rated as the tested (backtested) setup.
+  function analyze(bars, interval) {
+    EW = false;
+    const n = analyzeOnce(bars, interval);
+    if (n.error || n.primary) return n;
+    EW = true;
+    let e;
+    try { e = analyzeOnce(bars, interval); } finally { EW = false; }
+    if (!e.primary) return n;
+    if (e.bias && e.bias.tested) { e.bias.tested = false; e.bias.tone = 'bull'; e.bias.label = 'Bullish (Elliott count)'; e.bias.why = 'Completed correction with the 0-B line broken, but on classic Elliott rules only (no clean NEoWave count here). The backtest covered NEoWave counts, so this is not rated as the tested setup.'; }
+    return e;
+  }
+
+  const VERSION = 'WaveFolio rule engine v3.0 (NEoWave + Elliott fallback)';
   const TFDAYS = { '1d': 1.45, '1wk': 7, '1mo': 30.4 };
   // Adds current wave label, structure, degree, confirmation state, level-order check, risk/reward, confidence and next event.
   function enrich(p, b, interval, close, alts) {
@@ -526,6 +549,8 @@
     const parts = ['1mo', '1wk', '1d'].map((k) => res[k]).filter((x) => x && !x.error).map((x) => `${x.name} ${dirOf(x)}${x.primary ? ` (${x.primary.name}, ${x.primary.confirm})` : ' (no count)'}`);
     const color = bears && bulls ? 'red' : bears >= 2 || (bears && !bulls && tf.length <= 2) ? 'red' : bulls === tf.length && tf.length >= 2 ? 'green' : 'amber';
     if (!tf.length) { v.align = { color: 'amber', label: 'No timeframe available', text: 'Not enough history to compare timeframes.' }; return v; }
+    const ms = [...new Set(tf.filter((x) => x.primary).map((x) => x.method))];
+    v.method = ms.length === 1 ? ms[0] : ms.length ? 'MIXED' : null;
     v.align = { color, label: color === 'green' ? 'Timeframes aligned' : color === 'red' ? (bears && bulls ? 'Timeframes conflict' : 'Downside risk') : 'Mixed / transitioning', text: parts.join(', ') + '.' };
     return v;
   }
@@ -536,7 +561,7 @@
     const p = r.primary; if (!p) return { c: 'NONE', d: 0, t: 'neutral', l: r.bias.label };
     const c = p.done ? 'DONE' : r.bias.tested ? 'BUY' : p.type === 'W2' ? (p.ripe ? 'W2R' : 'W2') : p.type;
     const r2 = (v) => (v == null || !isFinite(v) ? null : Math.round(v * 100) / 100), lv = p.levels, ok = p.check.ok;
-    return { c, d: p.dir, t: r.bias.tone, l: r.bias.label, pn: p.name, wl: p.waveLabel, dr: p.direction, cf: p.confidence[0], cs: p.confirm, dg: p.degree,
+    return { m: r.method === 'EW' ? 'E' : 'N', c, d: p.dir, t: r.bias.tone, l: r.bias.label, pn: p.name, wl: p.waveLabel, dr: p.direction, cf: p.confidence[0], cs: p.confirm, dg: p.degree,
       tr: ok && lv.trigger != null && !p.stage1 ? r2(lv.trigger) : null, inv: ok ? r2(lv.invalidation) : null, t1: ok ? r2(lv.t1) : null, rr: r2(p.check.rr) };
   }
 

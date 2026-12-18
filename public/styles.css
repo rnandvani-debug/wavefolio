@@ -574,3 +574,13 @@ th { position: static; }
 .lsnd .chip.on { border-color: var(--acc, #4cc2ff); }
 .llisten { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 4px 0 14px; }
 @media (max-width: 600px) { .lsnd { width: 100%; } .lsnd .chip { flex: 1 1 0; } }
+/* wave method tags: NEoWave vs classic Elliott */
+.mth { display: inline-block; margin-left: 5px; padding: 0 4px; border-radius: 4px; font-size: 9.5px; font-weight: 700; letter-spacing: .03em; line-height: 15px; vertical-align: 1px; }
+.mth-n { background: rgba(34, 211, 238, .16); color: #67e8f9; }
+.mth-e { background: rgba(251, 191, 36, .16); color: #fcd34d; }
+.mthline { margin: 2px 0 4px; }
+.mthline .mth { margin-left: 0; font-size: 11px; padding: 1px 6px; }
+.sc-w > span { min-width: 0; }
+.sc-w .wb { padding: 1px 5px; min-width: 0; }
+.sc-w .mth { margin-left: 3px; padding: 0 2px; font-size: 8.5px; }
+@media (max-width: 420px) { .sc-w { gap: 4px; } .sc-w > span { padding: 4px 4px; gap: 3px; } .sc-w .wb i { display: none; } }

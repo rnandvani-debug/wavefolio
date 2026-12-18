@@ -25,7 +25,7 @@ function levels(row, side) {
   if (!pick) return {};
   const [tf, w] = pick;
   const okSide = side === 1 ? (w.inv < row.p && w.t1 > row.p) : (w.inv > row.p && w.t1 < row.p);
-  return { tf, w: w.c, inv: okSide ? r2(w.inv) : null, t1: okSide ? r2(w.t1) : null };
+  return { tf, w: w.c, m: w.m, inv: okSide ? r2(w.inv) : null, t1: okSide ? r2(w.t1) : null };
 }
 
 export function updateStock(ctx, s, row, bars) {
