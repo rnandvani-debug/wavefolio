@@ -73,6 +73,27 @@
     for (let j = from + 1; j <= Math.min(b.length - 1, maxJ); j++) { const lv = lineAt(a, bb, j); if (d === 1 ? b[j].c > lv : b[j].c < lv) return j; }
     return -1;
   }
+  // NEoWave charting: a line joining two points must not pass through the BODY of any candle between them (wicks may touch).
+  const TOL = 0.002;
+  const cutsAt = (bar, y) => { const lo = Math.min(bar.o, bar.c), hi = Math.max(bar.o, bar.c); return y > lo + y * TOL && y < hi - y * TOL; };
+  function bodyCuts(b, a, z) { let n = 0; for (let j = a.i + 1; j < z.i; j++) if (b[j] && cutsAt(b[j], lineAt(a, z, j))) n++; return n; }
+  // Path from point to point that follows price: where a straight segment would cut a candle body, it bends at that
+  // stretch's high or low instead (the swings inside the wave), so the drawn wave never slices through a candle.
+  function cleanPath(b, P) {
+    const out = [P[0]];
+    const seg = (a, z, depth) => {
+      let best = null, bd = 0;
+      for (let j = a.i + 1; j < z.i; j++) {
+        const y = lineAt(a, z, j), bar = b[j]; if (!bar || !cutsAt(bar, y)) continue;
+        const up = bar.h - y, dn = y - bar.l, dd = Math.max(up, dn);
+        if (dd > bd) { bd = dd; best = up >= dn ? { i: j, p: bar.h } : { i: j, p: bar.l }; }
+      }
+      if (!best || depth > 40) { out.push(z); return; }
+      seg(a, best, depth + 1); seg(best, z, depth + 1);
+    };
+    for (let k = 1; k < P.length; k++) seg(P[k - 1], P[k], 0);
+    return out;
+  }
   function firstBeyond(b, from, price, d, maxJ) {
     for (let j = from + 1; j <= Math.min(b.length - 1, maxJ); j++) if (d === 1 ? b[j].h >= price : b[j].l <= price) return j;
     return -1;
@@ -88,6 +109,7 @@
       R('C is 38.2–261.8% of A', c >= 0.342 && c <= 2.7, pct(c)),
       R('Similarity & balance (price and time ≥ ⅓)', sbOK(A, B) && sbOK(B, C), 'A-B, B-C', 'guideline'),
       R('A, B, C not all equal in time', Math.max(A.bars, B.bars, C.bars) / Math.min(A.bars, B.bars, C.bars) >= 1.1, `${A.bars}, ${B.bars}, ${C.bars} bars`),
+      (() => { const n = bodyCuts(b, P[0], P[2]); return R('0-B line does not cut any candle body', n === 0, n ? `${n} bodies cut` : 'clean'); })(),
     ];
     let name = null;
     if (r >= 0.01 && r <= 0.658 && passA) { name = c < 0.618 ? 'Zigzag (truncated C)' : c <= 1.618 ? 'Zigzag' : 'Zigzag (elongated C)'; rules.unshift(R('B retraces 1–61.8% of A', true, pct(r)), R('C passes the end of A', true, '')); }
@@ -125,6 +147,7 @@
       R('No three adjacent waves equal in time', !three, t.join(', ') + ' bars'),
       R('Wave 2 longer than wave 1 in time (course)', w2.bars > w1.bars, `${w2.bars} vs ${w1.bars}`, 'guideline'),
       R('Wave 4 longer than wave 3 in time (course)', w4.bars > w3.bars, `${w4.bars} vs ${w3.bars}`, 'guideline'),
+      (() => { const n = bodyCuts(b, P[2], P[4]); return R('2-4 line does not cut any candle body', n === 0, n ? `${n} bodies cut` : 'clean'); })(),
     ];
     if (!rules.filter((r) => r.kind === 'rule').every((r) => r.ok)) return null;
     const ext = s[0] === w1.size ? 1 : s[0] === w3.size ? 3 : 5, d = up ? -1 : 1, last = b.length - 1;
@@ -198,6 +221,7 @@
     rules.push(R('Wave 4 stays out of wave 1\'s zone', !overlap, overlap ? 'overlap → terminal only' : 'clear'));
     rules.push(R('Wave 4 retraces ≤ 61.8% of wave 3', r4 <= 0.658, pct(r4)));
     rules.push(R('Wave 4 longer than wave 3 in time (course)', w4.bars > w3.bars, `${w4.bars} vs ${w3.bars}`, 'guideline'));
+    { const n = bodyCuts(b, P[2], P[4]); rules.push(R('2-4 line does not cut any candle body', n === 0, n ? `${n} bodies cut` : 'clean')); }
     const r5 = Math.abs(lp.p - P[4].p) / w4.size;
     rules.push(R('Wave 5 ≥ 38.2% of wave 4', r5 >= 0.382 ? true : null, pct(r5) + ' so far', 'confirmation'));
     if (!rules.filter((x) => x.kind === 'rule').every((x) => x.ok)) return null;
@@ -339,7 +363,7 @@
     };
   }
 
-  const VERSION = 'WaveFolio rule engine v2.1';
+  const VERSION = 'WaveFolio rule engine v2.2';
   const TFDAYS = { '1d': 1.45, '1wk': 7, '1mo': 30.4 };
   // Adds current wave label, structure, degree, confirmation state, level-order check, risk/reward, confidence and next event.
   function enrich(p, b, interval, close, alts) {
@@ -483,6 +507,6 @@
       tr: ok && lv.trigger != null && !p.stage1 ? r2(lv.trigger) : null, inv: ok ? r2(lv.invalidation) : null, t1: ok ? r2(lv.t1) : null, rr: r2(p.check.rr) };
   }
 
-  const api = { VERSION, analyze, overall, stageOf, atrPct, ichimoku, zigzag, fmt, TF };
+  const api = { VERSION, cleanPath, bodyCuts, analyze, overall, stageOf, atrPct, ichimoku, zigzag, fmt, TF };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.NeoWave = api;
 })(typeof window !== 'undefined' ? window : globalThis);

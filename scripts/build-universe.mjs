@@ -6,6 +6,18 @@ import { getFundamentals, getChart, scorecard } from '../netlify/shared/yahoo.mj
 import { openLedger, updateStock, closeLedger } from './signals.mjs';
 await import('../public/neowave.js'); // attaches globalThis.NeoWave
 const NW = globalThis.NeoWave;
+// chart-line audit: does any drawn line (wave path or trendline) pass through a candle body?
+const LA = { counts: 0, straightWaveCuts: 0, drawnWaveCuts: 0, trendlineCuts: 0, ex: [] };
+function auditLines(s, R, B) {
+  for (const tf of Object.keys(R)) {
+    const p = R[tf] && R[tf].primary, b = B[tf]; if (!p || !b) continue;
+    LA.counts++;
+    let st = 0; for (let k = 1; k < p.P.length; k++) st += NW.bodyCuts(b, p.P[k - 1], p.P[k]);
+    const C = NW.cleanPath(b, p.P); let dr = 0; for (let k = 1; k < C.length; k++) dr += NW.bodyCuts(b, C[k - 1], C[k]);
+    const tl = p.line ? NW.bodyCuts(b, p.line[0], p.line[1]) : 0;
+    if (st) LA.straightWaveCuts++; if (dr) LA.drawnWaveCuts++; if (tl) { LA.trendlineCuts++; if (LA.ex.length < 20) LA.ex.push(s + ' ' + tf); }
+  }
+}
 const stage = (bars, tf) => { try { return NW.stageOf(NW.analyze(bars, tf)); } catch { return null; } };
 
 const OUT = new URL('../public/data/universe.json', import.meta.url);
@@ -86,10 +98,11 @@ async function one({ s, n }) {
     const pb2 = ch.bars.length > 1 ? ch.bars[ch.bars.length - 2].c : null; row.chg = pb2 ? r4(ch.price / pb2 - 1) : null;
     row.d = ch.lastBar ? new Date(ch.lastBar + 19800e3).toISOString().slice(0, 10) : null;
     // wave stage on daily (bars already fetched) and weekly charts
-    const R = { '1d': NW.analyze(ch.bars, '1d') };
+    const R = { '1d': NW.analyze(ch.bars, '1d') }, B = { '1d': ch.bars };
     row.wd = NW.stageOf(R['1d']);
-    for (const [k, tf] of [['ww', '1wk'], ['wm', '1mo']]) { try { R[tf] = NW.analyze((await getChart(s, tf)).bars, tf); row[k] = NW.stageOf(R[tf]); } catch { row[k] = null; } }
+    for (const [k, tf] of [['ww', '1wk'], ['wm', '1mo']]) { try { B[tf] = (await getChart(s, tf)).bars; R[tf] = NW.analyze(B[tf], tf); row[k] = NW.stageOf(R[tf]); } catch { row[k] = null; } }
     try { const v = NW.overall(R); row.v = { c: v.code, l: v.label, t: v.tone, a: v.align.color }; } catch { row.v = null; }
+    try { auditLines(s, R, B); } catch { /* audit only */ }
     out.set(s, row);
     try { updateStock(ledger, s, row, ch.bars); } catch (e) { console.warn('ledger', s, e.message); }
   } catch { failed++; if (!out.has(s)) out.set(s, { s, n }); }
@@ -157,7 +170,7 @@ console.log(`Indices: ${indices.length} of ${INDICES.length} available.` + (idxF
 
 const live = new Set(list.map((x) => x.s));
 const stocks = [...out.values()].filter((x) => live.has(x.s) || LIMIT);
-const universe = { built: FAST && old.built ? old.built : new Date().toISOString(), published: new Date().toISOString(), total: stocks.length, peFilter: 'pe > 0', engine: NW.VERSION, stats: { updated: done, failed, skipped: kept, noData: stocks.filter((x) => x.p == null).length, peNonPositive: stocks.filter((x) => x.p != null && !(x.pe > 0)).length, indexFailed: idxFailed, indexPriceOnly: idxPriceOnly, assetFailed }, indices, stocks };
+const universe = { lineAudit: LA, built: FAST && old.built ? old.built : new Date().toISOString(), published: new Date().toISOString(), total: stocks.length, peFilter: 'pe > 0', engine: NW.VERSION, stats: { updated: done, failed, skipped: kept, noData: stocks.filter((x) => x.p == null).length, peNonPositive: stocks.filter((x) => x.p != null && !(x.pe > 0)).length, indexFailed: idxFailed, indexPriceOnly: idxPriceOnly, assetFailed }, indices, stocks };
 await fs.mkdir(new URL('../public/data/', import.meta.url), { recursive: true });
 await fs.writeFile(OUT, JSON.stringify(universe));
 const dates = stocks.map((x) => x.d).filter(Boolean).sort();

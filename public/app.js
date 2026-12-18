@@ -518,7 +518,7 @@
       <div class="shead">
         <div>
           <h1>${esc(name)}</h1>
-          <div class="sub">${kind === 'cmd' ? `Commodity · global futures contract <b class="mono">${esc(sym)}</b> · price in US dollars, not the MCX rupee price` : kind === 'etf' ? `ETF on NSE · <b class="mono">${esc(sym)}</b> · ${esc(u.g || '')} · price in rupees per unit` : isIdx ? `Index${u.g ? ' · ' + esc(u.g) : ''} · <b class="mono">${esc(sym)}</b> · values are index points, not rupees` : `NSE: <b class="mono">${esc(sym)}</b> · Sector and industry: ${NA}${ok(u.mc) ? ` · Market cap ₹${num(u.mc, 0)} Cr <span class="dim">(list data)</span>` : ''}`}</div>
+          <div class="sub">${kind === 'cmd' ? `Commodity · global futures contract <b class="mono">${esc(sym)}</b> · price in US dollars, not the MCX rupee price` : kind === 'etf' ? `ETF on NSE · <b class="mono">${esc(sym)}</b> · ${esc(u.g || '')} · price in rupees per unit` : isIdx ? `Index${u.g ? ' · ' + esc(u.g) : ''} · <b class="mono">${esc(sym)}</b> · values are index points, not rupees` : `NSE: <b class="mono">${esc(sym)}</b> · <span id="secind">Sector and industry: ${NA}</span>${ok(u.mc) ? ` · Market cap ₹${num(u.mc, 0)} Cr <span class="dim">(list data)</span>` : ''}`}</div>
           <div class="price">${cur}${fmt(daily.price)}${chg != null ? `<small class="${chg >= 0 ? 'pos' : 'neg'}">${spct(chg, 2)}</small>` : ''}</div>
           ${isIdx ? '' : '<div id="why" class="why" hidden></div>'}
           <div class="sub small">${toneBadge(fr.k, fr.cls)} Last price update ${dt(daily.marketTime || daily.lastBar, true)} IST · Source: Yahoo Finance</div>
@@ -787,17 +787,17 @@
       const mk = (arr, color) => line(color).setData(arr.map((v, i) => (v == null ? { time: ft[i] } : { time: ft[i], value: v })));
       mk(r.ich.sa, 'rgba(74,222,128,.55)'); mk(r.ich.sb, 'rgba(248,113,113,.55)');
     }
-    if (ov.swings && r.pivots?.length) line('rgba(100,116,139,.8)', 1, 2).setData(dedupe([...r.pivots, r.live].filter(Boolean).map((q) => ({ time: T[q.i], value: q.p }))));
+    if (ov.swings && r.pivots?.length) line('rgba(100,116,139,.8)', 1, 2).setData(dedupe(NW.cleanPath(bars, [...r.pivots, r.live].filter(Boolean)).map((q) => ({ time: T[q.i], value: q.p }))));
     const markers = [], pivAt = new Map();
     if (p) {
-      line('#22d3ee', 2).setData(dedupe(p.P.map((q) => ({ time: T[q.i], value: q.p }))));
+      line('#22d3ee', 2).setData(dedupe(NW.cleanPath(bars, p.P).map((q) => ({ time: T[q.i], value: q.p })))); // bends at inner swings so no candle body is cut
       p.P.forEach((q, k) => {
         const nb = p.P[k + 1] || p.P[k - 1], high = nb ? q.p > nb.p : true; pivAt.set(q.i, p.labels[k]);
         if (ov.labels) markers.push({ time: T[q.i], position: high ? 'aboveBar' : 'belowBar', color: '#22d3ee', shape: high ? 'arrowDown' : 'arrowUp', text: p.labels[k] });
       });
       if (p.livePt && p.livePt.i > p.P[p.P.length - 1].i) {
         const e = p.P[p.P.length - 1];
-        line('#22d3ee', 2, 2).setData([{ time: T[e.i], value: e.p }, { time: T[p.livePt.i], value: p.livePt.p }]);
+        line('#22d3ee', 2, 2).setData(dedupe(NW.cleanPath(bars, [e, p.livePt]).map((q) => ({ time: T[q.i], value: q.p }))));
         const hi = p.livePt.p > e.p; pivAt.set(p.livePt.i, p.liveLabel + ' (running)');
         if (ov.labels) markers.push({ time: T[p.livePt.i], position: hi ? 'aboveBar' : 'belowBar', color: '#fbbf24', shape: hi ? 'arrowDown' : 'arrowUp', text: p.liveLabel + ' now' });
       }
@@ -920,6 +920,7 @@
       <p class="small muted" style="margin-top:0">The total order book value is ${NA}: companies publish it in results presentations, not in any feed connected here. Order wins reported in the news in the last 30 days:</p>
       ${orders.length ? `<ul class="nlist">${orders.slice(0, 5).map((x) => `<li><a target="_blank" rel="noopener" href="${esc(x.link)}">${esc(x.title)}</a><span class="dim small">${esc(x.publisher || '')} · ${istTime(x.t)}</span></li>`).join('')}</ul>` : '<p class="small dim">No order-related headlines found.</p>'}
       <p class="dim small prov">Profile: Yahoo Finance${pr && pr.fetchedAt ? ', fetched ' + dt(pr.fetchedAt, true) : ''}. Holding figures are as Yahoo classifies them and may not match the NSE shareholding pattern exactly.</p>`;
+    const si = $('#secind'); if (si && pr && (pr.sector || pr.industry)) si.textContent = [pr.sector, pr.industry].filter(Boolean).join(' · ');
     const bm = $('#bmore'); if (bm) bm.addEventListener('click', () => { $('.bshort', ab).hidden = true; $('.bfull', ab).hidden = false; });
     // News
     const recent = news.filter((x) => Date.now() - x.t < 3 * 864e5);
