@@ -339,7 +339,7 @@
     };
   }
 
-  const VERSION = 'WaveFolio rule engine v2.0';
+  const VERSION = 'WaveFolio rule engine v2.1';
   const TFDAYS = { '1d': 1.45, '1wk': 7, '1mo': 30.4 };
   // Adds current wave label, structure, degree, confirmation state, level-order check, risk/reward, confidence and next event.
   function enrich(p, b, interval, close, alts) {
@@ -365,7 +365,11 @@
       const ahead = (t) => t != null && d * (t - entry) > 0;
       const tgt = ahead(lv.t1) ? ['T1', lv.t1] : ahead(lv.t2) ? ['T2', lv.t2] : null;
       if (lv.t1 != null && !ahead(lv.t1)) chk.notes.push(`Target 1 (${fmt(lv.t1)}) is already reached or behind the ${chk.entryIs}.`);
-      if (chk.ok && tgt) { chk.rr = Math.abs(tgt[1] - entry) / Math.abs(entry - lv.invalidation); chk.rrTo = tgt[0]; }
+      // a first target further away than a count of this size can sensibly reach is flagged and hidden from lists
+      const far = { '1d': 0.35, '1wk': 0.6, '1mo': 1 }[interval] || 1;
+      const tooFar = (t) => ahead(t) && Math.abs(Math.log(t / entry)) > Math.log(1 + far);
+      if (tooFar(lv.t1)) { chk.farT1 = true; chk.notes.push(`Target 1 (${fmt(lv.t1)}) is ${pct(Math.abs(lv.t1 / entry - 1))} away, too far for a ${interval === '1d' ? 'daily' : interval === '1wk' ? 'weekly' : 'monthly'} count, so targets are hidden as unreliable.`); lv.t1Far = lv.t1; lv.t1 = null; if (tooFar(lv.t2)) lv.t2 = null; }
+      if (chk.ok && tgt && !chk.farT1) { chk.rr = Math.abs(tgt[1] - entry) / Math.abs(entry - lv.invalidation); chk.rrTo = tgt[0]; }
       if (chk.ok && !tgt && lv.t1 != null) chk.notes.push('No target remains ahead of price, so risk/reward is not calculated.');
     }
     p.check = chk;
@@ -440,7 +444,11 @@
     const tf = ['1d', '1wk', '1mo'].map((k) => res[k]).filter((x) => x && !x.error);
     const dirOf = (x) => (x.primary ? x.primary.direction : 'sideways');
     const conf = tf.find((x) => x.bias.tested);
-    const bulls = tf.filter((x) => dirOf(x) === 'bullish').length, bears = tf.filter((x) => dirOf(x) === 'bearish').length;
+    // a wave 4 is a move AGAINST the trend: the stock is bouncing in a downtrend (or dipping in an uptrend) right now,
+    // so it does not count as a vote for the trend direction until wave 5 actually resumes it
+    const counter = (x) => x.primary && x.primary.type === 'W4' && !x.primary.done;
+    const bulls = tf.filter((x) => !counter(x) && dirOf(x) === 'bullish').length, bears = tf.filter((x) => !counter(x) && dirOf(x) === 'bearish').length;
+    const ctr = tf.filter(counter);
     const watch = tf.find((x) => x.bias.tone === 'watch');
     let v;
     if (!tf.length) v = { label: 'Insufficient data', tone: 'neutral', code: 'NODATA', text: 'Not enough price history on any timeframe to produce a wave count.' };
@@ -448,6 +456,12 @@
     else if (conf && !bears && (conf.primary.confidence === 'Low' || !conf.primary.check.ok)) v = { label: 'Bullish setup developing', tone: 'bull', code: 'DEV', text: `${conf.name} chart: completed correction with the 0-B line broken, but the count is low confidence (${(conf.primary.confidenceWhy || []).join('; ') || 'weak rule support'}), so it is not rated as confirmed.`, from: conf.interval };
     else if (conf && !bears) v = { label: 'Confirmed bullish setup', tone: 'buy', code: 'CONF', text: `${conf.name} chart: completed correction, confirmed by a break of the 0-B line. No timeframe is bearish.`, from: conf.interval };
     else if (conf) v = { label: 'Bullish setup developing', tone: 'watch', code: 'DEV', text: `${conf.name} chart has a confirmed bullish setup, but another timeframe is bearish. Treat as conditional.`, from: conf.interval };
+    else if (ctr.length && bears < 2 && bulls < 2) {
+      const c = ctr[ctr.length - 1], up = c.primary.dir === 1, lv = c.primary.levels;
+      const daily = tf.find((x) => x.interval === '1d' && !counter(x) && x.primary);
+      v = { label: up ? 'Pullback inside an uptrend' : 'Bounce inside a downtrend', tone: 'watch', code: 'WATCH', from: c.interval,
+        text: `${c.name} chart: the larger trend is ${up ? 'up' : 'down'}, but price is now in a wave 4 ${up ? 'pullback' : 'bounce'} against it. Wave 5 ${up ? 'up' : 'down'} is expected after it, toward ${fmt(lv.t1)}. The ${up ? 'uptrend' : 'downtrend'} count fails ${up ? 'below' : 'above'} ${fmt(lv.invalidation)}; beyond that, the trend has likely changed.${daily ? ` Daily chart: ${daily.primary.name.toLowerCase()} (${dirOf(daily)}).` : ''}` };
+    }
     else if (bears >= 2) v = { label: 'Bearish risk', tone: 'bear', code: 'BEAR', text: 'Two or more timeframes have bearish counts.' };
     else if (bulls >= 2) v = { label: 'Bullish setup developing', tone: 'bull', code: 'DEV', text: 'Two or more timeframes are bullish, but there is no confirmed entry setup right now.' };
     else if (watch) v = { label: 'Watch for confirmation', tone: 'watch', code: 'WATCH', text: `${watch.name}: ${watch.primary ? watch.primary.next : watch.bias.why}`, from: watch.interval };

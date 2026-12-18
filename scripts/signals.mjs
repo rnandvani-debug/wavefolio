@@ -32,6 +32,13 @@ export function updateStock(ctx, s, row, bars) {
   const { L, first, by } = ctx;
   if (!row || !row.d || !row.v || !bars || !bars.length) return;
   const code = row.v.c, prev = L.cur[s], recs = by.get(s) || [];
+  // same verdict, but its levels were broken: the old count is dead, so close it and log the fresh count with its new levels
+  const live = recs.filter((r) => !r.x).at(-1);
+  if (code === prev && TRACK[code] && live && live.o === 'I' && live.od < row.d) {
+    live.x = row.d;
+    const rec = { s, k: code, sd: TRACK[code], d: row.d, p: r2(bars.at(-1).c), ...levels(row, TRACK[code]), rc: 1 };
+    L.sig.push(rec); recs.push(rec); by.set(s, recs);
+  }
   if (code !== prev) {
     const open = recs.filter((r) => !r.x).at(-1);
     if (open && TRACK[prev]) open.x = row.d; // the verdict moved on: note when
