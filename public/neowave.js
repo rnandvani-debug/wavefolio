@@ -91,7 +91,7 @@
   const R = (name, ok, detail, kind = 'rule') => ({ name, ok: ok === null ? null : !!ok, detail, kind });
   // EW = classic Elliott pass (used only when no clean NEoWave count exists). Neely-only rules become guidelines there.
   let EW = false;
-  const MIN_SPAN = 30, MIN_LEG = 3;
+  const MIN_SPAN = 0, MIN_LEG = 1; // no minimum length: the course sets none (user, 18 Dec)
   const IMPT = ['IMP', 'W3', 'W4', 'W5'];
   const NR = (name, ok, detail) => R(name, ok, detail, EW ? 'guideline' : 'rule');
   const dateOf = (b, i) => b[Math.min(i, b.length - 1)].t;
@@ -103,7 +103,8 @@
   }
   // NEoWave charting: a line joining two points must not pass through the BODY of any candle between them (wicks may touch).
   const TOL = 0.002;
-  const cutsAt = (bar, y) => { const lo = Math.min(bar.o, bar.c), hi = Math.max(bar.o, bar.c); return y > lo + y * TOL && y < hi - y * TOL; };
+  // a line may clip the top or bottom edge of a body (outer quarter); passing through its middle half is a cut
+  const cutsAt = (bar, y) => { const lo = Math.min(bar.o, bar.c), hi = Math.max(bar.o, bar.c), edge = Math.max((hi - lo) * 0.25, y * TOL); return y > lo + edge && y < hi - edge; };
   function bodyCuts(b, a, z) { let n = 0; for (let j = a.i + 1; j < z.i; j++) if (b[j] && cutsAt(b[j], lineAt(a, z, j))) n++; return n; }
   // Path from point to point that follows price: where a straight segment would cut a candle body, it bends at that
   // stretch's high or low instead (the swings inside the wave), so the drawn wave never slices through a candle.
@@ -358,7 +359,7 @@
     // NEoWave charting rule: the straight line from one wave label to the next must not pass through any candle body.
     // A count that needs such a line is rejected (it is the wrong count, or the wrong timeframe for it).
     const straight = (c) => { if (EW) return true; for (let k = 1; k < c.P.length; k++) if (bodyCuts(bars, c.P[k - 1], c.P[k])) return false; return !(c.livePt && c.livePt.i > c.P[c.P.length - 1].i && bodyCuts(bars, c.P[c.P.length - 1], c.livePt)); };
-    // Neely's data-density idea: a pattern needs enough candles to show its structure. At least 30 candles per pattern and
+    // optional length floor (currently off: the course sets no minimum number of candles)
     // 3 per finished wave; shorter moves belong on a lower timeframe.
     const longEnough = (c) => { const endI = Math.max(c.P[c.P.length - 1].i, c.livePt ? c.livePt.i : 0); if (endI - c.P[0].i < MIN_SPAN) return false; for (let k = 1; k < c.P.length; k++) if (c.P[k].i - c.P[k - 1].i < MIN_LEG) return false; return true; };
     const add = (c, tag) => { if (c && longEnough(c) && straight(c)) { c.method = EW ? 'EW' : 'NEO'; c.span = Math.abs(Math.log(Math.max(...c.P.map((x) => x.p)) / Math.min(...c.P.map((x) => x.p)))); c.tag = tag; cands.push(c); } };
@@ -471,7 +472,7 @@
   }
 
 
-  const VERSION = 'WaveFolio rule engine v3.1 (NEoWave + Elliott fallback)';
+  const VERSION = 'WaveFolio rule engine v3.2 (NEoWave + Elliott fallback)';
   const TFDAYS = { '1d': 1.45, '1wk': 7, '1mo': 30.4 };
   // Adds current wave label, structure, degree, confirmation state, level-order check, risk/reward, confidence and next event.
   function enrich(p, b, interval, close, alts) {
