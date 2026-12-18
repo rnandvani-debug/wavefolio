@@ -360,7 +360,6 @@
     // A count that needs such a line is rejected (it is the wrong count, or the wrong timeframe for it).
     const straight = (c) => { if (EW) return true; for (let k = 1; k < c.P.length; k++) if (bodyCuts(bars, c.P[k - 1], c.P[k])) return false; return !(c.livePt && c.livePt.i > c.P[c.P.length - 1].i && bodyCuts(bars, c.P[c.P.length - 1], c.livePt)); };
     // optional length floor (currently off: the course sets no minimum number of candles)
-    // 3 per finished wave; shorter moves belong on a lower timeframe.
     const longEnough = (c) => { const endI = Math.max(c.P[c.P.length - 1].i, c.livePt ? c.livePt.i : 0); if (endI - c.P[0].i < MIN_SPAN) return false; for (let k = 1; k < c.P.length; k++) if (c.P[k].i - c.P[k - 1].i < MIN_LEG) return false; return true; };
     const add = (c, tag) => { if (c && longEnough(c) && straight(c)) { c.method = EW ? 'EW' : 'NEO'; c.span = Math.abs(Math.log(Math.max(...c.P.map((x) => x.p)) / Math.min(...c.P.map((x) => x.p)))); c.tag = tag; cands.push(c); } };
     // Compaction: pick k+1 pivots from the last 16 swing points so every skipped swing stays inside its segment.
