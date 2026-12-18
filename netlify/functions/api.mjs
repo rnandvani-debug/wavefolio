@@ -19,6 +19,23 @@ export default async (req) => {
     if (route === 'quotes') { const live = inSession(); return json({ ...(await getQuotes()), session: live }, 200, live ? 20 : 300, live ? 20 : 300); }
     if (route === 'profile') { if (!SYM.test(s)) return json({ error: 'Bad symbol' }, 400); return json(await getProfile(s), 200, 7 * 86400); }
     if (route === 'news') { if (!SYM.test(s)) return json({ error: 'Bad symbol' }, 400); const n = (url.searchParams.get('n') || '').slice(0, 80); return json(await getNews(s, n), 200, 1800, 1800); }
+    if (route === 'summary') { // whole-universe check of verdicts and the signal log
+      const [U, L] = await Promise.all(['/data/universe.json', '/data/signals.json'].map(async (f) => (await fetch(new URL(f, url.origin))).json()));
+      const st = U.stocks || [], cnt = (a, f) => a.reduce((m, x) => { const k = f(x); if (k != null) m[k] = (m[k] || 0) + 1; return m; }, {});
+      const open = (L.sig || []).filter((r) => !r.x), sig = L.sig || [];
+      const tfDir = (r) => [r.wd, r.ww, r.wm].map((w) => (w ? w.c + (w.d > 0 ? '+' : w.d < 0 ? '-' : '') : '')).join('/');
+      const bearUp = st.filter((r) => r.v && r.v.c === 'BEAR' && r.wd && r.wd.d === 1).map((r) => r.s);
+      const bullDn = st.filter((r) => r.v && ['CONF', 'DEV'].includes(r.v.c) && r.wd && r.wd.d === -1).map((r) => r.s);
+      const ex = (lab) => st.filter((r) => r.v && r.v.l === lab).slice(0, 8).map((r) => r.s);
+      return json({ built: U.built, asOf: L.asOf, updated: L.updated, engine: U.engine || null, stocks: st.length,
+        verdicts: cnt(st, (r) => (r.v ? r.v.l : 'none')), noLevelsT1: st.filter((r) => r.wd && r.wd.inv != null && r.wd.t1 == null).length,
+        bearishButDailyUp: bearUp.length, bearishButDailyUpEx: bearUp.slice(0, 10), bullishButDailyDown: bullDn.length, bullishButDailyDownEx: bullDn.slice(0, 10),
+        bounceEx: ex('Bounce inside a downtrend'), pullbackEx: ex('Pullback inside an uptrend'),
+        signals: sig.length, open: open.length, byKind: cnt(sig, (r) => r.k), outcomes: cnt(sig, (r) => r.o || 'pending'), recounts: sig.filter((r) => r.rc).length,
+        openInvalidated: open.filter((r) => r.o === 'I').length, closed: sig.filter((r) => r.x).length,
+        winRate1d: (() => { const v = sig.filter((r) => r.r1 != null); return { n: v.length, win: v.length ? +(v.filter((r) => r.r1 > 0).length / v.length).toFixed(3) : null, byKind: Object.fromEntries(['CONF', 'DEV', 'BEAR'].map((k) => { const w = v.filter((r) => r.k === k); return [k, { n: w.length, win: w.length ? +(w.filter((r) => r.r1 > 0).length / w.length).toFixed(3) : null }]; })) }; })(),
+        patterns: cnt(st, (r) => (r.v && r.v.c === 'BEAR' ? tfDir(r) : null)) }, 200, 300);
+    }
     if (route === 'signals') { // one stock's entries from the live signal log (the full file is large)
       const want = s.split(',').filter((x) => SYM.test(x)).slice(0, 10); if (!want.length) return json({ error: 'Bad symbol' }, 400);
       const L = await (await fetch(new URL('/data/signals.json', url.origin))).json();
