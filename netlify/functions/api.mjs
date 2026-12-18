@@ -1,4 +1,4 @@
-import { getChart, getFundamentals, getQuotes, inSession, qualityScore, scorecard } from '../shared/yahoo.mjs';
+import { getChart, getFundamentals, getQuotes, getProfile, getNews, inSession, qualityScore, scorecard } from '../shared/yahoo.mjs';
 
 const json = (body, status = 200, maxAge = 900, swr = 3600) => new Response(JSON.stringify(body), {
   status,
@@ -17,6 +17,8 @@ export default async (req) => {
   const s = (url.searchParams.get('s') || '').toUpperCase();
   try {
     if (route === 'quotes') { const live = inSession(); return json({ ...(await getQuotes()), session: live }, 200, live ? 20 : 300, live ? 20 : 300); }
+    if (route === 'profile') { if (!SYM.test(s)) return json({ error: 'Bad symbol' }, 400); return json(await getProfile(s), 200, 7 * 86400); }
+    if (route === 'news') { if (!SYM.test(s)) return json({ error: 'Bad symbol' }, 400); const n = (url.searchParams.get('n') || '').slice(0, 80); return json(await getNews(s, n), 200, 1800, 1800); }
     if (route === 'chart') {
       if (!SYM.test(s)) return json({ error: 'Bad symbol' }, 400);
       const i = ['1d', '1wk', '1mo'].includes(url.searchParams.get('i')) ? url.searchParams.get('i') : '1d';

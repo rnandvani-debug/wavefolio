@@ -257,3 +257,78 @@ export function scorecard(f) {
   return { dims, total, grade: total == null ? 'Unavailable' : total >= 75 ? 'Strong' : total >= 55 ? 'Good' : total >= 35 ? 'Average' : 'Weak',
     unavailable: ['Governance / ownership (shareholding, promoter pledge)', 'Earnings momentum (analyst estimates, guidance)', 'Sector-relative strength (no sector classification in the feed)'] };
 }
+
+// ---------------- company profile and news ----------------
+const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
+let crumbCache = null; // { cookie, crumb, at }
+async function yCrumb() {
+  if (crumbCache && Date.now() - crumbCache.at < 3600e3) return crumbCache;
+  const r = await fetch('https://fc.yahoo.com', { headers: { 'User-Agent': BROWSER_UA }, redirect: 'manual' });
+  const raw = typeof r.headers.getSetCookie === 'function' ? r.headers.getSetCookie() : [r.headers.get('set-cookie') || ''];
+  const cookie = raw.map((c) => c.split(';')[0]).filter(Boolean).join('; ');
+  if (!cookie) throw new Error('no cookie');
+  const c = await fetch('https://query2.finance.yahoo.com/v1/test/getcrumb', { headers: { 'User-Agent': BROWSER_UA, Cookie: cookie } });
+  const crumb = (await c.text()).trim();
+  if (!c.ok || !crumb || crumb.length > 40 || /[<{ ]/.test(crumb)) throw new Error('no crumb');
+  crumbCache = { cookie, crumb, at: Date.now() };
+  return crumbCache;
+}
+const raw = (v) => (v && typeof v === 'object' ? v.raw ?? null : v ?? null);
+
+// Business description, sector, industry and key facts. Every field is null when the feed lacks it.
+export async function getProfile(symbol) {
+  const sym = ySymbol(symbol);
+  const out = { symbol: sym, fetchedAt: Date.now(), source: 'Yahoo Finance company profile', summary: null, sector: null, industry: null, website: null, employees: null, city: null, country: null, officers: [], insiders: null, institutions: null, dividendYield: null, beta: null, name: null };
+  try {
+    const { cookie, crumb } = await yCrumb();
+    const r = await fetch(`https://query2.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(sym)}?modules=assetProfile,summaryDetail,defaultKeyStatistics,price&crumb=${encodeURIComponent(crumb)}`, { headers: { 'User-Agent': BROWSER_UA, Cookie: cookie } });
+    const j = await r.json();
+    const q = j?.quoteSummary?.result?.[0];
+    if (q) {
+      const a = q.assetProfile || {}, s = q.summaryDetail || {}, k = q.defaultKeyStatistics || {};
+      Object.assign(out, { summary: a.longBusinessSummary || null, sector: a.sector || null, industry: a.industry || null, website: a.website || null, employees: a.fullTimeEmployees ?? null,
+        city: a.city || null, country: a.country || null, officers: (a.companyOfficers || []).slice(0, 4).map((o) => ({ name: o.name, title: o.title })),
+        insiders: raw(k.heldPercentInsiders), institutions: raw(k.heldPercentInstitutions), dividendYield: raw(s.dividendYield), beta: raw(s.beta), name: q.price?.longName || null });
+    }
+  } catch (e) { crumbCache = null; out.profileError = String(e.message || e); }
+  if (!out.sector) {
+    // fallback without a session: the search endpoint carries sector and industry
+    try {
+      const j = await yget(`/v1/finance/search?q=${encodeURIComponent(sym)}&quotesCount=3&newsCount=0`);
+      const m = (j.quotes || []).find((x) => x.symbol === sym) || (j.quotes || [])[0];
+      if (m) Object.assign(out, { sector: out.sector || m.sectorDisp || m.sector || null, industry: out.industry || m.industryDisp || m.industry || null, name: out.name || m.longname || m.shortname || null });
+    } catch { /* leave as unavailable */ }
+  }
+  return out;
+}
+
+const decode = (s) => String(s || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/<[^>]+>/g, '').trim();
+const ORDER = /\b(order|orders|contract|contracts|letter of award|LoA|LOI|bags|wins|secures|bagged|won)\b/i;
+
+// Recent headlines: Google News (India edition) search on the company name, plus Yahoo Finance news. Newest first, duplicates removed.
+export async function getNews(symbol, name) {
+  const sym = ySymbol(symbol), base = String(symbol).replace(/\.NS$/, '');
+  const clean = String(name || '').replace(/\b(limited|ltd\.?|the)\b/gi, '').replace(/[^A-Za-z0-9&.\- ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const items = [], errors = [];
+  const q = clean ? `"${clean}" share OR stock OR shares` : `${base} NSE share`;
+  try {
+    const r = await fetch(`https://news.google.com/rss/search?q=${encodeURIComponent(q + ' when:30d')}&hl=en-IN&gl=IN&ceid=IN:en`, { headers: { 'User-Agent': BROWSER_UA, Accept: 'application/rss+xml,text/xml' } });
+    if (!r.ok) throw new Error('Google News ' + r.status);
+    const xml = await r.text();
+    for (const m of xml.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
+      const it = m[1], g = (t) => (it.match(new RegExp(`<${t}[^>]*>([\\s\\S]*?)</${t}>`)) || [])[1];
+      const pub = decode(g('source')), title = decode(g('title')).replace(new RegExp('\\s+-\\s+' + pub.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$'), '');
+      const t = Date.parse(decode(g('pubDate')));
+      if (title && isFinite(t)) items.push({ title, publisher: pub || null, link: decode(g('link')), t, via: 'Google News' });
+    }
+  } catch (e) { errors.push(String(e.message || e)); }
+  try {
+    const j = await yget(`/v1/finance/search?q=${encodeURIComponent(sym)}&quotesCount=0&newsCount=10`);
+    for (const n of j.news || []) if (n.title && n.providerPublishTime) items.push({ title: n.title, publisher: n.publisher || null, link: n.link, t: n.providerPublishTime * 1000, via: 'Yahoo Finance' });
+  } catch (e) { errors.push(String(e.message || e)); }
+  const seen = new Set(), key = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 60);
+  const news = items.sort((a, b) => b.t - a.t).filter((x) => { const k = key(x.title); if (seen.has(k)) return false; seen.add(k); return true; })
+    .filter((x) => !clean || x.via === 'Yahoo Finance' || x.title.toLowerCase().includes(clean.toLowerCase().split(' ')[0]))
+    .slice(0, 25).map((x) => ({ ...x, order: ORDER.test(x.title) }));
+  return { symbol: sym, query: q, news, fetchedAt: Date.now(), errors, source: 'Google News (India) and Yahoo Finance headlines' };
+}

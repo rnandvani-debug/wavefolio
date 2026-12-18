@@ -33,12 +33,75 @@
     }).join('');
     return `<svg class="lw-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${d.title}"><g class="lw-grid">${[0, 25, 50, 75, 100].map((g) => `<line x1="${PAD}" x2="${W - PAD}" y1="${Y(g)}" y2="${Y(g)}"/>`).join('')}</g><text class="lw-ax" x="${PAD}" y="${H - 10}">time →</text><text class="lw-ax" x="${PAD - 4}" y="${PAD - 12}">price ↑</text>${ov}${segs}${labels}</svg>`;
   }
+
+  // ---------- sound: narration (browser speech) + soft background music (generated, no files) ----------
+  const SND = (() => {
+    const ls = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v === '1'; } catch (e) { return d; } };
+    const save = (k, v) => { try { localStorage.setItem(k, v ? '1' : '0'); } catch (e) { /* private mode */ } };
+    const st = { voice: ls('wf_voice', true), music: ls('wf_music', false) };
+    const synth = window.speechSynthesis;
+    const canSpeak = !!(synth && window.SpeechSynthesisUtterance);
+    let voices = [];
+    const loadV = () => { voices = canSpeak ? synth.getVoices() : []; };
+    if (canSpeak) { loadV(); synth.addEventListener && synth.addEventListener('voiceschanged', loadV); }
+    const pick = () => voices.find((v) => /en[-_]IN/i.test(v.lang)) || voices.find((v) => /en[-_](GB|US)/i.test(v.lang) && /natural|google|samantha|daniel/i.test(v.name)) || voices.find((v) => /^en/i.test(v.lang)) || null;
+    const plain = (h) => { const d = document.createElement('div'); d.innerHTML = h; return (d.textContent || '').replace(/\s+/g, ' ').replace(/≤/g, ' at most ').replace(/≥/g, ' at least ').replace(/%/g, ' percent').replace(/(\d)-(\d)/g, '$1 to $2').trim(); };
+    let token = 0;
+    // speak a text in sentence chunks (long single utterances get cut off in some browsers); cb fires when done
+    function say(html, rate, cb) {
+      const my = ++token;
+      if (!canSpeak || !st.voice) { cb && cb(false); return; }
+      synth.cancel();
+      const parts = plain(html).match(/[^.!?]+[.!?]*/g) || [];
+      let i = 0;
+      const next = () => {
+        if (my !== token) return;
+        if (i >= parts.length) { cb && cb(true); return; }
+        const u = new SpeechSynthesisUtterance(parts[i++].trim());
+        const v = pick(); if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-IN';
+        u.rate = rate || 1; u.pitch = 1;
+        u.onend = next; u.onerror = () => { if (my === token) { cb && cb(false); token++; } };
+        synth.speak(u);
+      };
+      next();
+    }
+    function hush() { token++; if (canSpeak) synth.cancel(); }
+    // music: slow chord pad from oscillators, very low volume
+    let ac = null, master = null, chordT = null, live = [];
+    const CH = [[220, 261.63, 329.63], [174.61, 220, 261.63], [196, 246.94, 293.66], [164.81, 207.65, 246.94]];
+    function chord(n) {
+      const t = ac.currentTime;
+      live.forEach((o) => { o.g.gain.cancelScheduledValues(t); o.g.gain.setTargetAtTime(0, t, 1.2); o.o.stop(t + 5); });
+      live = CH[n % CH.length].flatMap((f) => [f, f * 2.001]).map((f, j) => {
+        const o = ac.createOscillator(), g = ac.createGain();
+        o.type = j % 2 ? 'sine' : 'triangle'; o.frequency.value = f / (j % 2 ? 1 : 2);
+        g.gain.value = 0; g.gain.setTargetAtTime(j % 2 ? 0.05 : 0.08, t, 1.5);
+        o.connect(g).connect(master); o.start(t); return { o, g };
+      });
+      chordT = setTimeout(() => chord(n + 1), 6500);
+    }
+    function musicOn() {
+      if (!st.music) return;
+      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+      if (!ac) { ac = new AC(); const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; master = ac.createGain(); master.gain.value = 0.35; master.connect(lp).connect(ac.destination); }
+      if (ac.state === 'suspended') ac.resume();
+      if (!chordT) chord(0);
+    }
+    function musicOff() { clearTimeout(chordT); chordT = null; if (ac) { const t = ac.currentTime; live.forEach((o) => { o.g.gain.setTargetAtTime(0, t, 0.4); o.o.stop(t + 2); }); live = []; } }
+    const bar = (extra) => `<div class="lsnd">${extra || ''}<button class="chip lsv${st.voice ? ' on' : ''}" aria-pressed="${st.voice}" ${canSpeak ? '' : 'disabled title="Your browser has no speech voice"'}>🔊 Narration ${canSpeak ? (st.voice ? 'on' : 'off') : 'unavailable'}</button><button class="chip lsm${st.music ? ' on' : ''}" aria-pressed="${st.music}">🎵 Music ${st.music ? 'on' : 'off'}</button></div>`;
+    function wire(root, onVoice) {
+      const v = $('.lsv', root), m = $('.lsm', root);
+      v && v.addEventListener('click', () => { st.voice = !st.voice; save('wf_voice', st.voice); $$('.lsv').forEach((b) => { b.classList.toggle('on', st.voice); b.setAttribute('aria-pressed', st.voice); b.textContent = '🔊 Narration ' + (st.voice ? 'on' : 'off'); }); if (!st.voice) hush(); onVoice && onVoice(st.voice); });
+      m && m.addEventListener('click', () => { st.music = !st.music; save('wf_music', st.music); $$('.lsm').forEach((b) => { b.classList.toggle('on', st.music); b.setAttribute('aria-pressed', st.music); b.textContent = '🎵 Music ' + (st.music ? 'on' : 'off'); }); st.music ? musicOn() : musicOff(); });
+    }
+    return { st, say, hush, musicOn, musicOff, bar, wire, canSpeak, plain };
+  })();
   function mountDiagram(host, d) {
     host.innerHTML = `<div class="lw"><div class="lw-stage">${svgFor(d)}</div>
       <div class="lw-leg">${(d.over || []).map((o) => `<span class="lw-li ${o.cls || ''}" data-ov="${o.id}"><i class="${o.t}"></i>${o.label}</span>`).join('')}</div>
       <div class="lw-cap" aria-live="polite"></div>
       <div class="lw-ctl"><button class="btn sm lw-play" aria-label="Play">▶ Play</button><button class="btn sm lw-prev" aria-label="Previous step">‹ Back</button><button class="btn sm lw-next" aria-label="Next step">Next ›</button><button class="btn sm lw-again" aria-label="Replay from the start">↺ Replay</button>
-      <span class="lw-prog"></span><label class="lw-speed">Speed <select aria-label="Speed"><option value="1.6">Slow</option><option value="1" selected>Normal</option><option value="0.6">Fast</option></select></label></div></div>`;
+      <span class="lw-prog"></span>${SND.bar()}<label class="lw-speed">Speed <select aria-label="Speed"><option value="1.6">Slow</option><option value="1" selected>Normal</option><option value="0.6">Fast</option></select></label></div></div>`;
     const svg = $('svg', host), cap = $('.lw-cap', host), prog = $('.lw-prog', host), play = $('.lw-play', host);
     let k = 0, timer = null, speed = 1;
     const apply = (n, animate) => {
@@ -53,12 +116,28 @@
       prog.textContent = `Step ${k} of ${d.steps.length}`;
       $('.lw-prev', host).disabled = k === 0; $('.lw-next', host).disabled = k === d.steps.length;
     };
-    const stop = () => { clearTimeout(timer); timer = null; play.textContent = '▶ Play'; };
-    const tick = () => { if (k >= d.steps.length) return stop(); apply(k + 1, true); const len = (d.steps[k - 1].cap || '').length; timer = setTimeout(tick, Math.max(2600, 1200 + len * 45) * speed); };
-    play.addEventListener('click', () => { if (timer) return stop(); if (k >= d.steps.length) apply(0); play.textContent = '❚❚ Pause'; tick(); });
-    $('.lw-next', host).addEventListener('click', () => { stop(); apply(k + 1, true); });
-    $('.lw-prev', host).addEventListener('click', () => { stop(); apply(k - 1, false); });
-    $('.lw-again', host).addEventListener('click', () => { stop(); apply(0); setTimeout(() => { play.textContent = '❚❚ Pause'; tick(); }, 150); });
+    let playing = false;
+    const stop = () => { playing = false; clearTimeout(timer); timer = null; SND.hush(); SND.musicOff(); play.textContent = '▶ Play'; };
+    // with narration on, the next step starts when the voice finishes; otherwise on a reading-time timer
+    const tick = () => {
+      if (!playing) return;
+      if (k >= d.steps.length) { stop(); return; }
+      apply(k + 1, true);
+      const capTxt = d.steps[k - 1].cap || '', wait = Math.max(2600, 1200 + capTxt.length * 45) * speed;
+      clearTimeout(timer);
+      if (SND.st.voice && SND.canSpeak) {
+        timer = setTimeout(tick, wait * 3 + 8000); // safety net if the browser never reports the end of speech
+        SND.say(capTxt, 1 / Math.sqrt(speed), (ok) => { if (!playing) return; clearTimeout(timer); timer = setTimeout(tick, ok ? 900 * speed : wait); });
+      } else timer = setTimeout(tick, wait);
+    };
+    const start = () => { playing = true; play.textContent = '❚❚ Pause'; SND.musicOn(); if (k === 0 && SND.st.voice) { SND.say(d.title + '. ' + d.intro, 1 / Math.sqrt(speed), () => { if (playing) timer = setTimeout(tick, 500); }); timer = setTimeout(tick, 20000); } else tick(); };
+    play.addEventListener('click', () => { if (playing) return stop(); if (k >= d.steps.length) apply(0); start(); });
+    // manual steps: stop autoplay but read the new caption aloud if narration is on
+    const readCur = () => { if (k > 0) SND.say(d.steps[k - 1].cap || ''); };
+    $('.lw-next', host).addEventListener('click', () => { stop(); apply(k + 1, true); readCur(); });
+    $('.lw-prev', host).addEventListener('click', () => { stop(); apply(k - 1, false); readCur(); });
+    $('.lw-again', host).addEventListener('click', () => { stop(); apply(0); setTimeout(start, 150); });
+    SND.wire(host, (on) => { if (playing && on) { clearTimeout(timer); timer = setTimeout(tick, 300); } });
     $('select', host).addEventListener('change', (e) => { speed = +e.target.value; });
     apply(0);
     return stop;
@@ -269,12 +348,13 @@
   let stopAnim = null;
   function render(app, h) {
     if (stopAnim) { stopAnim(); stopAnim = null; }
+    SND.hush(); SND.musicOff();
     const id = (h.split('/')[1] || '').trim();
     const i = L.findIndex((x) => x.id === id);
     if (i < 0) {
       document.title = 'Learn NEoWave · WaveFolio';
       app.innerHTML = `<div class="learn">
-        <div class="lhero"><h1>Learn NEoWave</h1><p>Everything behind the wave counts on this site, in plain language, with animated diagrams you can play and step through. Start at lesson 1, or jump to any topic.</p></div>
+        <div class="lhero"><h1>Learn NEoWave</h1><p>Everything behind the wave counts on this site, in plain language, with animated diagrams you can play and step through, a voice that explains each step, and optional soft background music. Start at lesson 1, or jump to any topic.</p></div>
         <div class="lmap">${L.map((x, k) => `<a class="lmc" href="#/learn/${x.id}"><span class="ln">${k + 1}</span><span><b>${x.t}</b>${x.d ? '<em>▶ animated diagram</em>' : ''}</span></a>`).join('')}</div>
         <div class="card lcheat"><h3>Cheat sheet</h3><div class="lgrid">
           <div><b>Impulse 1-5</b><br>2 ≤ 61.8% of 1 · 3 never shortest · 4 no overlap with 1 · one wave extended</div>
@@ -291,12 +371,23 @@
     app.innerHTML = `<div class="learn">
       <nav class="lcrumb"><a href="#/learn">Learn</a> <span class="dim">/ Lesson ${i + 1} of ${L.length}</span></nav>
       <h1>${x.t}</h1>
+      <div class="llisten"><button class="btn sm lread"${SND.canSpeak ? '' : ' disabled title="Your browser has no speech voice"'}>🎧 Listen to this lesson</button><span class="dim small">${SND.canSpeak ? 'A voice reads the lesson aloud. Diagrams narrate each step when you press Play.' : 'Audio needs a browser with speech voices (Chrome, Safari, Edge).'}</span></div>
       ${x.d ? '<div class="card lwrap" id="lw"></div>' : ''}
       <div class="lbody">${x.body}</div>
       ${x.quiz ? `<div class="card lquiz"><h3>Check yourself</h3><p><b>${x.quiz[0]}</b></p><div class="lopts">${x.quiz[1].map((o, k) => `<button class="chip" data-k="${k}">${o}</button>`).join('')}</div><p class="lans" hidden></p></div>` : ''}
       <div class="lnav">${prev ? `<a class="btn" href="#/learn/${prev.id}">‹ ${prev.t}</a>` : '<span></span>'}${next ? `<a class="btn" href="#/learn/${next.id}">${next.t} ›</a>` : `<a class="btn" href="#/">Go to the screener ›</a>`}</div>
     </div>`;
     if (x.d) stopAnim = mountDiagram($('#lw'), D[x.d]);
+    const rb = $('.lread');
+    let reading = false;
+    const endRead = () => { reading = false; rb.textContent = '🎧 Listen to this lesson'; SND.musicOff(); };
+    rb && rb.addEventListener('click', () => {
+      if (reading) { SND.hush(); endRead(); return; }
+      if (stopAnim) stopAnim();
+      if (!SND.st.voice) { SND.st.voice = true; try { localStorage.setItem('wf_voice', '1'); } catch (e) { /* ignore */ } $$('.lsv').forEach((b) => { b.classList.add('on'); b.textContent = '🔊 Narration on'; }); }
+      reading = true; rb.textContent = '■ Stop listening'; SND.musicOn();
+      SND.say(x.t + '. ' + $('.lbody').innerHTML, 1, endRead);
+    });
     if (x.quiz) $$('.lopts .chip').forEach((b) => b.addEventListener('click', () => {
       const right = +b.dataset.k === x.quiz[2];
       $$('.lopts .chip').forEach((c) => { c.classList.toggle('on', +c.dataset.k === x.quiz[2]); c.classList.toggle('wrong', c === b && !right); });
@@ -308,5 +399,7 @@
     const n = String(name || '').toLowerCase();
     return /terminal/.test(n) ? 'terminal' : /triangle/.test(n) ? 'triangle' : /diametric/.test(n) ? 'diametric' : /symmetr/.test(n) ? 'symmetrical' : /flat/.test(n) ? 'flat' : /zigzag/.test(n) ? 'zigzag' : /double|triple|complex|x-wave/.test(n) ? 'complex' : /impulse|wave \d/.test(n) ? 'impulse' : 'start';
   }
+  // leaving the Learn pages silences everything
+  window.addEventListener('hashchange', () => { if (!/^#\/learn/.test(location.hash)) { if (stopAnim) { stopAnim(); stopAnim = null; } SND.hush(); SND.musicOff(); } });
   window.WFLearn = { render, lessonFor, lessons: L.map((x) => x.id) };
 })();

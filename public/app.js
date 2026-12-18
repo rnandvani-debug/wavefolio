@@ -520,6 +520,7 @@
           <h1>${esc(name)}</h1>
           <div class="sub">${kind === 'cmd' ? `Commodity · global futures contract <b class="mono">${esc(sym)}</b> · price in US dollars, not the MCX rupee price` : kind === 'etf' ? `ETF on NSE · <b class="mono">${esc(sym)}</b> · ${esc(u.g || '')} · price in rupees per unit` : isIdx ? `Index${u.g ? ' · ' + esc(u.g) : ''} · <b class="mono">${esc(sym)}</b> · values are index points, not rupees` : `NSE: <b class="mono">${esc(sym)}</b> · Sector and industry: ${NA}${ok(u.mc) ? ` · Market cap ₹${num(u.mc, 0)} Cr <span class="dim">(list data)</span>` : ''}`}</div>
           <div class="price">${cur}${fmt(daily.price)}${chg != null ? `<small class="${chg >= 0 ? 'pos' : 'neg'}">${spct(chg, 2)}</small>` : ''}</div>
+          ${isIdx ? '' : '<div id="why" class="why" hidden></div>'}
           <div class="sub small">${toneBadge(fr.k, fr.cls)} Last price update ${dt(daily.marketTime || daily.lastBar, true)} IST · Source: Yahoo Finance</div>
           ${p52 != null ? `<div class="range52"><div class="bar"><div class="dot" style="left:calc(${(p52 * 100).toFixed(1)}% - 2px)"></div></div><div class="lbl"><span>52w low ${fmt(lo)}</span><span>52w high ${fmt(hi)}</span></div></div>` : ''}
           <div class="actions"><button class="btn" id="star">${watch.has(sym) ? '★ In watchlist' : '☆ Add to watchlist'}</button><button class="btn" id="mkalert">Create alert</button></div>
@@ -555,6 +556,7 @@
           <div class="card" id="levels"></div>
         </div>
       </div>
+      ${isIdx ? '' : `<div class="row3 pn"><div class="card" id="about"><h3>About the company</h3><div class="muted">Loading…</div></div><div class="card" id="news"><h3>News</h3><div class="muted">Loading…</div></div></div>`}
       <div class="card" id="rules" style="margin-top:16px"></div>
       <div class="row3">
         <div class="card" id="pivots"></div>
@@ -593,6 +595,7 @@
       const fl = $('#filings'); if (fl) fl.innerHTML = `<h3>Official index pages</h3><div class="links"><a target="_blank" rel="noopener" href="https://www.nseindia.com/market-data/live-market-indices">NSE indices</a><a target="_blank" rel="noopener" href="https://www.niftyindices.com/">Nifty Indices (factsheets, constituents)</a></div>`;
       renderVerdict(A, { index: true }, daily); return;
     }
+    loadAboutNews(sym, u, daily, chg);
     try { const f = await fund(sym, daily.price); if ($('#fund')) { renderFund(f, daily); renderVerdict(A, f, daily); } }
     catch (e) { if ($('#fund')) { $('#fund').innerHTML = `<h3>Fundamentals</h3><div class="note">${NA}: the data source returned no financial statements for this symbol (${esc(e.message)}).</div>`; renderVerdict(A, { error: true }, daily); } }
   }
@@ -896,6 +899,35 @@
       $$('[data-ft]').forEach((b) => b.addEventListener('click', () => { cur = b.dataset.ft; draw(); }));
     };
     draw();
+  }
+
+  // ---------- company profile and news ----------
+  const ago = (t) => { const m = (Date.now() - t) / 60e3; return m < 60 ? Math.max(1, Math.round(m)) + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : m < 2880 ? 'yesterday' : Math.round(m / 1440) + ' days ago'; };
+  const istTime = (t) => new Date(t).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' });
+  async function loadAboutNews(sym, u, daily, chg) {
+    const name = u.n || daily.name || sym;
+    const [pr, nw] = await Promise.all([getJSON(`${API}/profile?s=${encodeURIComponent(sym)}`).catch((e) => ({ error: e.message })), getJSON(`${API}/news?s=${encodeURIComponent(sym)}&n=${encodeURIComponent(name)}`).catch((e) => ({ error: e.message }))]);
+    const ab = $('#about'), ne = $('#news'); if (!ab || !ne) return;
+    const news = (nw && nw.news) || [], orders = news.filter((x) => x.order);
+    const kv = (l, v) => `<div><dt>${l}</dt><dd>${v ?? NA}</dd></div>`;
+    const sum = pr && pr.summary ? esc(pr.summary) : null;
+    ab.innerHTML = `<h3>About the company</h3>
+      ${sum ? `<p class="bsum">${sum.length > 520 ? `<span class="bshort">${sum.slice(0, sum.lastIndexOf(' ', 500))}… <button class="linkbtn" id="bmore">Read more</button></span><span class="bfull" hidden>${sum}</span>` : sum}</p>` : `<p class="muted">Business description: ${NA} from the data feed.</p>`}
+      <dl class="kvl">${kv('Sector', pr && pr.sector ? esc(pr.sector) : null)}${kv('Industry', pr && pr.industry ? esc(pr.industry) : null)}${kv('Market cap', ok(u.mc) ? '₹' + num(u.mc, 0) + ' Cr' : null)}${kv('Employees', pr && ok(pr.employees) ? num(pr.employees, 0) : null)}${kv('Head office', pr && pr.city ? esc(pr.city + (pr.country ? ', ' + pr.country : '')) : null)}${kv('Insider / promoter holding', pr && ok(pr.insiders) ? pct(pr.insiders) : null)}${kv('Institutional holding', pr && ok(pr.institutions) ? pct(pr.institutions) : null)}${kv('Dividend yield', pr && ok(pr.dividendYield) ? pct(pr.dividendYield, 2) : null)}</dl>
+      ${pr && pr.officers && pr.officers.length ? `<p class="small muted" style="margin:8px 0 0">Management: ${pr.officers.map((o) => `${esc(o.name)} <span class="dim">(${esc(o.title || '')})</span>`).join(', ')}</p>` : ''}
+      ${pr && pr.website ? `<p class="small" style="margin:6px 0 0"><a target="_blank" rel="noopener" href="${esc(pr.website)}">Company website</a></p>` : ''}
+      <h3 style="margin-top:16px">Order book</h3>
+      <p class="small muted" style="margin-top:0">The total order book value is ${NA}: companies publish it in results presentations, not in any feed connected here. Order wins reported in the news in the last 30 days:</p>
+      ${orders.length ? `<ul class="nlist">${orders.slice(0, 5).map((x) => `<li><a target="_blank" rel="noopener" href="${esc(x.link)}">${esc(x.title)}</a><span class="dim small">${esc(x.publisher || '')} · ${istTime(x.t)}</span></li>`).join('')}</ul>` : '<p class="small dim">No order-related headlines found.</p>'}
+      <p class="dim small prov">Profile: Yahoo Finance${pr && pr.fetchedAt ? ', fetched ' + dt(pr.fetchedAt, true) : ''}. Holding figures are as Yahoo classifies them and may not match the NSE shareholding pattern exactly.</p>`;
+    const bm = $('#bmore'); if (bm) bm.addEventListener('click', () => { $('.bshort', ab).hidden = true; $('.bfull', ab).hidden = false; });
+    // News
+    const recent = news.filter((x) => Date.now() - x.t < 3 * 864e5);
+    ne.innerHTML = `<h3>News <span class="dim small" style="text-transform:none;letter-spacing:0">· last 30 days, newest first</span></h3>
+      ${nw && nw.error ? `<div class="note">News: ${NA} (${esc(nw.error)}).</div>` : news.length ? `<ul class="nlist">${news.slice(0, 12).map((x) => `<li class="${Date.now() - x.t < 2 * 864e5 ? 'fresh' : ''}"><a target="_blank" rel="noopener" href="${esc(x.link)}">${esc(x.title)}</a><span class="dim small">${esc(x.publisher || '')} · ${ago(x.t)} · ${istTime(x.t)} IST${x.order ? ' · <b class="t-watch">order</b>' : ''}</span></li>`).join('')}</ul>` : '<p class="muted">No headlines found for this company in the last 30 days.</p>'}
+      <p class="dim small prov">Headlines from Google News (India) and Yahoo Finance, refreshed about every 30 minutes, so the 9 AM and 3:45 PM news is always included. WaveFolio shows headlines only and does not judge them: open the article to read it.</p>`;
+    const why = $('#why');
+    if (why && recent.length) { why.hidden = false; why.innerHTML = `<b>${ok(chg) && Math.abs(chg) >= 0.02 ? (chg > 0 ? 'Up' : 'Down') + ' ' + spct(Math.abs(chg) * Math.sign(chg), 1) + '. ' : ''}Latest news:</b> <a target="_blank" rel="noopener" href="${esc(recent[0].link)}">${esc(recent[0].title)}</a> <span class="dim">(${esc(recent[0].publisher || '')}, ${ago(recent[0].t)})</span> <a href="#news" class="small" onclick="document.getElementById('news').scrollIntoView({behavior:'smooth'});return false">All news</a>`; }
   }
 
   // ---------- static pages ----------
