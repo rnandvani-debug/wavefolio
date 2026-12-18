@@ -19,6 +19,11 @@ export default async (req) => {
     if (route === 'quotes') { const live = inSession(); return json({ ...(await getQuotes()), session: live }, 200, live ? 20 : 300, live ? 20 : 300); }
     if (route === 'profile') { if (!SYM.test(s)) return json({ error: 'Bad symbol' }, 400); return json(await getProfile(s), 200, 7 * 86400); }
     if (route === 'news') { if (!SYM.test(s)) return json({ error: 'Bad symbol' }, 400); const n = (url.searchParams.get('n') || '').slice(0, 80); return json(await getNews(s, n), 200, 1800, 1800); }
+    if (route === 'signals') { // one stock's entries from the live signal log (the full file is large)
+      const want = s.split(',').filter((x) => SYM.test(x)).slice(0, 10); if (!want.length) return json({ error: 'Bad symbol' }, 400);
+      const L = await (await fetch(new URL('/data/signals.json', url.origin))).json();
+      return json({ started: L.started, sig: (L.sig || []).filter((r) => want.includes(r.s)), cur: Object.fromEntries(want.map((x) => [x, (L.cur || {})[x] ?? null])) }, 200, 600);
+    }
     if (route === 'chart') {
       if (!SYM.test(s)) return json({ error: 'Bad symbol' }, 400);
       const i = ['1d', '1wk', '1mo'].includes(url.searchParams.get('i')) ? url.searchParams.get('i') : '1d';
