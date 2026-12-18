@@ -494,7 +494,7 @@
   }
 
   // ---------- stock page ----------
-  const view = { tf: prefs.tf, scen: 0, ov: Object.assign({ labels: true, swings: true, cloud: false, ma: true, vol: true, fib: false, levels: true }, store.get('overlays', {})), log: null };
+  const view = { tf: prefs.tf, scen: 0, ov: Object.assign({ labels: true, swings: true, cloud: false, ma: true, vol: true, fib: true, levels: true }, store.get('overlays', {})), log: null };
   const scenarios = (r) => [r.primary, ...(r.alternates || [])].filter(Boolean);
   async function stockPage(sym) {
     await uniReady;
@@ -542,7 +542,7 @@
             <div class="ctools"><button class="btn sm" id="c-reset" title="Reset zoom">Reset view</button><button class="btn sm" id="c-png" title="Save the chart as an image">Export image</button><button class="btn sm" id="c-full" title="Fullscreen">Fullscreen</button></div>
           </div>
           <div class="toggles" id="toggles">
-            ${[['labels', 'Wave labels'], ['swings', 'Swings'], ['levels', 'Levels'], ['ma', 'EMA 21 / 50 / 100 / 200'], ['vol', 'Volume'], ['cloud', 'Ichimoku'], ['fib', 'Fibonacci (last leg)']].map(([k, t]) => `<label><input type="checkbox" data-ov="${k}" ${view.ov[k] ? 'checked' : ''}> ${t}</label>`).join('')}
+            ${[['labels', 'Wave labels'], ['swings', 'Swings'], ['levels', 'Levels'], ['ma', 'EMA 21 / 50 / 100 / 200'], ['vol', 'Volume'], ['cloud', 'Ichimoku'], ['fib', 'Fibonacci (last wave)']].map(([k, t]) => `<label><input type="checkbox" data-ov="${k}" ${view.ov[k] ? 'checked' : ''}> ${t}</label>`).join('')}
             <label><input type="checkbox" id="tg-log"> Log scale</label>
           </div>
           <div class="hover" id="hover">Move over the chart for date, OHLC, volume and indicator values.</div>
@@ -732,6 +732,21 @@
       ${L.length > 1 ? `<table class="levels">${L.map((x) => `<tr class="${x.c === 'now' ? 'nowrow' : ''}"><td>${x.n}${x.note ? `<div class="dim small">${esc(x.note)}</div>` : ''}</td><td class="${x.c}">${fmt(x.v)}${x.c === 'now' ? '' : ` <span class="dim" style="font-weight:400">(${spct(x.v / close - 1)})</span>`}</td></tr>`).join('')}</table>` : '<div class="muted">No levels: no active pattern.</div>'}
       ${p && p.check.ok && ck.notes.length ? `<p class="dim small" style="margin:8px 0 0">${esc(ck.notes.join(' '))}</p>` : ''}
       <p class="dim small" style="margin:8px 0 0">Order check: ${p ? (p.check.ok ? (p.dir === 1 ? 'passed (invalidation below entry, targets above)' : p.dir === -1 ? 'passed (invalidation above entry, targets below)' : 'not applicable to a range') : 'failed') : 'n/a'}. Every level here is also drawn on the chart when “Levels” is on.</p>`;
+    // Fibonacci retracements of the selected count: the last finished wave, and the whole pattern
+    if (p && p.P.length >= 2) {
+      const FR = [0.236, 0.382, 0.5, 0.618, 0.786, 1];
+      const block = (title, a, b) => {
+        const lenP = b.p - a.p; if (!lenP) return '';
+        const now = (b.p - close) / lenP;
+        return `<div class="fibb"><div class="fibh"><b>${title}</b><span class="dim small">${fmt(a.p)} → ${fmt(b.p)} · price has retraced <b>${pct(Math.max(0, now), 1)}</b></span></div>
+          <table class="levels fibt">${FR.map((f) => { const v = b.p - lenP * f, near = Math.abs(now - f) < 0.03; return `<tr class="${near ? 'nowrow' : ''}"><td>${(f * 100).toFixed(1)}%${near ? ' <span class="dim small">← price here</span>' : ''}</td><td style="text-align:right">${fmt(v)}</td></tr>`; }).join('')}</table></div>`;
+      };
+      const P = p.P, a = P[P.length - 2], b = P[P.length - 1], lab = (k) => p.labels[k] || '';
+      $('#levels').insertAdjacentHTML('beforeend', `<h3 style="margin-top:16px">Fibonacci retracements</h3>
+        ${block(`Last wave (${lab(P.length - 2)} to ${lab(P.length - 1)})`, a, b)}
+        ${P.length > 2 ? block(`Whole pattern (${lab(0)} to ${lab(P.length - 1)})`, P[0], b) : ''}
+        <p class="dim small" style="margin:6px 0 0">Levels where a pullback against that move often pauses. NEoWave uses 38.2%, 61.8% and 100% (±4%) most; 50% and 78.6% are common Elliott references. The chart draws the last wave’s levels (switch: “Fibonacci” above the chart).</p>`);
+    }
     // rules
     $('#rules').innerHTML = `<h3>NEoWave rule validation · ${p ? esc(p.name) : 'none'} · ${r.name}</h3>${p ? `<div class="tablewrap flat"><table class="rules"><thead><tr><th>Result</th><th>Rule (required condition)</th><th>Measured</th><th>What it means</th><th>Effect on confidence</th></tr></thead><tbody>${p.rules.map((x) => `<tr><td class="st2 r-${x.result.replace(/ .*/, '')}">${x.result === 'Pass' ? '✓ Pass' : x.result === 'Fail' ? '✗ Fail' : x.result === 'Warning' ? '! Warning' : x.result === 'Pending' ? '… Pending' : esc(x.result)}</td><td>${esc(x.name)}<div class="kind">${esc(x.kind)}</div></td><td class="muted">${esc(x.detail || '—')}</td><td class="muted">${esc(x.meaning)}</td><td class="muted">${esc(x.affects)}</td></tr>`).join('')}</tbody></table></div>
       <p class="dim small" style="margin:8px 0 0">A pattern is only shown if every hard rule passes. Rules follow Glenn Neely’s NEoWave plus the course filters marked “(course)”.</p>` : '<div class="muted">Nothing to check.</div>'}`;
@@ -819,7 +834,7 @@
       }
       if (ov.fib && p.P.length >= 2) {
         const a = p.P[p.P.length - 2], b = p.P[p.P.length - 1];
-        [0.382, 0.5, 0.618].forEach((f) => cs.createPriceLine({ price: b.p - (b.p - a.p) * f, color: 'rgba(148,163,184,.7)', lineWidth: 1, lineStyle: 1, axisLabelVisible: false, title: `Fib ${(f * 100).toFixed(1)}%` }));
+        [0.236, 0.382, 0.5, 0.618, 0.786].forEach((f) => cs.createPriceLine({ price: b.p - (b.p - a.p) * f, color: 'rgba(148,163,184,.7)', lineWidth: 1, lineStyle: 1, axisLabelVisible: false, title: `Fib ${(f * 100).toFixed(1)}%` }));
       }
     }
     markers.sort((a, b) => a.time - b.time); cs.setMarkers(markers);

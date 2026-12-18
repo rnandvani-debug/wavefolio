@@ -584,3 +584,7 @@ th { position: static; }
 .sc-w .wb { padding: 1px 5px; min-width: 0; }
 .sc-w .mth { margin-left: 3px; padding: 0 2px; font-size: 8.5px; }
 @media (max-width: 420px) { .sc-w { gap: 4px; } .sc-w > span { padding: 4px 4px; gap: 3px; } .sc-w .wb i { display: none; } }
+/* fibonacci retracement tables */
+.fibb { margin-top: 8px; }
+.fibh { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; justify-content: space-between; margin-bottom: 4px; }
+.fibt td { padding-top: 4px; padding-bottom: 4px; }
