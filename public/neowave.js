@@ -65,6 +65,20 @@
         else if (piv.length && b[i].h > piv[piv.length - 1].p) { piv.pop(); const l = piv[piv.length - 1]; if (l && ep < l.p) piv[piv.length - 1] = { i: ei, p: ep, t: 'L' }; dir = 1; ei = i; ep = b[i].h; }
       }
     }
+    // repair pass: every swing point must be the true high/low of the two legs it joins. If a candle between two
+    // points goes beyond one of them, that point moves to the more extreme candle (repeat until nothing moves).
+    for (let pass = 0; pass < 50; pass++) {
+      let moved = false;
+      for (let k = 1; k < piv.length; k++) {
+        const a = piv[k - 1], z = piv[k];
+        for (const q of [a, z]) {
+          let bi = -1, bp = q.p;
+          for (let j = a.i + 1; j < z.i; j++) if (q.t === 'H' ? b[j].h > bp : b[j].l < bp) { bp = q.t === 'H' ? b[j].h : b[j].l; bi = j; }
+          if (bi >= 0) { q.i = bi; q.p = bp; moved = true; }
+        }
+      }
+      if (!moved) break;
+    }
     return { piv, live: { i: ei, p: ep, t: dir === 1 ? 'H' : 'L', live: true } };
   }
 
@@ -373,7 +387,7 @@
     };
   }
 
-  const VERSION = 'WaveFolio rule engine v2.4';
+  const VERSION = 'WaveFolio rule engine v2.5';
   const TFDAYS = { '1d': 1.45, '1wk': 7, '1mo': 30.4 };
   // Adds current wave label, structure, degree, confirmation state, level-order check, risk/reward, confidence and next event.
   function enrich(p, b, interval, close, alts) {
