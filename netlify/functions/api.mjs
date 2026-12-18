@@ -27,7 +27,7 @@ export default async (req) => {
       const bearUp = st.filter((r) => r.v && r.v.c === 'BEAR' && r.wd && r.wd.d === 1).map((r) => r.s);
       const bullDn = st.filter((r) => r.v && ['CONF', 'DEV'].includes(r.v.c) && r.wd && r.wd.d === -1).map((r) => r.s);
       const ex = (lab) => st.filter((r) => r.v && r.v.l === lab).slice(0, 8).map((r) => r.s);
-      return json({ lineAudit: U.lineAudit || null, built: U.built, asOf: L.asOf, updated: L.updated, engine: U.engine || null, stocks: st.length,
+      return json({ audit: U.audit || null, updatedStocks: U.stats && U.stats.updated, keptStocks: U.stats && U.stats.skipped, lineAudit: U.lineAudit || null, built: U.built, asOf: L.asOf, updated: L.updated, engine: U.engine || null, stocks: st.length,
         verdicts: cnt(st, (r) => (r.v ? r.v.l : 'none')), noLevelsT1: st.filter((r) => r.wd && r.wd.inv != null && r.wd.t1 == null).length,
         bearishButDailyUp: bearUp.length, bearishButDailyUpEx: bearUp.slice(0, 10), bullishButDailyDown: bullDn.length, bullishButDailyDownEx: bullDn.slice(0, 10),
         bounceEx: ex('Bounce inside a downtrend'), pullbackEx: ex('Pullback inside an uptrend'),

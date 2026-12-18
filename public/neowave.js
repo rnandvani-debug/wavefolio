@@ -48,12 +48,21 @@
           if (loI < hiI) { piv.push({ i: loI, p: lo, t: 'L' }); dir = 1; ei = hiI; ep = hi; }
           else { piv.push({ i: hiI, p: hi, t: 'H' }); dir = -1; ei = loI; ep = lo; }
         }
+      } else if (dir === 1 && piv.length && b[i].h >= ep && b[i].l < piv[piv.length - 1].p) {
+        // outside bar that makes a new high AND breaks the last swing low: the candle colour tells which came first
+        if (b[i].c >= b[i].o) { piv[piv.length - 1] = { i, p: b[i].l, t: 'L' }; ei = i; ep = b[i].h; }
+        else { piv.push({ i, p: b[i].h, t: 'H' }); dir = -1; ei = i; ep = b[i].l; }
+      } else if (dir === -1 && piv.length && b[i].l <= ep && b[i].h > piv[piv.length - 1].p) {
+        if (b[i].c < b[i].o) { piv[piv.length - 1] = { i, p: b[i].h, t: 'H' }; ei = i; ep = b[i].l; }
+        else { piv.push({ i, p: b[i].l, t: 'L' }); dir = 1; ei = i; ep = b[i].h; }
       } else if (dir === 1) {
         if (b[i].h >= ep) { ep = b[i].h; ei = i; }
-        else if (b[i].l <= ep * (1 - thr)) { piv.push({ i: ei, p: ep, t: 'H' }); dir = -1; ei = i; ep = b[i].l; }
+        else if (b[i].l <= ep * (1 - thr)) { piv.push({ i: ei, p: ep, t: 'H' }); dir = -1; const s0 = ei; ei = i; ep = b[i].l; for (let j = s0 + 1; j < i; j++) if (b[j].l < ep) { ep = b[j].l; ei = j; } }
+        else if (piv.length && b[i].l < piv[piv.length - 1].p) { piv.pop(); dir = -1; ei = i; ep = b[i].l; } // new low under the swing low without a full reversal: that low was not the end of the fall
       } else {
         if (b[i].l <= ep) { ep = b[i].l; ei = i; }
-        else if (b[i].h >= ep * (1 + thr)) { piv.push({ i: ei, p: ep, t: 'L' }); dir = 1; ei = i; ep = b[i].h; }
+        else if (b[i].h >= ep * (1 + thr)) { piv.push({ i: ei, p: ep, t: 'L' }); dir = 1; const s0 = ei; ei = i; ep = b[i].h; for (let j = s0 + 1; j < i; j++) if (b[j].h > ep) { ep = b[j].h; ei = j; } }
+        else if (piv.length && b[i].h > piv[piv.length - 1].p) { piv.pop(); dir = 1; ei = i; ep = b[i].h; }
       }
     }
     return { piv, live: { i: ei, p: ep, t: dir === 1 ? 'H' : 'L', live: true } };
@@ -294,7 +303,7 @@
       const P = pts.slice(e - nl, e + 1); if (P.some((x) => x.live)) continue;
       const L = legs(P), ratios = L.slice(1).map((x, k) => x.bars / L[k].bars);
       const bad = ratios.filter((x) => x < 0.582 || x > 1.658).length;
-      if (bad > 1) continue;
+      if (bad > 0) continue; // every adjacent pair 61.8–161.8% in time (skill rule)
       const hi = Math.max(...P.map((x) => x.p)), lo = Math.min(...P.map((x) => x.p));
       const names = ['0', 'A', 'B', 'C', 'D', 'E', 'F', 'G'];
       return {
@@ -363,7 +372,7 @@
     };
   }
 
-  const VERSION = 'WaveFolio rule engine v2.2';
+  const VERSION = 'WaveFolio rule engine v2.3';
   const TFDAYS = { '1d': 1.45, '1wk': 7, '1mo': 30.4 };
   // Adds current wave label, structure, degree, confirmation state, level-order check, risk/reward, confidence and next event.
   function enrich(p, b, interval, close, alts) {

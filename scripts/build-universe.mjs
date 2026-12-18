@@ -7,6 +7,8 @@ import { openLedger, updateStock, closeLedger } from './signals.mjs';
 await import('../public/neowave.js'); // attaches globalThis.NeoWave
 const NW = globalThis.NeoWave;
 // chart-line audit: does any drawn line (wave path or trendline) pass through a candle body?
+import { newAudit, auditCount, auditRow } from './audit.mjs';
+const AU = newAudit();
 const LA = { counts: 0, straightWaveCuts: 0, drawnWaveCuts: 0, trendlineCuts: 0, ex: [] };
 function auditLines(s, R, B) {
   for (const tf of Object.keys(R)) {
@@ -102,7 +104,7 @@ async function one({ s, n }) {
     row.wd = NW.stageOf(R['1d']);
     for (const [k, tf] of [['ww', '1wk'], ['wm', '1mo']]) { try { B[tf] = (await getChart(s, tf)).bars; R[tf] = NW.analyze(B[tf], tf); row[k] = NW.stageOf(R[tf]); } catch { row[k] = null; } }
     try { const v = NW.overall(R); row.v = { c: v.code, l: v.label, t: v.tone, a: v.align.color }; } catch { row.v = null; }
-    try { auditLines(s, R, B); } catch { /* audit only */ }
+    try { auditLines(s, R, B); for (const tf of Object.keys(R)) { const r = R[tf]; if (r) for (const p of [r.primary, ...(r.alternates || [])]) auditCount(AU, NW, s, tf, B[tf], p); } } catch { /* audit only */ }
     out.set(s, row);
     try { updateStock(ledger, s, row, ch.bars); } catch (e) { console.warn('ledger', s, e.message); }
   } catch { failed++; if (!out.has(s)) out.set(s, { s, n }); }
@@ -170,7 +172,8 @@ console.log(`Indices: ${indices.length} of ${INDICES.length} available.` + (idxF
 
 const live = new Set(list.map((x) => x.s));
 const stocks = [...out.values()].filter((x) => live.has(x.s) || LIMIT);
-const universe = { lineAudit: LA, built: FAST && old.built ? old.built : new Date().toISOString(), published: new Date().toISOString(), total: stocks.length, peFilter: 'pe > 0', engine: NW.VERSION, stats: { updated: done, failed, skipped: kept, noData: stocks.filter((x) => x.p == null).length, peNonPositive: stocks.filter((x) => x.p != null && !(x.pe > 0)).length, indexFailed: idxFailed, indexPriceOnly: idxPriceOnly, assetFailed }, indices, stocks };
+const latestD = stocks.reduce((m, x) => (x.d && x.d > m ? x.d : m), ''); if (!FAST) for (const x of stocks) auditRow(AU, x, latestD);
+const universe = { lineAudit: FAST ? (old.lineAudit || null) : LA, audit: FAST ? (old.audit || null) : AU, built: FAST && old.built ? old.built : new Date().toISOString(), published: new Date().toISOString(), total: stocks.length, peFilter: 'pe > 0', engine: NW.VERSION, stats: { updated: done, failed, skipped: kept, noData: stocks.filter((x) => x.p == null).length, peNonPositive: stocks.filter((x) => x.p != null && !(x.pe > 0)).length, indexFailed: idxFailed, indexPriceOnly: idxPriceOnly, assetFailed }, indices, stocks };
 await fs.mkdir(new URL('../public/data/', import.meta.url), { recursive: true });
 await fs.writeFile(OUT, JSON.stringify(universe));
 const dates = stocks.map((x) => x.d).filter(Boolean).sort();
