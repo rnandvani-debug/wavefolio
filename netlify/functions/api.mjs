@@ -22,7 +22,9 @@ export default async (req) => {
     if (route === 'signals') { // one stock's entries from the live signal log (the full file is large)
       const want = s.split(',').filter((x) => SYM.test(x)).slice(0, 10); if (!want.length) return json({ error: 'Bad symbol' }, 400);
       const L = await (await fetch(new URL('/data/signals.json', url.origin))).json();
-      return json({ started: L.started, sig: (L.sig || []).filter((r) => want.includes(r.s)), cur: Object.fromEntries(want.map((x) => [x, (L.cur || {})[x] ?? null])) }, 200, 600);
+      let rows = null;
+      if (url.searchParams.get('row')) { try { const U = await (await fetch(new URL('/data/universe.json', url.origin))).json(); rows = (U.rows || U.stocks || []).filter((r) => want.includes(r.s)); } catch (e) { rows = { error: e.message }; } }
+      return json({ started: L.started, sig: (L.sig || []).filter((r) => want.includes(r.s)), cur: Object.fromEntries(want.map((x) => [x, (L.cur || {})[x] ?? null])), rows }, 200, 600);
     }
     if (route === 'chart') {
       if (!SYM.test(s)) return json({ error: 'Bad symbol' }, 400);
