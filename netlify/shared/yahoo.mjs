@@ -102,7 +102,8 @@ export async function getQuotes(list = TICKER) {
 const TYPES = ['annualEBIT', 'annualTotalAssets', 'annualCurrentLiabilities', 'annualStockholdersEquity', 'annualNetIncome',
   'trailingNetIncome', 'annualOrdinarySharesNumber', 'annualTotalDebt', 'annualOperatingRevenue', 'annualTotalRevenue',
   'annualOperatingCashFlow', 'annualPretaxIncome', 'annualInterestExpense', 'annualCashAndCashEquivalents', 'annualFreeCashFlow',
-  'annualCapitalExpenditure', 'annualCurrentAssets', 'annualGrossProfit', 'quarterlyOperatingRevenue', 'quarterlyTotalRevenue', 'quarterlyNetIncome', 'quarterlyEBIT'];
+  'annualCapitalExpenditure', 'annualCurrentAssets', 'annualGrossProfit', 'quarterlyOperatingRevenue', 'quarterlyTotalRevenue', 'quarterlyNetIncome', 'quarterlyEBIT',
+  'quarterlyStockholdersEquity', 'quarterlyTotalDebt', 'quarterlyOrdinarySharesNumber', 'trailingNetIncomeContinuousOperations'];
 
 export async function getFundamentals(symbol, price) {
   const sym = ySymbol(symbol);
@@ -137,30 +138,43 @@ const cagr = (a, years) => {
   return Math.pow(x1 / x0, 1 / n) - 1;
 };
 
+// Definitions follow common Indian screening practice (checked against Screener.in on 18 stocks, 19 Dec 2026):
+//  book value, PB and debt/equity use the latest balance sheet (half-year if newer than the annual one);
+//  ROCE = EBIT / average (equity + borrowings) over the last two years; ROE = net profit / average equity;
+//  PE = price / trailing 12-month profit, leaving out a large one-off gain from discontinued operations.
+const latest = (q, a) => { const x = q?.at(-1), y = a?.at(-1); if (!x) return y || null; if (!y) return x; return x.d > y.d && x.v > 0 && x.v / y.v > 0.67 && x.v / y.v < 1.5 ? x : y; };
 export function computeMetrics(S, price) {
   const ni = S.annualNetIncome, eq = S.annualStockholdersEquity, ta = S.annualTotalAssets, cl = S.annualCurrentLiabilities;
   const ebit = S.annualEBIT, rev = S.annualOperatingRevenue?.length ? S.annualOperatingRevenue : S.annualTotalRevenue;
-  const shares = lastV(S.annualOrdinarySharesNumber);
-  const ttmNI = lastV(S.trailingNetIncome) ?? lastV(ni);
+  const shA = S.annualOrdinarySharesNumber?.at(-1), shQ = S.quarterlyOrdinarySharesNumber?.at(-1);
+  const shares = shQ && shA && shQ.d > shA.d && shQ.v / shA.v > 0.8 && shQ.v / shA.v < 1.25 ? shQ.v : lastV(S.annualOrdinarySharesNumber);
+  const ttmAll = lastV(S.trailingNetIncome) ?? lastV(ni), ttmCont = lastV(S.trailingNetIncomeContinuousOperations);
+  const oneOff = ttmAll != null && ttmCont > 0 && ttmAll > ttmCont * 1.25 && S.trailingNetIncomeContinuousOperations.at(-1).d === S.trailingNetIncome?.at(-1)?.d;
+  const ttmNI = oneOff ? ttmCont : ttmAll;
   const eps = shares && ttmNI != null ? ttmNI / shares : null;
   const pe = price && eps ? price / eps : null;
   const eqL = lastV(eq), eqP = eq && eq.length > 1 ? eq[eq.length - 2].v : null;
   const roe = lastV(ni) != null && eqL ? lastV(ni) / ((eqP ? (eqL + eqP) / 2 : eqL)) : null;
-  const capEmp = lastV(ta) != null && lastV(cl) != null ? lastV(ta) - lastV(cl) : null;
+  // capital employed = equity + borrowings, averaged over the year
+  const ceAt = (d) => { const e = atYear(eq, d); return e != null ? e + (atYear(S.annualTotalDebt, d) || 0) : null; };
+  const ceDates = (eq || []).map((x) => x.d), ceL = ceDates.length ? ceAt(ceDates.at(-1)) : null, ceP = ceDates.length > 1 ? ceAt(ceDates.at(-2)) : null;
+  const capEmp = ceL != null ? (ceP != null ? (ceL + ceP) / 2 : ceL) : null;
   const roce = lastV(ebit) != null && capEmp > 0 ? lastV(ebit) / capEmp : null;
+  const bsEq = latest(S.quarterlyStockholdersEquity, eq), bsDebtQ = S.quarterlyTotalDebt?.find((x) => bsEq && x.d === bsEq.d);
+  const bsDebt = bsDebtQ ? bsDebtQ.v : lastV(S.annualTotalDebt);
   const roa = lastV(ni) != null && lastV(ta) ? lastV(ni) / lastV(ta) : null;
   const debt = lastV(S.annualTotalDebt);
   const years = [...new Set((ni || []).map((x) => x.d))].slice(-5);
   const history = years.map((d) => ({
     year: d.slice(0, 7), revenue: atYear(rev, d), netIncome: atYear(ni, d), ebit: atYear(ebit, d), equity: atYear(eq, d),
     roe: atYear(ni, d) != null && atYear(eq, d) ? atYear(ni, d) / atYear(eq, d) : null,
-    roce: atYear(ebit, d) != null && atYear(ta, d) != null && atYear(cl, d) != null ? atYear(ebit, d) / (atYear(ta, d) - atYear(cl, d)) : null,
+    roce: atYear(ebit, d) != null && ceAt(d) > 0 ? atYear(ebit, d) / ceAt(d) : null,
     cfo: atYear(S.annualOperatingCashFlow, d),
   }));
   return {
-    price, shares, marketCap: price && shares ? price * shares : null, ttmNetIncome: ttmNI, eps, pe,
-    bookValue: eqL && shares ? eqL / shares : null, pb: eqL && shares && price ? price / (eqL / shares) : null,
-    roe, roce, roa, debtToEquity: debt != null && eqL ? debt / eqL : null,
+    price, shares, marketCap: price && shares ? price * shares : null, ttmNetIncome: ttmNI, eps, pe, peExOneOff: oneOff || undefined,
+    bookValue: bsEq && shares ? bsEq.v / shares : null, pb: bsEq && shares && price ? price / (bsEq.v / shares) : null, bookAsOf: bsEq ? bsEq.d : null,
+    roe, roce, roa, debtToEquity: bsDebt != null && bsEq ? bsDebt / bsEq.v : null,
     netMargin: lastV(ni) != null && lastV(rev) ? lastV(ni) / lastV(rev) : null,
     salesCagr3: cagr(rev, 3), profitCagr3: cagr(ni, 3), cfoToProfit: lastV(S.annualOperatingCashFlow) && lastV(ni) ? lastV(S.annualOperatingCashFlow) / lastV(ni) : null,
     lastFY: lastV(ni) != null ? ni[ni.length - 1].d : null, history,
@@ -206,7 +220,7 @@ function deepMetrics(S, price) {
   }
   const known = tests ? tests.filter((t) => t.ok !== null) : [];
   // lowest return on capital (return on equity for lenders) over the last four years on record
-  const rets = ds.slice(-4).map((d) => (fin ? div(A(ni, d), A(eq, d)) : (A(ebit, d) != null && A(ta, d) != null && A(cl, d) != null ? div(A(ebit, d), A(ta, d) - A(cl, d)) : null))).filter((v) => v != null);
+  const rets = ds.slice(-4).map((d) => (fin ? div(A(ni, d), A(eq, d)) : (A(ebit, d) != null && A(eq, d) != null ? div(A(ebit, d), A(eq, d) + (A(debt, d) || 0)) : null))).filter((v) => v != null);
   const last5 = ni.slice(-5); let gy = 0; for (let i = 1; i < last5.length; i++) if (last5[i].v > last5[i - 1].v) gy++;
   const shares = lastV(sh), mcap = price && shares ? price * shares : null;
   const ev = mcap != null ? mcap + (lastV(debt) || 0) - (lastV(S.annualCashAndCashEquivalents) || 0) : null;
