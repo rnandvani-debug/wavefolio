@@ -599,3 +599,16 @@ th { position: static; }
 .psz input { width: 100%; min-width: 0; background: var(--panel2); border: 1px solid var(--line, #243044); color: inherit; border-radius: 8px; padding: 7px 8px; font-size: 14px; }
 #risk .sgrid dt .tag { margin-left: 4px; }
 @media (max-width: 560px) { .evid { grid-template-columns: 1fr; } }
+
+/* F&O tab */
+.fno-sort { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.fno-sort select { background: var(--panel2); color: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font-size: 13px; max-width: 100%; }
+.chgd { color: var(--watch); }
+.fno-cards { display: none; }
+.fno-c { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; cursor: pointer; }
+.fno-t { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+.fno-t .nm { display: block; font-size: 12px; color: var(--muted); } .fno-p { font-weight: 700; white-space: nowrap; text-align: right; }
+.fno-g { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 6px; margin-top: 8px; }
+.fno-g div { background: var(--panel2); border-radius: 8px; padding: 6px 8px; min-width: 0; }
+.fno-g em { display: block; font-style: normal; font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); } .fno-g b { font-size: 14px; }
+@media (max-width: 700px) { .fno-table { display: none; } .fno-cards { display: grid; gap: 10px; } .fno-sort { width: 100%; } .fno-sort select { flex: 1; } }

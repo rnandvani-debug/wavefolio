@@ -141,6 +141,7 @@
     if (h === 'indices') return indicesPage();
     if (h === 'fundamentals') return fundPage();
     if (h === 'commodities') return indicesPage(true);
+    if (h === 'fno') return fnoPage();
     if (h === 'learn' || h.startsWith('learn/')) return window.WFLearn ? window.WFLearn.render(app, h) : aboutPage();
     if (h === 'performance') return perfPage();
     if (h === 'about') return aboutPage();
@@ -418,6 +419,63 @@
     </div>`;
   }
   // ---------- indices ----------
+  // ---------- F&O stocks: lot size and the capital one lot represents ----------
+  const fnoSt = { sort: 'cap', asc: true, txt: '' };
+  async function fnoPage() {
+    app.innerHTML = '<div class="loading">Loading…</div>';
+    await uniReady;
+    const F = universe.fno;
+    if (!F || !F.rows || !F.rows.length) { app.innerHTML = `<div class="about"><h1>F&amp;O stocks</h1><div class="note warn"><b>Unavailable.</b> The NSE lot-size file has not been read yet. It is fetched at the next refresh.</div></div>`; return; }
+    const IDXMAP = { NIFTY: '^NSEI', BANKNIFTY: '^NSEBANK', FINNIFTY: 'NIFTY_FIN_SERVICE', MIDCPNIFTY: 'NIFTY_MID_SELECT', NIFTYNXT50: '^NSMIDCP' };
+    const mk = (r, isIdx) => { const u = uniMap.get(isIdx ? IDXMAP[r.s] || r.s : r.s) || {}; const l0 = r.lots[0], l1 = r.lots[1];
+      return { s: r.s, key: u.s || null, n: u.n || r.n || r.s, isIdx, lot: l0, lot1: l1, p: u.p, chg: u.chg, d: u.d, cap: ok(u.p) && ok(l0) ? u.p * l0 : null, cap1: ok(u.p) && ok(l1) ? u.p * l1 : null,
+        lchg: ok(l0) && ok(l1) && l0 !== l1 ? l1 / l0 - 1 : null, h52: u.h52, l52: u.l52, pos: u.h52 > u.l52 && ok(u.p) ? (u.p - u.l52) / (u.h52 - u.l52) : null, pe: u.pe, mc: u.mc, v: u.v, vl: u.v ? u.v.l : null }; };
+    const all = [...F.rows.map((r) => mk(r, false)), ...(F.idx || []).map((r) => mk(r, true))];
+    const dates = all.map((x) => x.d).filter(Boolean).sort(), pd = dates.length ? dates[dates.length - 1] : null;
+    const m0 = F.months[0], m1 = F.months[1] || null, changing = all.filter((x) => x.lchg != null).length;
+    const cols = [['s', 'Stock', 0], ['lot', `Lot size (${m0})`, 1], ['p', 'Price ₹', 1], ['chg', 'Day', 1], ['cap', 'Capital for 1 lot ₹', 1]].concat(m1 ? [['lot1', `Lot size (${m1})`, 1], ['cap1', `Capital at ${m1} lot ₹`, 1]] : []).concat([['pos', '52-week position', 1], ['pe', 'PE', 1], ['mc', 'MCap ₹Cr', 1], ['vl', 'Research status', 0]]);
+    const lakh = (v) => (ok(v) ? (v >= 1e7 ? num(v / 1e7, 2) + ' Cr' : num(v / 1e5, 2) + ' L') : '—');
+    const draw = () => {
+      const t = fnoSt.txt.trim().toUpperCase(), k = fnoSt.sort, dir = fnoSt.asc ? 1 : -1;
+      const rows = all.filter((x) => !t || x.s.includes(t) || (x.n || '').toUpperCase().includes(t));
+      rows.sort((a, b) => { const va = a[k], vb = b[k]; if (va == null && vb == null) return a.s.localeCompare(b.s); if (va == null) return 1; if (vb == null) return -1; return (typeof va === 'string' ? va.localeCompare(vb) : va - vb) * dir || a.s.localeCompare(b.s); });
+      const lotCell = (x) => (ok(x.lot1) ? `${num(x.lot1, 0)}${x.lchg != null ? ` <span class="${x.lchg > 0 ? 'neg' : 'pos'} small" title="Lot size changes from the ${esc(m1)} contract">${x.lchg > 0 ? '▲' : '▼'} was ${num(x.lot, 0)}</span>` : ''}` : '—');
+      $('#fno-rows').innerHTML = rows.map((x, i) => `<tr data-s="${esc(x.key || '')}" tabindex="0"><td class="fx"><span class="sym">${esc(x.s)}</span><span class="nm">${esc((x.n || '').slice(0, 28))}${x.isIdx ? ' · index' : ''}</span></td>
+        <td class="n">${num(x.lot, 0)}</td><td class="n">${ok(x.p) ? fmt(x.p) : NA}</td><td class="n ${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}">${ok(x.chg) ? spct(x.chg, 2) : '—'}</td><td class="n"><b>${ok(x.cap) ? num(x.cap, 0) : '—'}</b></td>
+        ${m1 ? `<td class="n">${lotCell(x)}</td><td class="n ${x.lchg != null ? 'chgd' : ''}">${ok(x.cap1) ? num(x.cap1, 0) : '—'}</td>` : ''}
+        <td class="n">${ok(x.pos) ? pct(x.pos, 0) + ` <span class="dim small">${fmt(x.l52)} to ${fmt(x.h52)}</span>` : '—'}</td><td class="n">${ok(x.pe) ? num(x.pe) : '—'}</td><td class="n">${ok(x.mc) ? num(x.mc, 0) : '—'}</td>
+        <td>${x.v ? toneBadge(x.v.l, x.v.t) : '<span class="dim">—</span>'}</td></tr>`).join('') || `<tr><td colspan="${cols.length}" class="muted" style="padding:22px">No match.</td></tr>`;
+      $('#fno-cards').innerHTML = rows.map((x) => `<div class="fno-c" data-s="${esc(x.key || '')}" tabindex="0">
+        <div class="fno-t"><div><span class="sym">${esc(x.s)}</span><span class="nm">${esc((x.n || '').slice(0, 30))}</span></div><div class="fno-p">${ok(x.p) ? '₹' + fmt(x.p) : NA}${ok(x.chg) ? ` <small class="${x.chg >= 0 ? 'pos' : 'neg'}">${spct(x.chg, 2)}</small>` : ''}</div></div>
+        <div class="fno-g"><div><em>Lot (${esc(m0)})</em><b>${num(x.lot, 0)}</b></div><div><em>Capital, 1 lot</em><b>${ok(x.cap) ? '₹' + lakh(x.cap) : '—'}</b></div>${m1 ? `<div><em>Lot (${esc(m1)})</em><b class="${x.lchg != null ? 'chgd' : ''}">${ok(x.lot1) ? num(x.lot1, 0) : '—'}</b></div><div><em>Capital, ${esc(m1)}</em><b class="${x.lchg != null ? 'chgd' : ''}">${ok(x.cap1) ? '₹' + lakh(x.cap1) : '—'}</b></div>` : ''}</div>
+        ${x.v ? `<div style="margin-top:6px">${toneBadge(x.v.l, x.v.t)}</div>` : ''}</div>`).join('') || '<div class="muted">No match.</div>';
+      $$('#fno-rows tr[data-s], #fno-cards .fno-c').forEach((el) => { const f = () => { if (el.dataset.s) go(el.dataset.s); }; el.addEventListener('click', f); el.addEventListener('keydown', (e) => { if (e.key === 'Enter') f(); }); });
+      $$('#fno-head th').forEach((th) => { th.classList.toggle('sorted', th.dataset.k === k); th.setAttribute('aria-sort', th.dataset.k === k ? (fnoSt.asc ? 'ascending' : 'descending') : 'none'); });
+      $('#fno-count').textContent = `${rows.length} of ${all.length} contracts`;
+      fnoSt._rows = rows;
+    };
+    const SORTS = [['cap|1', 'Capital: low to high'], ['cap|0', 'Capital: high to low'], ['s|1', 'Name A to Z'], ['p|0', 'Price: high to low'], ['p|1', 'Price: low to high'], ['lot|0', 'Lot size: high to low'], ['chg|0', 'Day change: best first'], ['chg|1', 'Day change: worst first'], ['pos|1', 'Nearest 52-week low'], ['pos|0', 'Nearest 52-week high'], ['mc|0', 'Market cap: largest'], ['pe|1', 'PE: low to high']].concat(m1 ? [['cap1|1', `Capital at ${m1} lot: low to high`], ['lchg|0', 'Lot size changing']] : []);
+    app.innerHTML = `
+      <div class="hbar"><h1>F&amp;O stocks</h1>
+        <input class="hfind" id="fno-txt" type="text" placeholder="Filter by name or symbol…" value="${esc(fnoSt.txt)}" aria-label="Filter">
+        <label class="fno-sort">Sort<select id="fno-sort">${SORTS.map(([v, t]) => `<option value="${v}" ${v === fnoSt.sort + '|' + (fnoSt.asc ? 1 : 0) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+        <span class="sp"></span><button class="hbtn" id="fno-csv">Download CSV</button></div>
+      <p class="muted small" style="margin:0 0 10px">${toneBadge(F.seed ? 'Stale' : F.stale ? 'Stale' : 'End of day', F.seed || F.stale ? 'bear' : 'neutral')} <span class="tag tag-fact">Observed</span> Lot sizes: ${esc(F.source)}, read ${esc(F.asOf)}${F.stale ? ' (today’s read failed, so this is the last good copy)' : ''}. Prices: closing prices of ${esc(pd || '—')} (Yahoo Finance). <span class="tag tag-calc">Calculated</span> Capital for 1 lot = lot size × closing price. Both are re-read at every daily refresh, so a lot revision or price change shows up by itself.${m1 ? ` ${changing ? `<b>${changing} contract${changing > 1 ? 's' : ''}</b> change lot size from ${esc(m1)} (highlighted).` : `No lot size changes from ${esc(m1)}.`}` : ''}</p>
+      <div class="tbar"><span id="fno-count" class="muted"></span></div>
+      <div class="tablewrap fno-table"><table class="scr"><thead><tr id="fno-head">${cols.map(([k, t, n], i) => `<th data-k="${k}" class="${n ? 'n' : ''} ${i === 0 ? 'fx' : ''}" tabindex="0">${esc(t)}</th>`).join('')}</tr></thead><tbody id="fno-rows"></tbody></table></div>
+      <div id="fno-cards" class="fno-cards"></div>
+      <div class="note">“Capital for 1 lot” is the full value of one contract. It is not the margin your broker blocks: futures margin is set daily by the exchange and your broker and is <b>unavailable here</b> (no verified source), and buying an option costs its premium × lot size. Check the margin in your broker’s calculator before trading. Stocks newly added to F&amp;O appear once NSE lists them in its lot file. Research tool only. Not investment advice. No return or profit is guaranteed. Always verify data and use your own judgment.</div>`;
+    $('#fno-txt').addEventListener('input', (e) => { fnoSt.txt = e.target.value; draw(); });
+    $('#fno-sort').addEventListener('change', (e) => { const [k, a] = e.target.value.split('|'); fnoSt.sort = k; fnoSt.asc = a === '1'; draw(); });
+    $$('#fno-head th').forEach((th) => { const f = () => { const k = th.dataset.k; if (fnoSt.sort === k) fnoSt.asc = !fnoSt.asc; else { fnoSt.sort = k; fnoSt.asc = ['s', 'cap', 'cap1', 'vl'].includes(k); } const o = $('#fno-sort'); o.value = k + '|' + (fnoSt.asc ? 1 : 0); draw(); }; th.addEventListener('click', f); th.addEventListener('keydown', (e) => { if (e.key === 'Enter') f(); }); });
+    $('#fno-csv').addEventListener('click', () => {
+      const head = ['Symbol', 'Name', `Lot size ${m0}`, 'Close price', 'Day change %', 'Capital for 1 lot', m1 ? `Lot size ${m1}` : '', m1 ? `Capital at ${m1} lot` : '', '52w low', '52w high', 'PE', 'Market cap Rs Cr', 'Research status', 'Price date', 'Lot file read'];
+      const lines = (fnoSt._rows || []).map((x) => [x.s, x.n, x.lot, x.p, ok(x.chg) ? (x.chg * 100).toFixed(2) : '', ok(x.cap) ? Math.round(x.cap) : '', m1 ? x.lot1 : '', m1 && ok(x.cap1) ? Math.round(x.cap1) : '', x.l52, x.h52, x.pe, x.mc, x.vl, x.d, F.asOf].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([[head.map((h) => `"${h}"`).join(','), ...lines].join('\n')], { type: 'text/csv' })); a.download = `wavefolio-fno-${F.asOf}.csv`; a.click();
+    });
+    draw();
+  }
+
   async function indicesPage(cmd) {
     app.innerHTML = '<div class="loading">Loading…</div>';
     await uniReady;

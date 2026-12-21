@@ -43,6 +43,27 @@ async function nseList() {
   return lines.map((l) => l.split(',')).filter((c) => ['EQ', 'BE', 'BZ'].includes((c[iR] || '').trim())).map((c) => ({ s: c[iS].trim(), n: c[iN].trim() }));
 }
 
+// F&O lot sizes: NSE's own market-lot file, read at every build so lot revisions and new contract months appear by themselves.
+async function fnoLots() {
+  const r = await fetch('https://nsearchives.nseindia.com/content/fo/fo_mktlots.csv', {
+    headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36', Accept: 'text/csv,*/*' },
+  });
+  if (!r.ok) throw new Error('NSE lot file HTTP ' + r.status);
+  const lines = (await r.text()).trim().split(/\r?\n/).map((l) => l.split(',').map((x) => x.trim()));
+  const months = lines[0].slice(2).filter((m) => /^[A-Z]{3}-\d{2}$/i.test(m)).slice(0, 3).map((m) => m.toUpperCase());
+  if (!months.length) throw new Error('NSE lot file: no contract months found');
+  const num = (v) => (/^\d+$/.test(v || '') ? +v : null);
+  const rows = [], idx = []; let stocks = false;
+  for (const c of lines.slice(1)) {
+    if (/individual securities/i.test(c[0] || '') || /^symbol$/i.test(c[1] || '')) { stocks = true; continue; }
+    const lots = months.map((_, i) => num(c[2 + i]));
+    if (!c[1] || lots.every((x) => x == null)) continue;
+    (stocks ? rows : idx).push({ s: c[1], n: c[0], lots });
+  }
+  if (rows.length < 50) throw new Error('NSE lot file: only ' + rows.length + ' stocks parsed');
+  return { asOf: new Date(Date.now() + 19800e3).toISOString().slice(0, 10), months, source: 'NSE market-lot file (fo_mktlots.csv)', rows, idx };
+}
+
 let old = { stocks: [] };
 try { old = JSON.parse(await fs.readFile(OUT, 'utf8')); } catch { /* first run */ }
 // Builds start from the repo copy each time, so carry progress forward from the copy already live on the site.
@@ -175,6 +196,14 @@ const live = new Set(list.map((x) => x.s));
 const stocks = [...out.values()].filter((x) => live.has(x.s) || LIMIT);
 const latestD = stocks.reduce((m, x) => (x.d && x.d > m ? x.d : m), ''); if (!FAST) for (const x of stocks) auditRow(AU, x, latestD);
 const universe = { lineAudit: FAST ? (old.lineAudit || null) : LA, audit: FAST ? (old.audit || null) : AU, built: FAST && old.built ? old.built : new Date().toISOString(), published: new Date().toISOString(), total: stocks.length, peFilter: 'pe > 0', engine: NW.VERSION, stats: { updated: done, failed, skipped: kept, noData: stocks.filter((x) => x.p == null).length, peNonPositive: stocks.filter((x) => x.p != null && !(x.pe > 0)).length, indexFailed: idxFailed, indexPriceOnly: idxPriceOnly, assetFailed }, indices, stocks };
+let fno = null;
+try { fno = await fnoLots(); console.log(`F&O lots: ${fno.rows.length} stocks, months ${fno.months.join(', ')}.`); }
+catch (e) {
+  console.warn('F&O lots:', e.message);
+  if (old.fno && old.fno.rows && !old.fno.seed) fno = { ...old.fno, stale: true };
+  else { try { fno = JSON.parse(await fs.readFile(new URL('./fno-seed.json', import.meta.url), 'utf8')); } catch { fno = null; } }
+}
+universe.fno = fno;
 await fs.mkdir(new URL('../public/data/', import.meta.url), { recursive: true });
 await fs.writeFile(OUT, JSON.stringify(universe));
 const dates = stocks.map((x) => x.d).filter(Boolean).sort();
