@@ -10,6 +10,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
+      - run: sudo rm -f /etc/apt/sources.list.d/microsoft* || true
       - run: npm i --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
       - run: node scripts/video/tour.mjs desktop && node scripts/video/tour.mjs phone
       - run: |
