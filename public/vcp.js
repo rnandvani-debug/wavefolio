@@ -4,7 +4,7 @@
    not endorsed by him, and it has not been backtested. Daily candles only (settled closes). */
 (function (root) {
   'use strict';
-  const VERSION = 'WaveFolio VCP detector v1.3';
+  const VERSION = 'WaveFolio VCP detector v1.4';
   const sma = (b, n, end = b.length) => { if (end < n) return null; let s = 0; for (let i = end - n; i < end; i++) s += b[i].c; return s / n; };
   const avgVol = (b, n, end = b.length) => { const a = b.slice(Math.max(0, end - n), end).map((x) => x.v).filter((v) => v > 0); return a.length >= Math.min(n, 5) ? a.reduce((x, y) => x + y, 0) / a.length : null; };
 
@@ -27,7 +27,7 @@
       T('150-day average above the 200-day average', m150 > m200, `150-day ${f(m150)}, 200-day ${f(m200)}`, '150-day higher'),
       T('200-day average rising for at least 1 month', m200a != null && m200 > m200a, `now ${f(m200)}, a month ago ${f(m200a)}${m200b != null ? `, 5 months ago ${f(m200b)}` : ''}`, 'higher than a month ago (5 months preferred)'),
       T('50-day average above the 150-day and 200-day averages', m50 > m150 && m50 > m200, `50-day ${f(m50)}`, '50-day above both'),
-      T('Price at least 25% above its 52-week low', p >= lo * 1.25, `${pc(p / lo - 1)} above the low of ${f(lo)}`, '25% or more'),
+      T('Price at least 30% above its 52-week low', p >= lo * 1.3, `${pc(p / lo - 1)} above the low of ${f(lo)}`, '30% or more'),
       T('Price within 25% of its 52-week high', p >= hi * 0.75, `${pc(1 - p / hi)} below the high of ${f(hi)}`, 'within 25%'),
       T('Relative strength rank 70 or higher', rs == null ? null : rs >= 70, rs == null ? 'rank not available' : `rank ${rs} of 99 (WaveFolio calculation, not the IBD rating)`, '70 or more, 90s preferred'),
       T('Price above the 50-day average', p > m50, `price ${f(p)}, 50-day ${f(m50)}`, 'price above'),
@@ -52,7 +52,7 @@
      Hard conditions: 2 to 6 contractions (or one tight flat range of 10% or less lasting 5 weeks or more); base 3 to 65 weeks;
      deepest pullback 8% to 50%; every later pullback smaller than the one before (10% tolerance) and at a higher low;
      last pullback under 10%, because the method caps the loss near 8%; price still inside the base or just out of it. */
-  function detect(b) {
+  function detect(b, ix) {
     const n = b.length; if (n < 120) return null;
     const win = Math.min(n - 1, 325), s0 = n - 1 - win; let hi = s0;
     for (let i = s0; i < n; i++) if (b[i].h >= b[hi].h) hi = i;
@@ -110,6 +110,18 @@
     if (state === 'BOW') notes.push('The breakout day had less than 1.4 times average volume, so demand is not confirmed.');
     let u200 = false; if (n >= 200 + baseDays) for (let i = top + 1; i < n && !u200; i += 3) { const m = sma(b, 200, i + 1); if (m && b[i].c < m) u200 = true; }
     if (u200) notes.push('Price closed below its 200-day average inside this base. Bases that undercut the 200-day fail more often.');
+    // lowest volume should sit in the final range: compare it with the whole base
+    const vBase = avgVol(b, baseDays, n), volLast = last.vol && vBase ? last.vol / vBase : null;
+    if (volLast != null) notes.push(volLast <= 0.85 ? `Volume in the final range is ${(volLast * 100).toFixed(0)}% of the base average: supply has gone quiet there.` : `Volume in the final range is ${(volLast * 100).toFixed(0)}% of the base average: it has not gone quiet yet.`);
+    // time compression: a right side that ran straight back up has had little time to shed supply
+    const downD = C[0].loI - top, upD = Math.max(last.hiI, last.loI) - C[0].loI, fast = C[0].depth >= 0.15 && downD >= 8 && upD < downD * 0.35;
+    if (fast) notes.push('The right side came back up much faster than the left side fell. The method prefers to wait for it to build and tighten.');
+    // depth against the index over the same decline
+    let vsIx = null;
+    if (ix && ix.length > 50) { const t0 = b[top].t, t1 = b[C[0].loI].t; let h = null, l = null; for (const x of ix) { if (x.t < t0 - 5 * 864e5 || x.t > t1 + 864e5) continue; if (h == null || x.h > h) { h = x.h; l = x.l; } if (l == null || x.l < l) l = x.l; }
+      if (h && l) { const d = 1 - l / h; vsIx = { ix: d, mult: d > 0.005 ? C[0].depth / d : null }; if (C[0].depth >= 0.2 && d > 0.02 && C[0].depth > d * 3) notes.push(`The deepest pullback (${(C[0].depth * 100).toFixed(0)}%) was ${(C[0].depth / d).toFixed(1)} times the Nifty 50's fall over the same weeks (${(d * 100).toFixed(0)}%): weaker than the market.`); } }
+    const loose = u200 && C.length >= 4;
+    if (loose) notes.push('Wide base with many pullbacks that also dipped under the 200-day: the look of a late-stage base, which fails more often.');
     let squat = false, viol = false;
     if (bo >= 0) {
       squat = b[bo].c < (b[bo].h + b[bo].l) / 2;
@@ -118,7 +130,7 @@
       if (viol) notes.push('Price has closed below its 20-day average since the breakout, which the method treats as a warning sign.');
     }
     const quality = (dry != null && dry <= 0.8 ? 1 : 0) + (volShrink != null && volShrink < 1 ? 1 : 0) + (risk <= 0.08 ? 1 : 0) + (C.length >= 3 ? 1 : 0) + (!u200 ? 1 : 0);
-    return { ok: true, state, label, pivot, stop, risk, dist, base, n: C.length, depths: C.map((c) => c.depth), dry, volShrink, boI: bo, boVol, quality, notes, flat, u200, squat, viol,
+    return { ok: true, state, label, pivot, stop, risk, dist, base, n: C.length, depths: C.map((c) => c.depth), dry, volShrink, boI: bo, boVol, quality, notes, flat, u200, squat, viol, volLast, fast, vsIx, loose,
       footprint: `${base.weeks}W ${(C[0].depth * 100).toFixed(0)}/${(last.depth * 100).toFixed(0)} ${C.length}T` };
   }
 

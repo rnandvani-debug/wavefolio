@@ -8,6 +8,7 @@ await import('../public/neowave.js'); // attaches globalThis.NeoWave
 const NW = globalThis.NeoWave;
 await import('../public/vcp.js'); // attaches globalThis.VCP (trend template and contraction-base detector)
 const VC = globalThis.VCP, VCT = new Map();
+let IXB = null; // Nifty 50 daily candles, to compare each base's depth with the market's fall
 // chart-line audit: does any drawn line (wave path or trendline) pass through a candle body?
 import { newAudit, auditCount, auditRow } from './audit.mjs';
 const AU = newAudit();
@@ -109,6 +110,7 @@ catch (e) { console.warn('Could not fetch NSE list (' + e.message + '); keeping 
 if (LIMIT) list = list.slice(0, LIMIT);
 
 const out = new Map(prev);
+if (!FAST) { try { IXB = (await getChart('^NSEI', '1d')).bars; } catch { IXB = null; } }
 let done = 0, kept = 0, failed = 0;
 async function one({ s, n }) {
   try {
@@ -129,7 +131,7 @@ async function one({ s, n }) {
     for (const [k, tf] of [['ww', '1wk'], ['wm', '1mo']]) { try { B[tf] = (await getChart(s, tf)).bars; R[tf] = NW.analyze(B[tf], tf); row[k] = NW.stageOf(R[tf]); } catch { row[k] = null; } }
     try { const v = NW.overall(R); row.v = { c: v.code, l: v.label, t: v.tone, a: v.align.color, m: v.method }; } catch { row.v = null; }
     try { auditLines(s, R, B); for (const tf of Object.keys(R)) { const r = R[tf]; if (r) for (const p of [r.primary, ...(r.alternates || [])]) auditCount(AU, NW, s, tf, B[tf], p); } } catch { /* audit only */ }
-    try { row.rsr = r4(VC.rsScore(ch.bars)); VCT.set(s, { tt: VC.trendTemplate(ch.bars, null), v: VC.detect(ch.bars) }); } catch (e) { row.rsr = null; }
+    try { row.rsr = r4(VC.rsScore(ch.bars)); VCT.set(s, { tt: VC.trendTemplate(ch.bars, null), v: VC.detect(ch.bars, IXB) }); } catch (e) { row.rsr = null; }
     out.set(s, row);
     try { updateStock(ledger, s, row, ch.bars); } catch (e) { console.warn('ledger', s, e.message); }
   } catch { failed++; if (!out.has(s)) out.set(s, { s, n }); }
@@ -209,7 +211,7 @@ if (!FAST) {
     const tt = t.tt, v = t.v;
     if (tt) { const k = tt.tests[6]; k.ok = x.rs == null ? null : x.rs >= 70; const kn = tt.tests.filter((q) => q.ok !== null); tt.pass = kn.filter((q) => q.ok).length; tt.of = kn.length; tt.all = tt.tests.every((q) => q.ok === true); }
     x.tt = tt ? { p: tt.pass, o: tt.of, a: tt.all ? 1 : 0, f: tt.tests.map((q) => (q.ok === true ? '1' : q.ok === false ? '0' : '-')).join(''), l: tt.long200 ? 1 : 0 } : null;
-    x.vc = v && v.ok ? { st: v.state, fp: v.footprint, n: v.n, dp: v.depths.map((d) => Math.round(d * 1000) / 10), pv: r2(v.pivot), sp: r2(v.stop), rk: r4(v.risk), ds: r4(v.dist), dry: r2(v.dry), bv: r2(v.boVol), q: v.quality, w: v.base.weeks, fl: (v.flat ? 'F' : '') + (v.u200 ? 'U' : '') + (v.squat ? 'S' : '') + (v.viol ? 'V' : '') } : null;
+    x.vc = v && v.ok ? { st: v.state, fp: v.footprint, n: v.n, dp: v.depths.map((d) => Math.round(d * 1000) / 10), pv: r2(v.pivot), sp: r2(v.stop), rk: r4(v.risk), ds: r4(v.dist), dry: r2(v.dry), bv: r2(v.boVol), q: v.quality, w: v.base.weeks, fl: (v.flat ? 'F' : '') + (v.u200 ? 'U' : '') + (v.squat ? 'S' : '') + (v.viol ? 'V' : '') + (v.fast ? 'T' : '') + (v.loose ? 'L' : '') + (v.vsIx && v.vsIx.mult > 3 && v.depths[0] >= 0.2 ? 'X' : ''), vl: r2(v.volLast) } : null;
     const c = VC.combine(tt, v, { wd: x.wd, ww: x.ww, wm: x.wm }); x.vw = { c: c.code, l: c.label, t: c.tone };
   }
   const cnt = (f) => stocks.reduce((m, x) => { const k = f(x); if (k != null) m[k] = (m[k] || 0) + 1; return m; }, {});

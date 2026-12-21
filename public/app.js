@@ -494,26 +494,25 @@
 
   // ---------- trend template + contraction base (Minervini method) and how it fits the wave count ----------
   const VC = window.VCP;
-  const vcpSt = { lens: 'ALIGN', sort: 'q', txt: '' };
-  const VCP_NOTE = 'The trend template and the volatility contraction pattern are Mark Minervini’s published method. This is WaveFolio’s own simplified, rule-based reading of it on end-of-day candles. It is not his software, it is not endorsed by him, and it has <b>not been backtested here</b>. Reading it together with the wave count is our own idea, not part of his method.';
+  const vcpSt = { lens: 'PIV', sort: 'q', txt: '' };
+  const VCP_NOTE = 'The trend template and the volatility contraction pattern are Mark Minervini’s published method. This is WaveFolio’s own simplified, rule-based reading of it on end-of-day candles. It is not his software, it is not endorsed by him, and it has <b>not been backtested here</b>. It is kept separate from the NEoWave count: neither method changes the other’s result.';
   const vcState = { BO: 'Breakout on volume', BOW: 'Breakout without volume', EXT: 'Extended past the pivot', PIV: 'At the pivot', FORM: 'Base still forming' };
   async function vcpPage() {
     app.innerHTML = '<div class="loading">Loading…</div>';
     await uniReady;
-    document.title = 'VCP + Wave · WaveFolio';
+    document.title = 'VCP · WaveFolio';
     const all = (universe.stocks || []).filter((x) => x.tt);
-    if (!all.length) { app.innerHTML = `<div class="about"><h1>VCP + Wave</h1><div class="note warn"><b>Unavailable for now.</b> The trend-template and contraction-base figures are calculated at the daily refresh (3:45 PM IST) and have not been built yet.</div><div class="note">${VCP_NOTE}</div></div>`; return; }
+    if (!all.length) { app.innerHTML = `<div class="about"><h1>VCP</h1><div class="note warn"><b>Unavailable for now.</b> The trend-template and contraction-base figures are calculated at the daily refresh (3:45 PM IST) and have not been built yet.</div><div class="note">${VCP_NOTE}</div></div>`; return; }
     const S = universe.vcp || {};
     const dates = all.map((x) => x.d).filter(Boolean).sort(), pd = dates.length ? dates[dates.length - 1] : null;
     const LENS = [
-      ['ALIGN', 'Base agrees with wave count', (x) => x.vw && x.vw.c === 'ALIGN', 'Trend template 8 of 8, a tightening base, and a weekly or monthly wave count that also points up.'],
-      ['PIV', 'At the pivot', (x) => x.vc && x.tt.a && x.vc.st === 'PIV', 'Trend template passes and price is within 5% below the pivot (the high of the last, tightest pullback).'],
-      ['BO', 'Fresh breakouts', (x) => x.vc && x.tt.a && (x.vc.st === 'BO' || x.vc.st === 'BOW'), 'Closed above the pivot within the last 10 sessions and still within 5% of it. “On volume” means at least 1.4 times the 50-day average.'],
-      ['VCP', 'Base, no wave support', (x) => x.vw && x.vw.c === 'VCP', 'Template and base are present, but no weekly or monthly wave count points clearly up.'],
-      ['LATE', 'Late-stage caution', (x) => x.vw && x.vw.c === 'LATE', 'Template and base are present, but the wave count reads the advance as wave 5 or as five waves already complete. Late bases fail more often.'],
-      ['CONF', 'Methods disagree', (x) => x.vw && x.vw.c === 'CONF', 'A base in an uptrend by price action, but the weekly or monthly wave count is bearish. Neither reading should be trusted alone.'],
-      ['EARLY', 'Wave setup, trend not turned', (x) => x.vw && x.vw.c === 'EARLY', 'A wave count shows a completed correction, but the trend template does not pass yet. The wave method is ahead of the trend method here.'],
-      ['TPL', 'Trend template 8 of 8', (x) => x.tt.a, 'Every stock that passes all eight trend-template checks, with or without a base.'],
+      ['PIV', 'At the pivot', (x) => x.vc && x.tt.a && x.vc.st === 'PIV', 'Stage 2 confirmed (trend template 8 of 8), a tightening base, and price within 5% below the pivot.'],
+      ['BO', 'Fresh breakouts', (x) => x.vc && x.tt.a && (x.vc.st === 'BO' || x.vc.st === 'BOW'), 'Stage 2 stocks that closed above the pivot within the last 10 sessions and are still within 5% of it. “On volume” means at least 1.4 times the 50-day average.'],
+      ['FORM', 'Base forming', (x) => x.vc && x.tt.a && x.vc.st === 'FORM', 'Stage 2 stocks with a tightening base where price is still more than 5% below the pivot.'],
+      ['EXT', 'Extended', (x) => x.vc && x.tt.a && x.vc.st === 'EXT', 'Stage 2 stocks already more than 5% past the pivot, or that broke out more than 10 sessions ago. Late for the pattern.'],
+      ['S2', 'Stage 2, no base yet', (x) => x.tt.a && !x.vc, 'Trend template 8 of 8 but no tightening base to give a low-risk pivot. A watch list for the next base.'],
+      ['NOS2', 'Tightening, not Stage 2', (x) => x.vc && !x.tt.a, 'Pullbacks are contracting, but the trend template does not fully pass. The method only acts on this pattern in a confirmed Stage 2 uptrend.'],
+      ['ALL', 'All Stage 2 stocks', (x) => x.tt.a, 'Every stock that passes all eight trend-template checks.'],
     ];
     const SORTS = [['q', 'Base quality'], ['rs', 'Strength rank'], ['ds', 'Closest to pivot'], ['rk', 'Smallest risk to last low'], ['mc', 'Market cap'], ['chg', 'Day change'], ['s', 'Name A to Z']];
     const cmp = { q: (a, b) => ((b.vc ? b.vc.q : -1) - (a.vc ? a.vc.q : -1)) || (b.rs || 0) - (a.rs || 0), rs: (a, b) => (b.rs || 0) - (a.rs || 0), ds: (a, b) => Math.abs(a.vc ? a.vc.ds : 9) - Math.abs(b.vc ? b.vc.ds : 9),
@@ -529,19 +528,18 @@
       $('#vc-cards').innerHTML = shown.map((x) => { const v = x.vc;
         return `<div class="fno-c vc-c" data-s="${esc(x.s)}" tabindex="0">
         <div class="fno-t"><div><span class="sym">${esc(x.s)}</span><span class="nm">${esc((x.n || '').slice(0, 30))}</span></div><div class="fno-p">${ok(x.p) ? '₹' + fmt(x.p) : NA}${ok(x.chg) ? ` <small class="${x.chg >= 0 ? 'pos' : 'neg'}">${spct(x.chg, 2)}</small>` : ''}</div></div>
-        <div class="vc-b">${x.vw ? toneBadge(x.vw.l, x.vw.t === 'buy' ? 'bull' : x.vw.t) : ''}${v ? `<span class="tag">${esc(vcState[v.st] || v.st)}</span>` : ''}</div>
+        <div class="vc-b">${v ? toneBadge(vcState[v.st] || v.st, !x.tt.a ? 'neutral' : v.st === 'PIV' || v.st === 'BO' ? 'bull' : v.st === 'EXT' || v.st === 'BOW' ? 'watch' : 'neutral') : toneBadge('No base yet', 'neutral')}${x.tt.a ? '<span class="tag tag-calc">Stage 2</span>' : '<span class="tag tag-fact">Not Stage 2</span>'}${v ? vcFlags(v.fl) : ''}</div>
         <div class="fno-g">
           <div><em>Trend template</em><b>${x.tt.p} of ${x.tt.o}</b></div><div><em>Strength rank</em><b>${ok(x.rs) ? x.rs : '—'}</b></div>
           ${v ? `<div><em>Base</em><b title="weeks, deepest / last pullback %, number of pullbacks">${esc(v.fp)}</b></div><div><em>Pullbacks</em><b>${v.dp.map((d) => Math.round(d) + '%').join(' → ')}</b></div>
           <div><em>Pivot</em><b>₹${fmt(v.pv)} <small class="dim">${spct(v.ds, 1)}</small></b></div><div><em>Last low · risk</em><b>₹${fmt(v.sp)} <small class="${v.rk > 0.08 ? 'neg' : 'dim'}">${pct(v.rk, 1)}</small></b></div>
-          <div><em>Volume, 10d vs 50d</em><b>${ok(v.dry) ? Math.round(v.dry * 100) + '%' : '—'}</b></div><div><em>Quality</em><b>${v.q} of 5</b></div>` : ''}
-        </div>
-        ${x.v ? `<div class="vc-w"><em>Wave verdict</em> ${toneBadge(x.v.l, x.v.t)}</div>` : ''}</div>`; }).join('') || '<div class="muted" style="padding:18px 4px">No stock fits this view today.</div>';
+          <div><em>Volume, 10d vs 50d</em><b>${ok(v.dry) ? Math.round(v.dry * 100) + '%' : '—'}${ok(v.bv) ? ` <small class="dim">breakout ${num(v.bv, 1)}×</small>` : ''}</b></div><div><em>Quality</em><b>${v.q} of 5</b></div>` : ''}
+        </div></div>`; }).join('') || '<div class="muted" style="padding:18px 4px">No stock fits this view today.</div>';
       if (rows.length > shown.length) $('#vc-cards').insertAdjacentHTML('beforeend', `<div class="muted small" style="padding:10px 4px">Showing the first ${shown.length} of ${rows.length}. Use the filter box to narrow the list.</div>`);
       $$('#vc-cards .vc-c').forEach((el) => { const f = () => go(el.dataset.s); el.addEventListener('click', f); el.addEventListener('keydown', (e) => { if (e.key === 'Enter') f(); }); });
     };
     app.innerHTML = `
-      <div class="hbar"><h1>VCP + Wave</h1>
+      <div class="hbar"><h1>VCP</h1>
         <input class="hfind" id="vc-txt" type="text" placeholder="Filter by name or symbol…" value="${esc(vcpSt.txt)}" aria-label="Filter">
         <label class="fno-sort">Sort<select id="vc-sort">${SORTS.map(([v, t]) => `<option value="${v}" ${v === vcpSt.sort ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label></div>
       <p class="muted small" style="margin:0 0 10px">${toneBadge('End of day', 'neutral')} <span class="tag tag-calc">Calculated</span> From closing prices of ${esc(pd || '—')} (Yahoo Finance). ${num(all.length, 0)} stocks checked${S.template != null ? `, ${num(S.template, 0)} pass all eight trend-template checks, ${num(S.bases, 0)} show a tightening base` : ''}. Recalculated at every daily refresh.</p>
@@ -550,10 +548,11 @@
       <div class="tbar"><span id="vc-count" class="muted"></span></div>
       <div id="vc-cards" class="vc-cards"></div>
       <details class="note" style="margin-top:14px"><summary><b>How this page works</b></summary>
-        <p><b>1. Trend first.</b> Eight checks for an established uptrend: price above its 150-day and 200-day averages; 150-day above 200-day; 200-day rising for a month or more; 50-day above both; price above the 50-day; at least 25% above the 52-week low; within 25% of the 52-week high; strength rank 70 or higher.</p>
+        <p><b>1. Trend first (Stage 2).</b> Eight checks for an established uptrend: price above its 150-day and 200-day averages; 150-day above 200-day; 200-day rising for a month or more; 50-day above both; price above the 50-day; at least 30% above the 52-week low; within 25% of the 52-week high; strength rank 70 or higher.</p>
         <p><b>2. Then the base.</b> From the highest high of the last 65 weeks, each pullback must be smaller than the one before and hold a higher low. Two to six pullbacks, the deepest between 8% and 50%, the last under 10%. One tight range of 10% or less lasting five weeks also counts. The <b>pivot</b> is the high of the last pullback; the <b>last low</b> is where the pattern fails. The base code reads weeks, deepest / last pullback, number of pullbacks: “14W 22/4 3T”.</p>
         <p><b>3. Volume.</b> Volume should shrink as the pullbacks tighten and expand on the breakout day (1.4 times the 50-day average or more here).</p>
-        <p><b>4. Then the wave count.</b> A contraction base is a pause inside an uptrend, so it should sit where the weekly or monthly wave count also expects more upside (wave 3, a wave 4 dip, a finished correction). If the count says wave 5 or five waves complete, the base is late-stage. If the count is bearish, the two methods disagree and the page says so.</p>
+        <p><b>4. Cautions shown on a card.</b> “Under 200-day”: price closed below its 200-day average inside the base. “Fast right side”: price came back up much faster than it fell, with little time to tighten. “Loose”: many pullbacks plus a dip under the 200-day, the look of a late-stage base. “Weaker than market”: the deepest pullback was over three times the Nifty 50’s fall in the same weeks. “Squat”: the breakout day closed in the lower half of its range. “Below 20-day”: a close under the 20-day average after the breakout.</p>
+        <p><b>5. Separate from the wave count.</b> This page uses only the rules above. The NEoWave count and its research verdict are a different method and stay on the Screener and on each stock page.</p>
         <p><b>Strength rank</b> is WaveFolio’s own number: each stock’s 12-month return with the latest quarter counted double, ranked 1 to 99 against all NSE stocks here. It is not the IBD RS Rating.</p>
         <p>${VCP_NOTE}</p></details>
       <div class="note">Research tool only. Not investment advice. No return or profit is guaranteed. Always verify data and use your own judgment.</div>`;
@@ -561,6 +560,7 @@
     $('#vc-sort').addEventListener('change', (e) => { vcpSt.sort = e.target.value; draw(); });
     draw();
   }
+  const vcFlags = (fl) => [['U', 'Under 200-day'], ['T', 'Fast right side'], ['L', 'Loose'], ['X', 'Weaker than market'], ['S', 'Squat'], ['V', 'Below 20-day'], ['F', 'Flat base']].filter(([k]) => (fl || '').includes(k)).map(([k, t]) => `<span class="tag ${k === 'F' ? 'tag-fact' : 'tag-warn'}">${t}</span>`).join('');
   let vcpNow = null; // pivot and last low of the stock on screen, drawn on the daily chart
   function renderVCP(sym, A, u) {
     vcpNow = null; const el = $('#vcpc'); if (!el || !VC) return;
@@ -568,10 +568,18 @@
     const tt = VC.trendTemplate(b, ok(u.rs) ? u.rs : null);
     const head = '<h3>Trend template and contraction base <span class="dim small">(Minervini method, daily candles)</span></h3>';
     if (!tt) { el.innerHTML = `${head}<div class="na">Unavailable: needs at least 222 daily candles, this chart has ${b.length}.</div>`; return; }
-    const v = VC.detect(b), stg = (tf) => { try { return NW.stageOf(A.res[tf]); } catch { return null; } };
+    const v = VC.detect(b, renderVCP.ix || null), stg = (tf) => { try { return NW.stageOf(A.res[tf]); } catch { return null; } };
     const fit = VC.combine(tt, v, { wd: stg('1d'), ww: stg('1wk'), wm: stg('1mo') });
     if (v && v.ok) vcpNow = { pivot: v.pivot, stop: v.stop };
     const r = A.res['1d'], p = r && !r.error ? r.primary : null, lv = p && p.check && p.check.ok ? p.levels : null;
+    const s2 = tt.all, failed = tt.tests.filter((t) => t.ok === false).map((t) => t.name.toLowerCase());
+    const vv = !s2 ? [v && v.ok ? 'Tightening, but not Stage 2' : 'No VCP: not in Stage 2', 'neutral', `${tt.pass} of ${tt.of} trend-template checks pass. Failed: ${failed.slice(0, 3).join('; ') || 'strength rank not available'}. The method looks for this pattern only in a confirmed Stage 2 uptrend.`]
+      : !(v && v.ok) ? ['Stage 2, no base yet', 'neutral', 'The trend template passes, but there is no tightening base to give a low-risk pivot.']
+      : v.state === 'PIV' ? ['Valid VCP, at the pivot', 'bull', `Stage 2 and a ${v.n}-pullback base. The pattern is confirmed only if price closes above ${fmt(v.pivot)}; it fails below ${fmt(v.stop)}.`]
+      : v.state === 'BO' ? ['VCP broken out on volume', 'bull', `Price closed above the pivot at ${fmt(v.pivot)} on ${num(v.boVol, 1)} times average volume. It fails if price falls back below ${fmt(v.stop)}.`]
+      : v.state === 'BOW' ? ['VCP broken out, volume not confirmed', 'watch', `Price closed above the pivot at ${fmt(v.pivot)} but volume was under 1.4 times average. Volume can arrive a day or two later.`]
+      : v.state === 'EXT' ? ['VCP extended', 'watch', `Price is already ${spct(v.dist, 1)} past the pivot at ${fmt(v.pivot)}. Late for this pattern.`]
+      : ['VCP forming', 'neutral', `Stage 2 and a tightening base, but price is still ${pct(-v.dist, 1)} below the pivot at ${fmt(v.pivot)}.`];
     const mark = (t) => (t.ok === true ? '<span class="pos">✓</span>' : t.ok === false ? '<span class="neg">✗</span>' : '<span class="dim">?</span>');
     const base = v && v.ok ? `
       <table class="levels"><tr><td>Base</td><td>${esc(v.footprint)} <span class="dim small">(${v.base.weeks} weeks, ${v.n} pullback${v.n > 1 ? 's' : ''})</span></td></tr>
@@ -581,19 +589,18 @@
       <tr><td>Last low (pattern fails below)</td><td>${fmt(v.stop)}</td></tr>
       <tr><td>Pivot to last low</td><td class="${v.risk > 0.08 ? 'neg' : ''}">${pct(v.risk, 1)}</td></tr>
       ${ok(v.boVol) ? `<tr><td>Breakout-day volume</td><td>${num(v.boVol, 1)} × the 50-day average</td></tr>` : ''}
-      ${lv && p.dir === 1 && ok(lv.trigger) ? `<tr><td>Daily wave trigger, for comparison</td><td>${fmt(lv.trigger)}</td></tr>` : ''}
-      ${lv && p.dir === 1 && ok(lv.invalidation) ? `<tr><td>Daily wave invalidation, for comparison</td><td>${fmt(lv.invalidation)}</td></tr>` : ''}
-      ${lv && p.dir === 1 && ok(lv.t1) && lv.t1 > v.pivot && v.pivot > v.stop ? `<tr><td>Wave target 1 against base risk</td><td>${num((lv.t1 - v.pivot) / (v.pivot - v.stop), 1)} to 1</td></tr>` : ''}
       </table>
       ${v.notes.length ? `<ul class="vc-n">${v.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
       <p class="dim small" style="margin:6px 0 0">Quality ${v.quality} of 5: quiet volume, volume shrinking across pullbacks, pivot-to-low within 8%, three or more pullbacks, no close under the 200-day inside the base. The pivot and last low are drawn on the daily chart in violet.</p>`
       : `<div class="na">No contraction base on the daily chart${v && v.why && v.why.length ? ': ' + esc(v.why.slice(0, 2).join('; ')) : v ? '' : ': the high is too recent for a base (under 3 weeks) or there is too little history'}.</div>`;
     el.innerHTML = `${head}
-      <div class="vc-fit">${toneBadge(fit.label, fit.tone === 'buy' ? 'bull' : fit.tone)} <span class="tag tag-calc">Calculated</span><p>${esc(fit.text)}</p></div>
+      <div class="vc-fit">${toneBadge(vv[0], vv[1])} <span class="tag tag-calc">Calculated</span><p>${esc(vv[2])}</p></div>
       <div class="vc-2"><div><h4>Trend template: ${tt.pass} of ${tt.of}</h4>
         <table class="levels vc-tt">${tt.tests.map((t) => `<tr><td>${mark(t)} ${esc(t.name)}<span class="dim small vc-d">${esc(t.detail)}</span></td></tr>`).join('')}</table></div>
         <div><h4>Contraction base</h4>${base}</div></div>
-      <p class="dim small" style="margin:10px 0 0">${VCP_NOTE} Volume figures depend on Yahoo Finance’s NSE volume, which leaves out BSE trades. <a href="#/vcp">All stocks on the VCP + Wave page</a></p>`;
+      <p class="dim small" style="margin:10px 0 0">${VCP_NOTE} Volume figures depend on Yahoo Finance’s NSE volume, which leaves out BSE trades. <a href="#/vcp">All stocks on the VCP page</a></p>
+      ${['ALIGN', 'LATE', 'CONF', 'VCP', 'TREND', 'EARLY'].includes(fit.code) ? `<p class="dim small vc-side"><b>Separate note, wave count:</b> ${esc(fit.text)} This comparison is WaveFolio’s own and does not change either result.</p>` : ''}`;
+    if (!renderVCP.ix && !renderVCP.tried) { renderVCP.tried = 1; fetch('/api/chart?s=' + encodeURIComponent('^NSEI') + '&i=1d').then((r) => r.json()).then((j) => { if (j && j.bars && j.bars.length > 200) { renderVCP.ix = j.bars; if ($('#vcpc') && cleanSym(decodeURIComponent(location.hash.replace(/^#\/?s\//, ''))) === sym) { const keep = vcpNow; renderVCP(sym, A, u); vcpNow = vcpNow || keep; } } }).catch(() => {}); }
   }
 
   async function indicesPage(cmd) {
