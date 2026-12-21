@@ -339,7 +339,7 @@
         <tr><td><span class="wbx">Tri</span> / <span class="wbx">Dia</span></td><td>Triangle or diametric. After a triangle, watch for the thrust.</td></tr>
         <tr><td>▲ ▼ ◆</td><td>Bullish, bearish or sideways reading on that chart.</td></tr></table>
       <h3>D, W, M</h3><p>Daily, weekly and monthly counts. When all three point the same way, the timeframes are <b>aligned</b>, which is the strongest situation.</p>
-      <h3>Research verdicts</h3><ul class="ul"><li><b>Confirmed bullish setup:</b> a confirmed count with acceptable confidence and valid levels.</li><li><b>Bullish setup developing:</b> bullish counts, but the trigger is not crossed yet.</li><li><b>Watch for confirmation:</b> a possible setup that needs price to prove it.</li><li><b>Neutral / Bearish risk:</b> no edge, or counts pointing down.</li></ul>
+      <h3>Research verdicts</h3><ul class="ul"><li><b>Confirmed bullish structure:</b> a confirmed count with acceptable confidence and valid levels.</li><li><b>Bullish setup developing:</b> bullish counts, but the trigger is not crossed yet.</li><li><b>Watch for confirmation:</b> a possible setup that needs price to prove it.</li><li><b>Neutral / Bearish risk:</b> no edge, or counts pointing down.</li></ul>
       <h3>Confidence</h3><p>A rule-based grade (High, Medium, Low) from how many guidelines the count meets. It is not a probability of profit.</p>
       <p class="note warn">Wave counts are made by an algorithm and are not reviewed by an analyst. Use them as a starting point for your own reading, not as a buy or sell call.</p>` },
   ];

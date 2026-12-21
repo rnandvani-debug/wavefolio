@@ -13,9 +13,19 @@ const istDay = (t) => new Date(t + 19800e3).toISOString().slice(0, 10);
 export function openLedger(L) {
   L = L && Array.isArray(L.sig) ? L : { v: 1, started: null, cur: {}, sig: [] };
   const first = !L.started;
+  // One-off clean-up, repeated harmlessly on every build: a signal that was opened and closed on the same data date never
+  // existed for a trading day. These came from rebuilding the wave engine several times in one day (14 to 18 Dec 2026),
+  // not from price. Exact duplicates (same stock, date and verdict) are merged too. The count removed is kept for disclosure.
+  const before = L.sig.length, seen = new Set();
+  L.sig = L.sig.filter((r) => !(r.x && r.x === r.d)).filter((r) => { const k = r.s + '|' + r.d + '|' + r.k; if (seen.has(k)) return false; seen.add(k); return true; });
+  // a setup "ended" and "restarted" with the same verdict on the same date is one continuous setup: keep the original entry
+  const last = new Map(), drop = new Set();
+  for (const r of L.sig) { const pv = last.get(r.s); if (pv && pv.x && pv.x === r.d && pv.k === r.k && !r.rc) { delete pv.x; drop.add(r); } else last.set(r.s, r); }
+  if (drop.size) L.sig = L.sig.filter((r) => !drop.has(r));
+  if (before !== L.sig.length) L.cleaned = { removed: (L.cleaned ? L.cleaned.removed : 0) + before - L.sig.length, on: new Date().toISOString().slice(0, 10) };
   const by = new Map();
   for (const r of L.sig) { if (!by.has(r.s)) by.set(r.s, []); by.get(r.s).push(r); }
-  return { L, first, by };
+  return { L, first, by, engine: null };
 }
 
 // Levels of the timeframe that drives the signal: prefer the confirmed setup, else the first chart pointing the same way.
@@ -28,6 +38,14 @@ function levels(row, side) {
   return { tf, w: w.c, m: w.m, inv: okSide ? r2(w.inv) : null, t1: okSide ? r2(w.t1) : null };
 }
 
+// A new record replaces any record of the same stock already logged for the same data date (a same-day rebuild must not add signals).
+function push(ctx, recs, rec) {
+  const { L } = ctx;
+  for (let i = recs.length - 1; i >= 0; i--) if (recs[i].d === rec.d) { const j = L.sig.indexOf(recs[i]); if (j >= 0) L.sig.splice(j, 1); recs.splice(i, 1); }
+  if (ctx.engine) rec.e = ctx.engine;
+  L.sig.push(rec); recs.push(rec);
+}
+
 export function updateStock(ctx, s, row, bars) {
   const { L, first, by } = ctx;
   if (!row || !row.d || !row.v || !bars || !bars.length) return;
@@ -37,16 +55,16 @@ export function updateStock(ctx, s, row, bars) {
   if (code === prev && TRACK[code] && live && live.o === 'I' && live.od < row.d) {
     live.x = row.d;
     const rec = { s, k: code, sd: TRACK[code], d: row.d, p: r2(bars.at(-1).c), ...levels(row, TRACK[code]), rc: 1 };
-    L.sig.push(rec); recs.push(rec); by.set(s, recs);
+    push(ctx, recs, rec); by.set(s, recs);
   }
   if (code !== prev) {
     const open = recs.filter((r) => !r.x).at(-1);
-    if (open && TRACK[prev]) open.x = row.d; // the verdict moved on: note when
+    if (open && TRACK[prev] && open.d !== row.d) open.x = row.d; // the verdict moved on: note when
     if (TRACK[code]) {
       const side = TRACK[code];
       const rec = { s, k: code, sd: side, d: row.d, p: r2(bars.at(-1).c), ...levels(row, side) };
       if (first) rec.i = 1; // already in this state when tracking began, so the true start date is unknown
-      L.sig.push(rec); recs.push(rec); by.set(s, recs);
+      push(ctx, recs, rec); by.set(s, recs);
     }
     L.cur[s] = code;
   }

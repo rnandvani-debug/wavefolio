@@ -588,3 +588,14 @@ th { position: static; }
 .fibb { margin-top: 8px; }
 .fibh { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; justify-content: space-between; margin-bottom: 4px; }
 .fibt td { padding-top: 4px; padding-bottom: 4px; }
+
+/* evidence lists, position sizing (v3.3) */
+.evid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; margin-top: 10px; }
+.evid > div { background: var(--panel2); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+.evid h4 { margin: 0 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.evid ul { margin: 0; padding-left: 16px; font-size: 12.5px; line-height: 1.45; } .evid li { overflow-wrap: anywhere; }
+.psz { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; margin-bottom: 8px; }
+.psz label { display: grid; gap: 3px; font-size: 11px; color: var(--muted); }
+.psz input { width: 100%; min-width: 0; background: var(--panel2); border: 1px solid var(--line, #243044); color: inherit; border-radius: 8px; padding: 7px 8px; font-size: 14px; }
+#risk .sgrid dt .tag { margin-left: 4px; }
+@media (max-width: 560px) { .evid { grid-template-columns: 1fr; } }

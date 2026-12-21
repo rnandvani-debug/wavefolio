@@ -78,6 +78,7 @@ if (process.env.URL) {
   if (!got) { console.error('Could not read the live signal ledger (' + (lastErr && lastErr.message) + '). Stopping so the ledger is not lost.'); process.exit(1); }
 }
 const ledger = openLedger(ledgerRaw);
+ledger.engine = (String(NW.VERSION).match(/v([\d.]+)/) || [])[1] || null;
 
 let list;
 try { list = await nseList(); console.log('NSE symbols:', list.length); }
