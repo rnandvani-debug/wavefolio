@@ -33,7 +33,7 @@ await go('#/s/TCS', 'Stock page: verdict, timeframe alignment and the wave chart
 await scroll(MODE === 'phone' ? 700 : 450, 4, 500);
 await page.evaluate(() => { const c = document.getElementById('chartcard'); if (c) window.scrollTo({ top: c.getBoundingClientRect().top + scrollY - 70, behavior: 'smooth' }); });
 await page.waitForFunction(() => document.querySelectorAll('#chart canvas').length > 0, null, { timeout: 15000 }).catch(() => {});
-await wait(1500);
+await wait(1500); await page.screenshot({ path: `out/${MODE}-chart.png` });
 await cap('NEoWave count with straight wave lines, EMAs, Fibonacci levels, targets and invalidation'); await wait(4000);
 await page.mouse.move(size.width * 0.35, MODE === 'phone' ? 420 : 520); await wait(1500);
 await click('#tabs button:nth-child(2)', 2500); await cap('Weekly count'); await wait(2500);

@@ -10,9 +10,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
-      - run: npm i --no-save playwright@1.49.1 && npx playwright install --with-deps chromium
+      - run: npm i --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
       - run: node scripts/video/tour.mjs desktop && node scripts/video/tour.mjs phone
       - run: |
-          mkdir pub && cp out/desktop/*.webm pub/desktop.webm && cp out/phone/*.webm pub/phone.webm
+          mkdir pub && cp out/desktop/*.webm pub/desktop.webm && cp out/phone/*.webm pub/phone.webm && cp out/*.png pub/
           cd pub && git init -q -b tour-video && git add . && git -c user.name=tour-bot -c user.email=tour-bot@users.noreply.github.com commit -qm "tour recordings"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" tour-video
