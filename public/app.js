@@ -150,6 +150,21 @@
     if (h === 'watchlist') return screenerPage(true);
     return screenerPage(false);
   }
+  // No table may scroll sideways: a table that does not fit its box is redrawn as stacked cards, each value beside its column name.
+  let fitT = 0;
+  function fitTables() {
+    for (const w of $$('.tablewrap')) {
+      if (!w.offsetWidth) continue;
+      w.classList.remove('stk');
+      if (w.scrollWidth <= w.clientWidth + 2) continue;
+      const heads = [...w.querySelectorAll('thead th')].map((th) => th.textContent.trim());
+      w.querySelectorAll('tbody tr').forEach((tr) => [...tr.children].forEach((td, i) => { if (heads[i] != null && td.colSpan === 1) td.dataset.l = heads[i]; }));
+      w.classList.add('stk');
+    }
+  }
+  const fitSoon = () => { clearTimeout(fitT); fitT = setTimeout(fitTables, 60); };
+  new MutationObserver(fitSoon).observe(app, { childList: true, subtree: true });
+  window.addEventListener('resize', fitSoon);
   window.addEventListener('hashchange', route);
 
   // ---------- shared badges ----------
@@ -433,17 +448,17 @@
     const all = [...F.rows.map((r) => mk(r, false)), ...(F.idx || []).map((r) => mk(r, true))];
     const dates = all.map((x) => x.d).filter(Boolean).sort(), pd = dates.length ? dates[dates.length - 1] : null;
     const m0 = F.months[0], m1 = F.months[1] || null, changing = all.filter((x) => x.lchg != null).length;
-    const cols = [['s', 'Stock', 0], ['lot', `Lot size (${m0})`, 1], ['p', 'Price ₹', 1], ['chg', 'Day', 1], ['cap', 'Capital for 1 lot ₹', 1]].concat(m1 ? [['lot1', `Lot size (${m1})`, 1], ['cap1', `Capital at ${m1} lot ₹`, 1]] : []).concat([['pos', '52-week position', 1], ['pe', 'PE', 1], ['mc', 'MCap ₹Cr', 1], ['vl', 'Research status', 0]]);
+    const cols = [['s', 'Stock', 0], ['lot', `Lot ${m0}`, 1], ['p', 'Price ₹', 1], ['chg', 'Day', 1], ['cap', 'Capital 1 lot ₹', 1]].concat(m1 ? [['lot1', `Lot ${m1}`, 1], ['cap1', `Capital ${m1} lot ₹`, 1]] : []).concat([['pos', '52w position', 1], ['pe', 'PE', 1], ['mc', 'MCap ₹Cr', 1], ['vl', 'Research status', 0]]);
     const lakh = (v) => (ok(v) ? (v >= 1e7 ? num(v / 1e7, 2) + ' Cr' : num(v / 1e5, 2) + ' L') : '—');
     const draw = () => {
       const t = fnoSt.txt.trim().toUpperCase(), k = fnoSt.sort, dir = fnoSt.asc ? 1 : -1;
       const rows = all.filter((x) => !t || x.s.includes(t) || (x.n || '').toUpperCase().includes(t));
       rows.sort((a, b) => { const va = a[k], vb = b[k]; if (va == null && vb == null) return a.s.localeCompare(b.s); if (va == null) return 1; if (vb == null) return -1; return (typeof va === 'string' ? va.localeCompare(vb) : va - vb) * dir || a.s.localeCompare(b.s); });
-      const lotCell = (x) => (ok(x.lot1) ? `${num(x.lot1, 0)}${x.lchg != null ? ` <span class="${x.lchg > 0 ? 'neg' : 'pos'} small" title="Lot size changes from the ${esc(m1)} contract">${x.lchg > 0 ? '▲' : '▼'} was ${num(x.lot, 0)}</span>` : ''}` : '—');
+      const lotCell = (x) => (ok(x.lot1) ? `${num(x.lot1, 0)}${x.lchg != null ? `<span class="${x.lchg > 0 ? 'neg' : 'pos'} small lotwas" title="Lot size changes from the ${esc(m1)} contract">${x.lchg > 0 ? '▲' : '▼'} was ${num(x.lot, 0)}</span>` : ''}` : '—');
       $('#fno-rows').innerHTML = rows.map((x, i) => `<tr data-s="${esc(x.key || '')}" tabindex="0"><td class="fx"><span class="sym">${esc(x.s)}</span><span class="nm">${esc((x.n || '').slice(0, 28))}${x.isIdx ? ' · index' : ''}</span></td>
         <td class="n">${num(x.lot, 0)}</td><td class="n">${ok(x.p) ? fmt(x.p) : NA}</td><td class="n ${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}">${ok(x.chg) ? spct(x.chg, 2) : '—'}</td><td class="n"><b>${ok(x.cap) ? num(x.cap, 0) : '—'}</b></td>
         ${m1 ? `<td class="n">${lotCell(x)}</td><td class="n ${x.lchg != null ? 'chgd' : ''}">${ok(x.cap1) ? num(x.cap1, 0) : '—'}</td>` : ''}
-        <td class="n">${ok(x.pos) ? pct(x.pos, 0) + ` <span class="dim small">${fmt(x.l52)} to ${fmt(x.h52)}</span>` : '—'}</td><td class="n">${ok(x.pe) ? num(x.pe) : '—'}</td><td class="n">${ok(x.mc) ? num(x.mc, 0) : '—'}</td>
+        <td class="n" title="${ok(x.pos) ? '52-week range ' + fmt(x.l52) + ' to ' + fmt(x.h52) : ''}">${ok(x.pos) ? pct(x.pos, 0) : '—'}</td><td class="n">${ok(x.pe) ? num(x.pe) : '—'}</td><td class="n">${ok(x.mc) ? num(x.mc, 0) : '—'}</td>
         <td>${x.v ? toneBadge(x.v.l, x.v.t) : '<span class="dim">—</span>'}</td></tr>`).join('') || `<tr><td colspan="${cols.length}" class="muted" style="padding:22px">No match.</td></tr>`;
       $('#fno-cards').innerHTML = rows.map((x) => `<div class="fno-c" data-s="${esc(x.key || '')}" tabindex="0">
         <div class="fno-t"><div><span class="sym">${esc(x.s)}</span><span class="nm">${esc((x.n || '').slice(0, 30))}</span></div><div class="fno-p">${ok(x.p) ? '₹' + fmt(x.p) : NA}${ok(x.chg) ? ` <small class="${x.chg >= 0 ? 'pos' : 'neg'}">${spct(x.chg, 2)}</small>` : ''}</div></div>
