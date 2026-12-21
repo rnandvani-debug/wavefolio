@@ -934,7 +934,7 @@
     el.innerHTML = `<h3>Signal history · ${esc(sym)}</h3>
       <div class="tablewrap flat"><table class="scr"><thead><tr><th>Group</th><th class="n">Signals</th><th class="n">Target first</th><th class="n">Invalidation first</th><th class="n">Pending</th><th>Accuracy</th></tr></thead><tbody>${line('<b>NeoWave research signals</b>', tw)}${byTf}${line('<b>EMA setups</b>', te)}</tbody></table></div>
       <p class="dim small" style="margin:6px 0 12px">One stock rarely has enough resolved signals for a meaningful percentage, so accuracy is quoted only from 20 resolved. Pending signals are not counted as wins or losses. Wave log since ${esc(j.started || '—')}; EMA log since ${esc((j.ema && j.ema.started) || 'the next refresh')}.</p>
-      <h4>NeoWave signals</h4>${W.length ? `<div class="tablewrap flat"><table class="scr"><thead><tr><th>Date</th><th>Setup</th><th class="n">Price</th><th class="n">1 day</th><th class="n">1 week</th><th class="n">1 month</th><th class="n">Since</th><th>Outcome</th><th>Replay</th></tr></thead><tbody>${W.map((r) => `<tr><td class="muted">${esc(r.d)}</td><td>${esc((PK[r.k] || [r.k])[0])}${r.i ? ' <span class="dim small">start cohort</span>' : ''}</td><td class="n">${fmt(r.p)}</td>${rc(r.r1)}${rc(r.r5)}${rc(r.r21)}${rc(r.rl)}<td>${r.t1 == null ? '<span class="dim">no levels</span>' : out(r)}</td><td><button class="btn sm" data-replay="${esc(r.d)}">Replay</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="na">No research signal has been logged for this stock.</div>'}
+      <h4>NeoWave signals</h4>${W.length ? `<div class="tablewrap flat"><table class="scr"><thead><tr><th>Date</th><th>Setup</th><th class="n">Price</th><th class="n">1 day</th><th class="n">1 week</th><th class="n">1 month</th><th class="n">Since</th><th>Outcome</th><th>Replay</th></tr></thead><tbody>${W.map((r) => `<tr><td class="muted">${esc(r.d)}</td><td>${esc((PK[r.k] || [r.k])[0])}${r.i ? ' <span class="dim small">start cohort</span>' : ''}</td><td class="n">${fmt(r.p)}</td><td class="n">${ok((uniMap.get(r.s) || {}).p) ? fmt(uniMap.get(r.s).p) : '<span class="dim">—</span>'}</td>${rc(r.r1)}${rc(r.r5)}${rc(r.r21)}${rc(r.rl)}<td>${r.t1 == null ? '<span class="dim">no levels</span>' : out(r)}</td><td><button class="btn sm" data-replay="${esc(r.d)}">Replay</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="na">No research signal has been logged for this stock.</div>'}
       <h4 style="margin-top:14px">EMA setups</h4>${E.length ? `<div class="tablewrap flat"><table class="scr"><thead><tr><th>Date</th><th>Setup</th><th class="n">Price</th><th class="n">ATR dist.</th><th class="n">5 days</th><th class="n">21 days</th><th class="n">63 days</th><th class="n">Worst move against</th><th>Outcome</th><th>Replay</th></tr></thead><tbody>${E.map((r) => `<tr><td class="muted">${esc(r.d)}</td><td>${esc(EM.STATES[r.k][0].replace('EMA', TFL[r.tf] + ' EMA ' + r.n))}</td><td class="n">${fmt(r.p)}</td><td class="n">${num(r.ad, 2)}</td>${rc(r.r5)}${rc(r.r21)}${rc(r.r63)}<td class="n neg">${ok(r.dd) ? pct(r.dd, 1) : '—'}</td><td>${out(r)}</td><td><button class="btn sm" data-replay="${esc(r.d)}">Replay</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="na">No EMA setup has been logged for this stock yet. Logging began with the EMA Radar; setups are written from the following refresh onward.</div>'}
       <p class="dim small" style="margin:10px 0 0">Replay redraws the chart using only candles up to the signal date, with today’s engine version. It shows what the data looked like then; it cannot restore an older engine’s exact count.</p>`;
     $$('#sperf [data-replay]').forEach((b) => b.addEventListener('click', () => startReplay(sym, A, b.dataset.replay)));
@@ -1510,14 +1510,49 @@
   const perf = { k: '', newOnly: false, txt: '', sort: 'd', asc: false, page: 0, per: 50 };
   // ---------- cohort reliability: NeoWave signals and EMA setups, never mixed invisibly ----------
   const COST_RT = 0.003; // assumed round-trip cost and slippage (0.30%), disclosed wherever a net figure is shown
+  const cohReg = []; // record lists behind each cohort row, so a click can list the companies
   function cohRow(name, recs, note) {
-    const t = emaTally(recs);
-    return `<tr><td>${name}${note ? ` <span class="dim small">${note}</span>` : ''}</td><td class="n">${t.n.toLocaleString('en-IN')}</td><td class="n">${t.res}</td><td class="n pos">${t.T}</td><td class="n neg">${t.I}</td><td class="n">${t.pend}${t.N ? ` <span class="dim small">+${t.N} no follow-through</span>` : ''}</td>
+    const t = emaTally(recs), ci = cohReg.push({ name: String(name).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), recs }) - 1;
+    return `<tr class="cohr" data-ci="${ci}" tabindex="0" role="button" aria-expanded="false" title="Show the companies and signals in this group"><td><span class="cohx" aria-hidden="true">▸</span> ${name}${note ? ` <span class="dim small">${note}</span>` : ''}</td><td class="n">${t.n.toLocaleString('en-IN')}</td><td class="n">${t.res}</td><td class="n pos">${t.T}</td><td class="n neg">${t.I}</td><td class="n">${t.pend}${t.N ? ` <span class="dim small">+${t.N} no follow-through</span>` : ''}</td>
       <td class="n">${t.res >= 20 ? `<b>${pct(t.acc, 0)}</b> <span class="dim small">${t.T} of ${t.res}</span>` : `<span class="dim">not quoted (${t.res} resolved)</span>`}</td><td>${t.label}</td></tr>`;
   }
   const cohTable = (title, rows, foot) => `<div class="card cohc"><h3>${title}</h3><div class="tablewrap flat"><table class="scr coh"><thead><tr><th>Group</th><th class="n">Signals</th><th class="n">Resolved</th><th class="n">Target first</th><th class="n">Invalidation first</th><th class="n">Pending</th><th class="n">Accuracy = target first ÷ resolved</th><th>Reliability</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>${foot ? `<p class="dim small" style="margin:8px 0 0">${foot}</p>` : ''}</div>`;
+  // Companies and signals behind one cohort row: what the signal was, entry price, price now, levels, outcome
+  const cohSt = { sort: 'd', asc: false, all: false };
+  function cohDetail(card, ci) {
+    const g = cohReg[ci]; let box = card.querySelector('.cohd');
+    if (!box) { box = document.createElement('div'); box.className = 'cohd'; card.appendChild(box); }
+    const TFL = { D: 'Daily', W: 'Weekly', M: 'Monthly', '1d': 'Daily', '1wk': 'Weekly', '1mo': 'Monthly' };
+    const rows = g.recs.map((r) => { const u = uniMap.get(r.s) || {}, isE = r.ir != null || r.e != null, dir = r.sd === 1 || r.sd === -1 ? r.sd : r.k === 'BEAR' ? -1 : 1;
+      const t1 = isE ? (ok(r.tr) ? r.p * r.tr : null) : r.t1, inv = isE ? (ok(r.ir) ? r.p * r.ir : null) : r.inv;
+      const now = ok(u.p) ? u.p : null, raw = ok(now) && ok(r.p) && r.p ? now / r.p - 1 : null;
+      return { r, u, isE, dir, t1, inv, now, raw, ret: ok(raw) ? raw * dir : null, s: r.s, d: r.d, p: r.p, o: r.o || (t1 == null ? 'Z' : 'P') }; });
+    const k = cohSt.sort, m = cohSt.asc ? 1 : -1;
+    rows.sort((x, y) => { const va = x[k], vb = y[k]; if (va == null && vb == null) return 0; if (va == null) return 1; if (vb == null) return -1; return (typeof va === 'string' ? va.localeCompare(vb) : va - vb) * m || x.s.localeCompare(y.s); });
+    const nCo = new Set(rows.map((x) => x.s)).size, LIM = 60, show = cohSt.all ? rows : rows.slice(0, LIM);
+    const cols = [['s', 'Stock'], ['k', 'Signal given'], ['d', 'Signal date'], ['p', 'Entry price'], ['now', 'Price now'], ['ret', 'Result so far'], ['t1', 'Target 1'], ['inv', 'Invalidation'], ['o', 'Outcome']];
+    const sig = (x) => x.isE ? `${toneBadge((EM.STATES[x.r.k] || [x.r.k])[0], x.dir === 1 ? 'bull' : 'bear')} <span class="dim small">EMA ${x.r.n} ${TFL[x.r.tf] || ''}</span>`
+      : `${toneBadge((PK[x.r.k] || [x.r.k, 'neutral'])[0], (PK[x.r.k] || [0, 'neutral'])[1])}${x.r.tf ? ` <span class="dim small">${TFL[x.r.tf] || esc(x.r.tf)}</span>` : ''}${x.r.i ? ' <span class="dim small" title="Already in this state when tracking began">start cohort</span>' : ''}`;
+    box.innerHTML = `<div class="cohd-h"><b>${esc(g.name)}</b><span class="muted small">${nCo.toLocaleString('en-IN')} ${nCo === 1 ? 'company' : 'companies'} · ${rows.length.toLocaleString('en-IN')} signal${rows.length === 1 ? '' : 's'}</span><span class="sp"></span><button class="btn sm" data-x="csv">CSV</button><button class="btn sm" data-x="close">Close</button></div>
+      ${rows.length ? `<p class="dim small" style="margin:0 0 8px">Entry price is the closing price on the signal date. Price now is the latest settled close${universe.asOf ? ' (' + esc(universe.asOf) + ')' : ''}. “Result so far” is the move from entry to now, counted in the direction of the signal: for a bearish signal a fall in price is shown as a gain. Tap a row to open the stock.</p>
+      <div class="tablewrap flat"><table class="scr cohdt"><thead><tr>${cols.map(([c, t], i) => `<th data-k="${c}" tabindex="0" class="${i >= 3 && i <= 7 ? 'n' : ''} ${cohSt.sort === c ? 'sorted' : ''}">${t}</th>`).join('')}</tr></thead><tbody>
+      ${show.map((x) => `<tr data-s="${esc(x.s)}" tabindex="0"><td><span class="sym">${esc(x.s)}</span> <span class="nm">${esc((x.u.n || '').slice(0, 26))}</span></td><td>${sig(x)}</td><td class="muted">${esc(x.d || '')}</td><td class="n">${ok(x.p) ? fmt(x.p) : NA}</td>
+        <td class="n">${ok(x.now) ? `${fmt(x.now)} <span class="dim small">${spct(x.raw)}</span>` : NA}</td><td class="n ${x.ret > 0 ? 'pos' : x.ret < 0 ? 'neg' : ''}">${ok(x.ret) ? `${spct(x.ret)} <span class="dim small">${x.ret > 0 ? 'in favour' : x.ret < 0 ? 'against' : ''}</span>` : NA}</td>
+        <td class="n">${ok(x.t1) ? fmt(x.t1) : '<span class="dim">none</span>'}</td><td class="n">${ok(x.inv) ? fmt(x.inv) : '<span class="dim">none</span>'}</td>
+        <td>${x.o === 'T' ? `<span class="pos">Target 1 reached first</span> <span class="dim small">${esc(x.r.od || '')}</span>` : x.o === 'I' ? `<span class="neg">Invalidation hit first</span> <span class="dim small">${esc(x.r.od || '')}</span>` : x.o === 'N' ? '<span class="muted">No follow-through</span>' : x.o === 'Z' ? '<span class="dim">No levels</span>' : '<span class="muted">Pending</span>'}</td></tr>`).join('')}
+      </tbody></table></div>${rows.length > show.length ? `<p style="margin:8px 0 0"><button class="btn sm" data-x="all">Show all ${rows.length.toLocaleString('en-IN')} signals</button></p>` : ''}` : '<p class="muted" style="margin:0">No signal has been logged in this group yet.</p>'}`;
+    box.querySelectorAll('tbody tr[data-s]').forEach((tr) => { tr.addEventListener('click', () => go(tr.dataset.s)); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(tr.dataset.s); }); });
+    box.querySelectorAll('th[data-k]').forEach((th) => { const f = () => { const c = th.dataset.k === 'k' ? 's' : th.dataset.k; if (cohSt.sort === c) cohSt.asc = !cohSt.asc; else { cohSt.sort = c; cohSt.asc = c === 's'; } cohDetail(card, ci); }; th.addEventListener('click', f); th.addEventListener('keydown', (e) => { if (e.key === 'Enter') f(); }); });
+    const q = (x) => box.querySelector(`[data-x="${x}"]`);
+    if (q('all')) q('all').addEventListener('click', () => { cohSt.all = true; cohDetail(card, ci); });
+    q('close').addEventListener('click', () => { box.remove(); card.querySelectorAll('tr.cohr').forEach((tr) => { tr.classList.remove('on'); tr.setAttribute('aria-expanded', 'false'); }); });
+    q('csv').addEventListener('click', () => { const c = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`, f = (v, d = 2) => (ok(v) ? v.toFixed(d) : '');
+      const out = [['Group', 'Symbol', 'Company', 'Signal', 'Timeframe', 'Signal date', 'Entry price', 'Price now', 'Price change %', 'Result in signal direction %', 'Target 1', 'Invalidation', 'Outcome', 'Outcome date'].map(c).join(',')].concat(rows.map((x) => [g.name, x.s, x.u.n || '', x.isE ? (EM.STATES[x.r.k] || [x.r.k])[0] + ' (EMA ' + x.r.n + ')' : (PK[x.r.k] || [x.r.k])[0], TFL[x.r.tf] || x.r.tf || '', x.d, f(x.p), f(x.now), f(ok(x.raw) ? x.raw * 100 : null), f(ok(x.ret) ? x.ret * 100 : null), f(x.t1), f(x.inv), { T: 'Target 1 first', I: 'Invalidation first', N: 'No follow-through', Z: 'No levels', P: 'Pending' }[x.o], x.r.od || ''].map(c).join(',')));
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([out.join('\n')], { type: 'text/csv' })); a.download = 'wavefolio-cohort.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); });
+    if (typeof fitTables === 'function') try { fitTables(); } catch { /* layout helper */ }
+  }
   async function perfCohorts(L) {
-    const el = $('#pf-coh'); if (!el) return; await emaSigLoad();
+    const el = $('#pf-coh'); if (!el) return; await emaSigLoad(); cohReg.length = 0;
     const est = { n: 0 };
     const W = L.sig.filter((r) => r.t1 != null && r.inv != null).map((r) => { const u = uniMap.get(r.s) || {}; if (r.mc == null && u.mc != null) est.n++; return Object.assign({}, r, { mc: r.mc ?? u.mc ?? null, adv: r.adv ?? u.adv ?? null }); });
     const E = emaSig.sig || [];
@@ -1540,7 +1575,7 @@
         <div class="small" style="margin-top:6px">${coh.map(([nm, x]) => `${nm}: ${x.res >= 20 ? pct(x.acc, 0) + ` of ${x.res}` : `${x.res} resolved of ${x.n}`}`).join(' · ')}</div>
         <div class="small" style="margin-top:6px">Reliability: <b>${t.label}</b></div></div>`; }).join('');
     el.innerHTML = `<h2 class="cohh">Reliability by cohort</h2>
-      <p class="muted small" style="margin:0 0 10px">Small companies stay in the research universe, but their results are shown in their own rows so they cannot quietly pull the headline number up or down. Accuracy is quoted only where 20 or more signals are resolved; pending signals are never counted as wins or losses. <b>Core-investable</b> = market cap of ₹1,000 Cr or more and ₹1 Cr or more traded per day. <b>Microcap</b> = under ₹500 Cr. <b>Multibagger research</b> = ₹100–5,000 Cr.</p>
+      <p class="muted small" style="margin:0 0 10px">Small companies stay in the research universe, but their results are shown in their own rows so they cannot quietly pull the headline number up or down. <b>Tap any row to list the companies in it</b>, with the signal each one gave, the entry price, the price now and the outcome. Accuracy is quoted only where 20 or more signals are resolved; pending signals are never counted as wins or losses. <b>Core-investable</b> = market cap of ₹1,000 Cr or more and ₹1 Cr or more traded per day. <b>Microcap</b> = under ₹500 Cr. <b>Multibagger research</b> = ₹100–5,000 Cr.</p>
       ${cohTable('Headline groups', [cohRow('<b>NeoWave setups</b>, all universe', gw.all), cohRow('NeoWave, core-investable', gw.core), cohRow('NeoWave, microcap', gw.micro), cohRow('NeoWave, multibagger research', gw.multi),
         cohRow('<b>EMA setups</b>, all universe', ge.all), cohRow('EMA, core-investable', ge.core), cohRow('EMA, microcap', ge.micro), cohRow('EMA, multibagger research', ge.multi), cohRow('EMA + NeoWave alignment', align, 'EMA setups whose wave count on the same timeframe pointed the same way that day')],
         `${est.n ? `${est.n.toLocaleString('en-IN')} NeoWave signals logged before 21 Dec 2026 did not store market cap; they are grouped by the latest market cap, which is an approximation. Records from 21 Dec onward store it on the signal day. ` : ''}EMA setups are logged from ${esc(emaSig.started || 'the next refresh')}; the first day only sets the baseline, so setups appear from the following refresh.`)}
@@ -1557,6 +1592,9 @@
         <li><b>Outcome:</b> target first, invalidation first (both on one day counts as invalidation), or no follow-through after 126 trading days. Returns are also read at 1, 5, 21, 63 and 126 trading days.</li>
         <li><b>Stored on the day:</b> price, average, distance, ATR distance, slope, volume ratio, wave stage of that timeframe, fundamentals score, market cap, traded value, market regime. Records are not rewritten later.</li>
         <li><b>Limits:</b> weekly and monthly states use the candle still forming. Costs are not in the outcome; where a net return is shown it subtracts an assumed 0.30% round trip. Free-float market cap, sector and industry are unavailable.</li></ul></details>`;
+    if (!el.dataset.w) { el.dataset.w = 1; const open = (tr) => { const card = tr.closest('.cohc'), was = tr.classList.contains('on'); $$('#pf-coh tr.cohr.on').forEach((x) => { x.classList.remove('on'); x.setAttribute('aria-expanded', 'false'); }); $$('#pf-coh .cohd').forEach((x) => x.remove()); if (was) return; tr.classList.add('on'); tr.setAttribute('aria-expanded', 'true'); cohSt.all = false; cohDetail(card, +tr.dataset.ci); const b = card.querySelector('.cohd'); if (b && b.scrollIntoView) b.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
+      el.addEventListener('click', (e) => { const tr = e.target.closest('tr.cohr'); if (tr) open(tr); });
+      el.addEventListener('keydown', (e) => { const tr = e.target.closest('tr.cohr'); if (tr && e.target === tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(tr); } }); }
     if (typeof fitTables === 'function') try { fitTables(); } catch { /* layout helper */ }
   }
 
@@ -1592,23 +1630,24 @@
       const t = perf.txt.trim().toUpperCase();
       let rows = all.filter((r) => (!perf.k || r.k === perf.k) && (!t || r.s.includes(t)));
       const dir = perf.asc ? 1 : -1, key = perf.sort;
+      if (key === 'pn') rows.forEach((r) => { r.pn = (uniMap.get(r.s) || {}).p ?? null; });
       rows.sort((a, b) => { const va = a[key], vb = b[key]; if (va == null && vb == null) return 0; if (va == null) return 1; if (vb == null) return -1; return (typeof va === 'string' ? va.localeCompare(vb) : va - vb) * dir || a.s.localeCompare(b.s); });
       const pages = Math.max(1, Math.ceil(rows.length / perf.per)); perf.page = Math.min(perf.page, pages - 1);
       const rc = (v) => `<td class="n ${v > 0 ? 'pos' : v < 0 ? 'neg' : ''}">${ok(v) ? spct(v) : '<span class="dim">pending</span>'}</td>`;
       $('#pf-rows').innerHTML = rows.slice(perf.page * perf.per, (perf.page + 1) * perf.per).map((r) => `<tr data-s="${esc(r.s)}" tabindex="0">
         <td class="fx"><span class="sym">${esc(r.s)}</span><span class="nm">${esc(((uniMap.get(r.s) || {}).n || '').slice(0, 26))}</span></td>
         <td>${toneBadge(PK[r.k][0], PK[r.k][1])}${r.i ? ' <span class="dim small" title="Already in this state when tracking began, so the real start of the setup is earlier">start cohort</span>' : ''}${r.rc ? ' <span class="dim small" title="The earlier count for this stock was invalidated, so the waves were re-counted and logged again with new levels">re-count</span>' : ''}</td>
-        <td class="muted">${esc(r.d)}</td><td class="n">${fmt(r.p)}</td>${rc(r.r1)}${rc(r.r5)}${rc(r.r21)}${rc(r.rl)}
+        <td class="muted">${esc(r.d)}</td><td class="n">${fmt(r.p)}</td><td class="n">${ok((uniMap.get(r.s) || {}).p) ? fmt(uniMap.get(r.s).p) : '<span class="dim">—</span>'}</td>${rc(r.r1)}${rc(r.r5)}${rc(r.r21)}${rc(r.rl)}
         <td class="n muted">${r.n ?? 0}</td>
         <td>${r.o === 'T' ? `<span class="pos">Target 1 hit</span> <span class="dim small">${esc(r.od)}</span>` : r.o === 'I' ? `<span class="neg">Invalidated</span> <span class="dim small">${esc(r.od)}</span>` : r.t1 == null ? '<span class="dim">No levels</span>' : '<span class="muted">Open</span>'}</td>
-        <td class="muted small">${r.x ? 'Setup ended ' + esc(r.x) : 'Still active'}</td></tr>`).join('') || '<tr><td colspan="11" class="muted" style="padding:22px">No signals match.</td></tr>';
+        <td class="muted small">${r.x ? 'Setup ended ' + esc(r.x) : 'Still active'}</td></tr>`).join('') || '<tr><td colspan="12" class="muted" style="padding:22px">No signals match.</td></tr>';
       $$('#pf-rows tr[data-s]').forEach((tr) => { tr.addEventListener('click', () => go(tr.dataset.s)); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(tr.dataset.s); }); });
       $$('#pf-head th').forEach((th) => th.classList.toggle('sorted', th.dataset.k === perf.sort));
       $('#pf-count').textContent = `${rows.length.toLocaleString('en-IN')} signals`;
       $('#pf-pg').textContent = `Page ${perf.page + 1} of ${pages}`; $('#pf-prev').disabled = perf.page === 0; $('#pf-next').disabled = perf.page >= pages - 1;
       perf._rows = rows;
     };
-    const cols = [['s', 'Stock'], ['k', 'Setup'], ['d', 'Signal date'], ['p', 'Price at signal'], ['r1', '1 day'], ['r5', '1 week'], ['r21', '1 month'], ['rl', 'Since signal'], ['n', 'Days'], ['o', 'Outcome'], ['x', 'Status']];
+    const cols = [['s', 'Stock'], ['k', 'Setup'], ['d', 'Signal date'], ['p', 'Entry price'], ['pn', 'Price now'], ['r1', '1 day'], ['r5', '1 week'], ['r21', '1 month'], ['rl', 'Since signal'], ['n', 'Days'], ['o', 'Outcome'], ['x', 'Status']];
     app.innerHTML = `
       <div class="hbar"><h1>Live performance</h1>
         <input class="hfind" id="pf-txt" type="text" placeholder="Filter by symbol…" value="${esc(perf.txt)}" aria-label="Filter by symbol">
@@ -1632,7 +1671,7 @@
         <li><b>Sample:</b> tracking began ${esc(L.started)}. Any percentage with fewer than ${MINN} observations is hidden as an insufficient sample.</li>
         <li><b>Not measured yet:</b> results by sector, by market regime and by timeframe, maximum drawdown, time in trade.</li></ul></details>
       <div class="tbar"><span id="pf-count" class="muted"></span><span class="sp"></span><button class="btn sm" id="pf-prev">‹ Prev</button><span id="pf-pg" class="muted"></span><button class="btn sm" id="pf-next">Next ›</button></div>
-      <div class="tablewrap"><table class="scr"><thead><tr id="pf-head">${cols.map(([k, t], i) => `<th data-k="${k}" class="${i >= 3 && i <= 8 ? 'n' : ''} ${i === 0 ? 'fx' : ''}" tabindex="0">${t}</th>`).join('')}</tr></thead><tbody id="pf-rows"></tbody></table></div>
+      <div class="tablewrap"><table class="scr"><thead><tr id="pf-head">${cols.map(([k, t], i) => `<th data-k="${k}" class="${i >= 3 && i <= 9 ? 'n' : ''} ${i === 0 ? 'fx' : ''}" tabindex="0">${t}</th>`).join('')}</tr></thead><tbody id="pf-rows"></tbody></table></div>
       <div class="note">This is a record of what happened after each signal, not a forecast and not investment advice. 1 week means 5 trading days and 1 month means 21 trading days after the signal date, using daily closing prices. Costs, slippage and position sizing are not included. Outcome compares the first touch of target 1 or the invalidation level using daily highs and lows; if both are touched on the same day it is counted as invalidated. A signal stops updating about three months after it was logged.</div>`;
     perfCohorts(L);
     $('#pf-txt').addEventListener('input', (e) => { perf.txt = e.target.value; perf.page = 0; draw(); });

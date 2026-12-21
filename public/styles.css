@@ -691,3 +691,10 @@ main:has(.em-list) { max-width: 1500px; }
 #emac h4 { margin-top: 12px; } .ws-2 .levels td, #ws .levels td { white-space: normal; overflow-wrap: anywhere; } .ema-t td, .ema-t th { white-space: normal; }
 .ws-of { margin-top: 0; }
 @media (max-width: 900px) { .shead.ws { grid-template-columns: minmax(0, 1fr); } .ws-hf { display: none; } .ws-2 { grid-template-columns: minmax(0, 1fr); } .ws-eg { grid-template-columns: minmax(0, 1fr); } }
+
+/* clickable cohort rows and the company list behind them */
+tr.cohr { cursor: pointer; } tr.cohr:hover td, tr.cohr:focus-visible td { background: rgba(255,255,255,.04); } tr.cohr.on td { background: rgba(124,138,255,.10); }
+.cohx { display: inline-block; color: var(--muted, #8a93a6); transition: transform .15s; } tr.cohr.on .cohx { transform: rotate(90deg); }
+.cohd { margin-top: 12px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,.10); min-width: 0; }
+.cohd-h { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 8px; } .cohd-h .sp { flex: 1; }
+.cohdt td, .cohdt th { white-space: normal; } .cohdt tbody tr { cursor: pointer; } .cohdt th { cursor: pointer; }
