@@ -112,7 +112,7 @@
   // Market-cap cohorts (Rs crore) and liquidity tiers (average daily traded value, Rs crore, 20 sessions)
   const COHORTS = [[0, 100, '₹0–100 Cr'], [100, 500, '₹100–500 Cr'], [500, 1000, '₹500–1,000 Cr'], [1000, 5000, '₹1,000–5,000 Cr'], [5000, 10000, '₹5,000–10,000 Cr'], [10000, 50000, '₹10,000–50,000 Cr'], [50000, Infinity, 'Above ₹50,000 Cr']];
   const cohort = (mc) => (mc == null || !isFinite(mc) ? -1 : COHORTS.findIndex(([a, z]) => mc >= a && mc < z));
-  const LIQ = [[50, 'High', 100], [5, 'Medium', 80], [1, 'Low', 45], [0, 'Very low', 10]]; // same grades as the stock page's risk card
+  const LIQ = [[50, 'High', 100], [5, 'Medium', 80], [1, 'Low', 40], [0, 'Very low', 10]]; // same grades as the stock page's risk card
   const liq = (adv) => (adv == null || !isFinite(adv) ? { i: -1, label: 'Unknown', score: null } : (() => { const i = LIQ.findIndex(([a]) => adv >= a); return { i, label: LIQ[i][1], score: LIQ[i][2] }; })());
   // Groups used in the performance tables. Core-investable needs both size and trading volume.
   const group = (mc, adv) => ({ core: mc >= 1000 && adv >= 1, micro: mc != null && mc < 500, multi: mc >= 100 && mc < 5000 });
