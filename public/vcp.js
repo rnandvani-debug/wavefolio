@@ -4,7 +4,7 @@
    not endorsed by him, and it has not been backtested. Daily candles only (settled closes). */
 (function (root) {
   'use strict';
-  const VERSION = 'WaveFolio VCP detector v1.2';
+  const VERSION = 'WaveFolio VCP detector v1.3';
   const sma = (b, n, end = b.length) => { if (end < n) return null; let s = 0; for (let i = end - n; i < end; i++) s += b[i].c; return s / n; };
   const avgVol = (b, n, end = b.length) => { const a = b.slice(Math.max(0, end - n), end).map((x) => x.v).filter((v) => v > 0); return a.length >= Math.min(n, 5) ? a.reduce((x, y) => x + y, 0) / a.length : null; };
 
@@ -72,7 +72,7 @@
         if (cand < 0 || b[i].h >= b[cand].h) { cand = i; continue; }
         const dCur = 1 - cur.lo / cur.hi, thr = Math.max(0.02, 0.25 * dCur);
         if (b[i].l <= b[cand].h * (1 - thr)) {
-          if (C.length > 1 && dCur <= 0.06) { cur.hi = Math.max(cur.hi, b[cand].h); if (b[cand].h >= cur.hi) cur.hiI = cand; cur.tight = (cur.tight || 1) + 1; }
+          if (C.length > 1 && dCur <= 0.06 && 1 - cur.lo / Math.max(cur.hi, b[cand].h) <= 0.08) { cur.hi = Math.max(cur.hi, b[cand].h); if (b[cand].h >= cur.hi) cur.hiI = cand; cur.tight = (cur.tight || 1) + 1; }
           else { cur = mk(cand, i); C.push(cur); }
           cand = -1;
         }

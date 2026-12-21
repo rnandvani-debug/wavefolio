@@ -6,6 +6,8 @@ import { getFundamentals, getChart, scorecard } from '../netlify/shared/yahoo.mj
 import { openLedger, updateStock, closeLedger } from './signals.mjs';
 await import('../public/neowave.js'); // attaches globalThis.NeoWave
 const NW = globalThis.NeoWave;
+await import('../public/vcp.js'); // attaches globalThis.VCP (trend template and contraction-base detector)
+const VC = globalThis.VCP, VCT = new Map();
 // chart-line audit: does any drawn line (wave path or trendline) pass through a candle body?
 import { newAudit, auditCount, auditRow } from './audit.mjs';
 const AU = newAudit();
@@ -127,6 +129,7 @@ async function one({ s, n }) {
     for (const [k, tf] of [['ww', '1wk'], ['wm', '1mo']]) { try { B[tf] = (await getChart(s, tf)).bars; R[tf] = NW.analyze(B[tf], tf); row[k] = NW.stageOf(R[tf]); } catch { row[k] = null; } }
     try { const v = NW.overall(R); row.v = { c: v.code, l: v.label, t: v.tone, a: v.align.color, m: v.method }; } catch { row.v = null; }
     try { auditLines(s, R, B); for (const tf of Object.keys(R)) { const r = R[tf]; if (r) for (const p of [r.primary, ...(r.alternates || [])]) auditCount(AU, NW, s, tf, B[tf], p); } } catch { /* audit only */ }
+    try { row.rsr = r4(VC.rsScore(ch.bars)); VCT.set(s, { tt: VC.trendTemplate(ch.bars, null), v: VC.detect(ch.bars) }); } catch (e) { row.rsr = null; }
     out.set(s, row);
     try { updateStock(ledger, s, row, ch.bars); } catch (e) { console.warn('ledger', s, e.message); }
   } catch { failed++; if (!out.has(s)) out.set(s, { s, n }); }
@@ -194,8 +197,28 @@ console.log(`Indices: ${indices.length} of ${INDICES.length} available.` + (idxF
 
 const live = new Set(list.map((x) => x.s));
 const stocks = [...out.values()].filter((x) => live.has(x.s) || LIMIT);
+// ---------- trend template, contraction base and how they fit the wave count ----------
+// Strength rank: each stock's weighted 12-month return, ranked 1 to 99 against every other stock here (our own calculation).
+let vcpStats = old.vcp || null;
+if (!FAST) {
+  const ranked = stocks.filter((x) => x.rsr != null).sort((a, b) => a.rsr - b.rsr);
+  ranked.forEach((x, i) => { x.rs = Math.max(1, Math.min(99, Math.round(((i + 0.5) / ranked.length) * 100))); });
+  for (const x of stocks) {
+    if (x.rsr == null) x.rs = null;
+    const t = VCT.get(x.s); if (!t) continue;
+    const tt = t.tt, v = t.v;
+    if (tt) { const k = tt.tests[6]; k.ok = x.rs == null ? null : x.rs >= 70; const kn = tt.tests.filter((q) => q.ok !== null); tt.pass = kn.filter((q) => q.ok).length; tt.of = kn.length; tt.all = tt.tests.every((q) => q.ok === true); }
+    x.tt = tt ? { p: tt.pass, o: tt.of, a: tt.all ? 1 : 0, f: tt.tests.map((q) => (q.ok === true ? '1' : q.ok === false ? '0' : '-')).join(''), l: tt.long200 ? 1 : 0 } : null;
+    x.vc = v && v.ok ? { st: v.state, fp: v.footprint, n: v.n, dp: v.depths.map((d) => Math.round(d * 1000) / 10), pv: r2(v.pivot), sp: r2(v.stop), rk: r4(v.risk), ds: r4(v.dist), dry: r2(v.dry), bv: r2(v.boVol), q: v.quality, w: v.base.weeks, fl: (v.flat ? 'F' : '') + (v.u200 ? 'U' : '') + (v.squat ? 'S' : '') + (v.viol ? 'V' : '') } : null;
+    const c = VC.combine(tt, v, { wd: x.wd, ww: x.ww, wm: x.wm }); x.vw = { c: c.code, l: c.label, t: c.tone };
+  }
+  const cnt = (f) => stocks.reduce((m, x) => { const k = f(x); if (k != null) m[k] = (m[k] || 0) + 1; return m; }, {});
+  vcpStats = { version: VC.VERSION, checked: stocks.filter((x) => x.tt).length, ranked: ranked.length, template: stocks.filter((x) => x.tt && x.tt.a).length, bases: stocks.filter((x) => x.vc).length,
+    states: cnt((x) => (x.vc ? x.vc.st : null)), fit: cnt((x) => (x.vw ? x.vw.c : null)), contractions: cnt((x) => (x.vc ? x.vc.n : null)) };
+  console.log('Trend template and bases:', JSON.stringify(vcpStats));
+}
 const latestD = stocks.reduce((m, x) => (x.d && x.d > m ? x.d : m), ''); if (!FAST) for (const x of stocks) auditRow(AU, x, latestD);
-const universe = { lineAudit: FAST ? (old.lineAudit || null) : LA, audit: FAST ? (old.audit || null) : AU, built: FAST && old.built ? old.built : new Date().toISOString(), published: new Date().toISOString(), total: stocks.length, peFilter: 'pe > 0', engine: NW.VERSION, stats: { updated: done, failed, skipped: kept, noData: stocks.filter((x) => x.p == null).length, peNonPositive: stocks.filter((x) => x.p != null && !(x.pe > 0)).length, indexFailed: idxFailed, indexPriceOnly: idxPriceOnly, assetFailed }, indices, stocks };
+const universe = { vcp: vcpStats, lineAudit: FAST ? (old.lineAudit || null) : LA, audit: FAST ? (old.audit || null) : AU, built: FAST && old.built ? old.built : new Date().toISOString(), published: new Date().toISOString(), total: stocks.length, peFilter: 'pe > 0', engine: NW.VERSION, stats: { updated: done, failed, skipped: kept, noData: stocks.filter((x) => x.p == null).length, peNonPositive: stocks.filter((x) => x.p != null && !(x.pe > 0)).length, indexFailed: idxFailed, indexPriceOnly: idxPriceOnly, assetFailed }, indices, stocks };
 let fno = null;
 try { fno = await fnoLots(); console.log(`F&O lots: ${fno.rows.length} stocks, months ${fno.months.join(', ')}.`); }
 catch (e) {
