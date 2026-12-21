@@ -31,7 +31,11 @@ await click('button:has-text("Weekly")'); await cap('Switch the wave view betwee
 
 await go('#/s/TCS', 'Stock page: verdict, timeframe alignment and the wave chart (TCS)', 4500);
 await scroll(MODE === 'phone' ? 700 : 450, 4, 500);
+await page.evaluate(() => { const c = document.getElementById('chartcard'); if (c) window.scrollTo({ top: c.getBoundingClientRect().top + scrollY - 70, behavior: 'smooth' }); });
+await page.waitForFunction(() => document.querySelectorAll('#chart canvas').length > 0, null, { timeout: 15000 }).catch(() => {});
+await wait(1500);
 await cap('NEoWave count with straight wave lines, EMAs, Fibonacci levels, targets and invalidation'); await wait(4000);
+await page.mouse.move(size.width * 0.35, MODE === 'phone' ? 420 : 520); await wait(1500);
 await click('#tabs button:nth-child(2)', 2500); await cap('Weekly count'); await wait(2500);
 await click('#tabs button:nth-child(3)', 2500); await cap('Monthly count'); await wait(2500);
 await click('#scen button:nth-child(2)', 2500); await cap('Alternate counts, including the classic 1-5 impulse'); await wait(3000);
