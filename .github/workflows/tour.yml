@@ -1,5 +1,7 @@
 name: Record site tour
 on: workflow_dispatch
+permissions:
+  contents: write
 jobs:
   record:
     runs-on: ubuntu-latest
@@ -10,5 +12,7 @@ jobs:
         with: { node-version: 20 }
       - run: npm i --no-save playwright@1.49.1 && npx playwright install --with-deps chromium
       - run: node scripts/video/tour.mjs desktop && node scripts/video/tour.mjs phone
-      - uses: actions/upload-artifact@v4
-        with: { name: wavefolio-tour, path: 'out/**/*.webm', retention-days: 7 }
+      - run: |
+          mkdir pub && cp out/desktop/*.webm pub/desktop.webm && cp out/phone/*.webm pub/phone.webm
+          cd pub && git init -q -b tour-video && git add . && git -c user.name=tour-bot -c user.email=tour-bot@users.noreply.github.com commit -qm "tour recordings"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" tour-video
