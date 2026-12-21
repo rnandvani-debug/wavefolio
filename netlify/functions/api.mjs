@@ -27,7 +27,7 @@ export default async (req) => {
       const bearUp = st.filter((r) => r.v && r.v.c === 'BEAR' && r.wd && r.wd.d === 1).map((r) => r.s);
       const bullDn = st.filter((r) => r.v && ['CONF', 'DEV'].includes(r.v.c) && r.wd && r.wd.d === -1).map((r) => r.s);
       const ex = (lab) => st.filter((r) => r.v && r.v.l === lab).slice(0, 8).map((r) => r.s);
-      return json({ vcp: U.vcp || null, vcpEx: { align: st.filter((r) => r.vw && r.vw.c === 'ALIGN').slice(0, 12).map((r) => r.s + ' ' + r.vc.fp + ' ' + r.vc.st), late: st.filter((r) => r.vw && r.vw.c === 'LATE').slice(0, 6).map((r) => r.s), conflict: st.filter((r) => r.vw && r.vw.c === 'CONF').slice(0, 6).map((r) => r.s) }, audit: U.audit || null, updatedStocks: U.stats && U.stats.updated, keptStocks: U.stats && U.stats.skipped, lineAudit: U.lineAudit || null, built: U.built, asOf: L.asOf, updated: L.updated, engine: U.engine || null, stocks: st.length,
+      return json({ regime: U.regime || null, advKnown: st.filter((r) => r.adv != null).length, vcp: U.vcp || null, vcpEx: { align: st.filter((r) => r.vw && r.vw.c === 'ALIGN').slice(0, 12).map((r) => r.s + ' ' + r.vc.fp + ' ' + r.vc.st), late: st.filter((r) => r.vw && r.vw.c === 'LATE').slice(0, 6).map((r) => r.s), conflict: st.filter((r) => r.vw && r.vw.c === 'CONF').slice(0, 6).map((r) => r.s) }, audit: U.audit || null, updatedStocks: U.stats && U.stats.updated, keptStocks: U.stats && U.stats.skipped, lineAudit: U.lineAudit || null, built: U.built, asOf: L.asOf, updated: L.updated, engine: U.engine || null, stocks: st.length,
         verdicts: cnt(st, (r) => (r.v ? r.v.l : 'none')), methods: Object.fromEntries(['wd', 'ww', 'wm'].map((k) => [k, cnt(st, (r) => (r[k] && r[k].c !== 'NONE' ? r[k].m || 'N' : null))])), verdictMethod: cnt(st, (r) => (r.v ? r.v.m || 'none' : null)), impulseAlt: { d: st.filter((r) => r.wd && r.wd.ia).length, w: st.filter((r) => r.ww && r.ww.ia).length, m: st.filter((r) => r.wm && r.wm.ia).length }, withCount: { d: st.filter((r) => r.wd && r.wd.c !== 'NONE').length, w: st.filter((r) => r.ww && r.ww.c !== 'NONE').length, m: st.filter((r) => r.wm && r.wm.c !== 'NONE').length, any: st.filter((r) => [r.wd, r.ww, r.wm].some((w) => w && w.c !== 'NONE')).length }, noLevelsT1: st.filter((r) => r.wd && r.wd.inv != null && r.wd.t1 == null).length,
         bearishButDailyUp: bearUp.length, bearishButDailyUpEx: bearUp.slice(0, 10), bullishButDailyDown: bullDn.length, bullishButDailyDownEx: bullDn.slice(0, 10),
         bounceEx: ex('Bounce inside a downtrend'), pullbackEx: ex('Pullback inside an uptrend'),
@@ -41,7 +41,8 @@ export default async (req) => {
       const L = await (await fetch(new URL('/data/signals.json', url.origin))).json();
       let rows = null;
       if (url.searchParams.get('row')) { try { const U = await (await fetch(new URL('/data/universe.json', url.origin))).json(); rows = (U.rows || U.stocks || []).filter((r) => want.includes(r.s)); } catch (e) { rows = { error: e.message }; } }
-      return json({ started: L.started, sig: (L.sig || []).filter((r) => want.includes(r.s)), cur: Object.fromEntries(want.map((x) => [x, (L.cur || {})[x] ?? null])), rows }, 200, 600);
+      let ema = null; try { const EL = await (await fetch(new URL('/data/ema-signals.json', url.origin))).json(); ema = { started: EL.started, sig: (EL.sig || []).filter((r) => want.includes(r.s)) }; } catch { ema = null; }
+      return json({ ema, started: L.started, sig: (L.sig || []).filter((r) => want.includes(r.s)), cur: Object.fromEntries(want.map((x) => [x, (L.cur || {})[x] ?? null])), rows }, 200, 600);
     }
     if (route === 'chart') {
       if (!SYM.test(s)) return json({ error: 'Bad symbol' }, 400);

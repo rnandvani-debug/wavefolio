@@ -8,6 +8,10 @@ await import('../public/neowave.js'); // attaches globalThis.NeoWave
 const NW = globalThis.NeoWave;
 await import('../public/vcp.js'); // attaches globalThis.VCP (trend template and contraction-base detector)
 const VC = globalThis.VCP, VCT = new Map();
+await import('../public/ema.js'); // attaches globalThis.EMAR (EMA radar)
+import { openEmaLedger, updateEma, closeEmaLedger } from './ema-signals.mjs';
+const EM = globalThis.EMAR, EMROWS = {};
+let REGIME = null; // Nifty 50 against its 200-day EMA on the data date: U = above a rising average, D = below a falling one, M = mixed
 let IXB = null; // Nifty 50 daily candles, to compare each base's depth with the market's fall
 // chart-line audit: does any drawn line (wave path or trendline) pass through a candle body?
 import { newAudit, auditCount, auditRow } from './audit.mjs';
@@ -102,6 +106,24 @@ if (process.env.URL) {
   if (!got) { console.error('Could not read the live signal ledger (' + (lastErr && lastErr.message) + '). Stopping so the ledger is not lost.'); process.exit(1); }
 }
 const ledger = openLedger(ledgerRaw);
+// EMA setup ledger and EMA radar data: same rule, they live on the published site and are read back before every build.
+const ESIG = new URL('../public/data/ema-signals.json', import.meta.url), EOUT = new URL('../public/data/ema.json', import.meta.url);
+let eRaw = null, emaOld = null;
+try { eRaw = JSON.parse(await fs.readFile(ESIG, 'utf8')); } catch { /* none in the repo */ }
+if (process.env.URL) {
+  let got = false, lastErr;
+  for (let k = 0; k < 4 && !got; k++) {
+    try {
+      const r = await fetch(process.env.URL + '/data/ema-signals.json', { headers: { 'Cache-Control': 'no-cache' } });
+      if (r.status === 404) { got = true; console.log('No EMA ledger on the live site yet: starting one.'); }
+      else if (r.ok) { const j = await r.json(); if (!Array.isArray(j.sig)) throw new Error('EMA ledger malformed'); if (!eRaw || j.sig.length >= eRaw.sig.length) eRaw = j; got = true; console.log('EMA ledger from live site:', j.sig.length, 'setups since', j.started); }
+      else throw new Error('HTTP ' + r.status);
+    } catch (e) { lastErr = e; await new Promise((res) => setTimeout(res, 3000 * (k + 1))); }
+  }
+  if (!got) { console.error('Could not read the live EMA ledger (' + (lastErr && lastErr.message) + '). Stopping so it is not lost.'); process.exit(1); }
+  try { const r = await fetch(process.env.URL + '/data/ema.json', { headers: { 'Cache-Control': 'no-cache' } }); if (r.ok) emaOld = await r.json(); } catch { /* rebuilt at the next full refresh */ }
+}
+const eledger = openEmaLedger(eRaw);
 ledger.engine = (String(NW.VERSION).match(/v([\d.]+)/) || [])[1] || null;
 
 let list;
@@ -110,7 +132,7 @@ catch (e) { console.warn('Could not fetch NSE list (' + e.message + '); keeping 
 if (LIMIT) list = list.slice(0, LIMIT);
 
 const out = new Map(prev);
-if (!FAST) { try { IXB = (await getChart('^NSEI', '1d')).bars; } catch { IXB = null; } }
+if (!FAST) { try { IXB = (await getChart('^NSEI', '1d')).bars; const x = EM.analyze(IXB, 200, '1d'); if (x.ok) REGIME = x.dist > 0 && x.sl >= 0 ? 'U' : x.dist < 0 && x.sl <= 0 ? 'D' : 'M'; } catch { IXB = null; } }
 let done = 0, kept = 0, failed = 0;
 async function one({ s, n }) {
   try {
@@ -131,6 +153,8 @@ async function one({ s, n }) {
     for (const [k, tf] of [['ww', '1wk'], ['wm', '1mo']]) { try { B[tf] = (await getChart(s, tf)).bars; R[tf] = NW.analyze(B[tf], tf); row[k] = NW.stageOf(R[tf]); } catch { row[k] = null; } }
     try { const v = NW.overall(R); row.v = { c: v.code, l: v.label, t: v.tone, a: v.align.color, m: v.method }; } catch { row.v = null; }
     try { auditLines(s, R, B); for (const tf of Object.keys(R)) { const r = R[tf]; if (r) for (const p of [r.primary, ...(r.alternates || [])]) auditCount(AU, NW, s, tf, B[tf], p); } } catch { /* audit only */ }
+    { const lb = ch.bars.slice(-20).filter((x) => x.v > 0); row.adv = lb.length >= 10 ? r2(lb.reduce((m, x) => m + x.c * x.v, 0) / lb.length / 1e7) : null; } // average daily traded value, Rs crore
+    try { const em = EM.all({ '1d': ch.bars, '1wk': B['1wk'], '1mo': B['1mo'] }); EMROWS[s] = EM.TFS.map((tf) => em[tf].map(EM.pack)); updateEma(eledger, EM, s, row, em, ch.bars, { regime: REGIME, engine: EM.VERSION }); } catch (e) { console.warn('ema', s, e.message); }
     try { row.rsr = r4(VC.rsScore(ch.bars)); VCT.set(s, { tt: VC.trendTemplate(ch.bars, null), v: VC.detect(ch.bars, IXB) }); } catch (e) { row.rsr = null; }
     out.set(s, row);
     try { updateStock(ledger, s, row, ch.bars); } catch (e) { console.warn('ledger', s, e.message); }
@@ -220,7 +244,7 @@ if (!FAST) {
   console.log('Trend template and bases:', JSON.stringify(vcpStats));
 }
 const latestD = stocks.reduce((m, x) => (x.d && x.d > m ? x.d : m), ''); if (!FAST) for (const x of stocks) auditRow(AU, x, latestD);
-const universe = { vcp: vcpStats, lineAudit: FAST ? (old.lineAudit || null) : LA, audit: FAST ? (old.audit || null) : AU, built: FAST && old.built ? old.built : new Date().toISOString(), published: new Date().toISOString(), total: stocks.length, peFilter: 'pe > 0', engine: NW.VERSION, stats: { updated: done, failed, skipped: kept, noData: stocks.filter((x) => x.p == null).length, peNonPositive: stocks.filter((x) => x.p != null && !(x.pe > 0)).length, indexFailed: idxFailed, indexPriceOnly: idxPriceOnly, assetFailed }, indices, stocks };
+const universe = { regime: FAST ? (old.regime || null) : REGIME, vcp: vcpStats, lineAudit: FAST ? (old.lineAudit || null) : LA, audit: FAST ? (old.audit || null) : AU, built: FAST && old.built ? old.built : new Date().toISOString(), published: new Date().toISOString(), total: stocks.length, peFilter: 'pe > 0', engine: NW.VERSION, stats: { updated: done, failed, skipped: kept, noData: stocks.filter((x) => x.p == null).length, peNonPositive: stocks.filter((x) => x.p != null && !(x.pe > 0)).length, indexFailed: idxFailed, indexPriceOnly: idxPriceOnly, assetFailed }, indices, stocks };
 let fno = null;
 try { fno = await fnoLots(); console.log(`F&O lots: ${fno.rows.length} stocks, months ${fno.months.join(', ')}.`); }
 catch (e) {
@@ -234,5 +258,13 @@ await fs.writeFile(OUT, JSON.stringify(universe));
 const dates = stocks.map((x) => x.d).filter(Boolean).sort();
 const L = FAST && ledgerRaw ? ledgerRaw : closeLedger(ledger, dates.length ? dates[dates.length - 1] : null);
 await fs.writeFile(SIG, JSON.stringify(L));
+// EMA radar data file and EMA ledger. A quick build republishes the live copies unchanged.
+const lastD = dates.length ? dates[dates.length - 1] : null;
+const emaFile = FAST ? (emaOld || { stale: true, rows: {} }) : { version: EM.VERSION, built: new Date().toISOString(), asOf: lastD, def: EM.DEF, periods: EM.PERIODS, tfs: EM.TFS, codes: EM.CODES, regime: REGIME,
+  cols: ['ema', 'distPct', 'atrDist', 'slopeAtr10', 'state', 'candlesSinceTouch', 'touches', 'held', 'gaveWay', 'volRatio'], rows: Object.fromEntries(Object.entries({ ...((emaOld && emaOld.rows) || {}), ...EMROWS }).filter(([k]) => live.has(k) || LIMIT)) };
+await fs.writeFile(EOUT, JSON.stringify(emaFile));
+const EL = FAST && eRaw ? eRaw : closeEmaLedger(eledger, lastD);
+await fs.writeFile(ESIG, JSON.stringify(EL));
+console.log(`EMA radar: ${Object.keys(emaFile.rows || {}).length} stocks. EMA ledger: ${EL.sig.length} setups (${EL.added || 0} new today).`);
 console.log(`Signal ledger: ${L.sig.length} signals since ${L.started}.`);
 console.log(`Universe: ${stocks.length} symbols, ${stocks.filter((x) => x.pe > 0).length} with PE > 0. Updated ${done}, skipped (time budget) ${kept}, failed ${failed}.`);

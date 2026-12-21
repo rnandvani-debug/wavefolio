@@ -143,6 +143,7 @@
     if (h === 'commodities') return indicesPage(true);
     if (h === 'fno') return fnoPage();
     if (h === 'vcp') return vcpPage();
+    if (h === 'ema') return emaPage();
     if (h === 'learn' || h.startsWith('learn/')) return window.WFLearn ? window.WFLearn.render(app, h) : aboutPage();
     if (h === 'performance') return perfPage();
     if (h === 'about') return aboutPage();
@@ -603,6 +604,184 @@
     if (!renderVCP.ix && !renderVCP.tried) { renderVCP.tried = 1; fetch('/api/chart?s=' + encodeURIComponent('^NSEI') + '&i=1d').then((r) => r.json()).then((j) => { if (j && j.bars && j.bars.length > 200) { renderVCP.ix = j.bars; if ($('#vcpc') && cleanSym(decodeURIComponent(location.hash.replace(/^#\/?s\//, ''))) === sym) { const keep = vcpNow; renderVCP(sym, A, u); vcpNow = vcpNow || keep; } } }).catch(() => {}); }
   }
 
+  // ---------- EMA Radar ----------
+  const EM = window.EMAR;
+  let emaData = null, emaSig = null;
+  const emaLoad = () => emaData ? Promise.resolve(emaData) : fetch('data/ema.json').then((r) => (r.ok ? r.json() : null)).catch(() => null).then((j) => (emaData = j && j.rows && Object.keys(j.rows).length ? j : { rows: {}, missing: true }));
+  const emaSigLoad = () => emaSig ? Promise.resolve(emaSig) : fetch('data/ema-signals.json').then((r) => (r.ok ? r.json() : null)).catch(() => null).then((j) => (emaSig = j && Array.isArray(j.sig) ? j : { sig: [], started: null }));
+  const emaOf = (s) => { const a = emaData && emaData.rows[s]; if (!a) return null; const o = {}; EM.TFS.forEach((tf, i) => { o[tf] = EM.PERIODS.map((n, k) => EM.unpack(a[i][k], n, tf)); }); return o; };
+  const EMA_DEF = { tfs: ['1wk'], ns: [100], pct: EM.DEF.pct, atr: EM.DEF.atr, nearOnly: true, grp: 'any', pos: 'any', slope: 'any', vol: false, wdir: 'any', wave: 'any', coh: 'any', liq: 'any', minAdv: '', minQ: '', minT: '', sort: 'comp', top: 10, txt: '' };
+  let emaSt = Object.assign({}, EMA_DEF, store.get('emaSt', {}));
+  const EMA_GRP = { any: null, support: ['AA', 'TA'], bounce: ['BO'], reclaim: ['RB', 'RU'], resist: ['AB', 'TB', 'BR'], breakdown: ['BK'], consol: ['CO'], conflict: ['SC'], aboveFar: ['FA'], belowFar: ['FB'] };
+  const EMA_GRPN = { any: 'Any state', support: 'Testing or approaching from above', bounce: 'Bounced from EMA', reclaim: 'Reclaimed EMA', resist: 'Testing or rejecting from below', breakdown: 'Breaking below EMA', consol: 'Consolidating around EMA', conflict: 'EMA slope conflict', aboveFar: 'Above EMA, not near', belowFar: 'Below EMA, not near' };
+  const EMA_PRESETS = [
+    ['Near 200-day EMA', { tfs: ['1d'], ns: [200] }], ['Near 100-week EMA', { tfs: ['1wk'], ns: [100] }], ['Near 21-month EMA', { tfs: ['1mo'], ns: [21] }], ['Near 50-month EMA', { tfs: ['1mo'], ns: [50] }],
+    ['Reclaiming 50-week EMA', { tfs: ['1wk'], ns: [50], grp: 'reclaim', nearOnly: false }], ['Bounced from 200-day EMA', { tfs: ['1d'], ns: [200], grp: 'bounce', nearOnly: false }],
+    ['Breaking below 21-month EMA', { tfs: ['1mo'], ns: [21], grp: 'breakdown', nearOnly: false }], ['Above rising 100-week EMA', { tfs: ['1wk'], ns: [100], pos: 'above', slope: 'rising', nearOnly: false, sort: 'dist' }],
+    ['Multi-timeframe confluence', { tfs: ['1d', '1wk', '1mo'], ns: [21, 50, 100, 200], sort: 'conf' }],
+  ];
+  const slopeW = (x) => (x.sl === 1 ? 'rising' : x.sl === -1 ? 'falling' : 'flat');
+  const emaName = (x) => `${x.n}-${EM.TFU[x.tf]} EMA`;
+  const waveDir = (w) => (!w || !w.c || w.c === 'NONE' || w.c === 'DONE' ? 0 : w.c === 'IMP' ? 0 : w.dr === 'bullish' || w.c === 'BUY' ? 1 : w.dr === 'bearish' ? -1 : 0);
+  const clamp = (v) => Math.max(0, Math.min(100, Math.round(v)));
+  // Visible ranking components, each 0 to 100 (null = not available). Liquidity caps the overall priority.
+  function emaScore(x, u, conf, hist) {
+    const w = u[TFKEY[x.tf]], wd = waveDir(w), bullCtx = x.side === 1, lq = EM.liq(u.adv);
+    const c = {
+      prox: clamp(100 * (1 - Math.abs(x.dist) / 6)), atr: clamp(100 * (1 - x.atrd / 3)),
+      slope: clamp(50 + (bullCtx ? 1 : -1) * x.slopeA * 40), vol: ok(x.vr) ? clamp(x.vr * 50) : null, conf: conf ? conf.score : 0,
+      wave: !w || !w.c || w.c === 'NONE' ? null : wd === (bullCtx ? 1 : -1) ? (w.cf === 'H' ? 90 : w.cf === 'M' ? 72 : 55) : wd === 0 ? 40 : 15,
+      fund: ok(u.q) ? clamp(u.q) : null, liq: lq.score, regime: universe.regime ? (universe.regime === 'U' ? (bullCtx ? 80 : 35) : universe.regime === 'D' ? (bullCtx ? 30 : 75) : 50) : null, hist: hist ?? null,
+    };
+    const W = { prox: 1, atr: 1.5, slope: 1, vol: 0.75, conf: 1, wave: 1.5, fund: 1.25, liq: 1.25, regime: 0.5, hist: 1 };
+    let s = 0, n = 0; for (const k in W) if (c[k] != null) { s += c[k] * W[k]; n += W[k]; }
+    c.total = n ? Math.round(s / n) : null;
+    c.pri = c.liq != null && c.liq < 45 ? 'Low (research-only: thin trading)' : c.liq == null ? 'Low (liquidity unknown)' : c.total >= 68 ? 'High' : c.total >= 52 ? 'Medium' : 'Low';
+    return c;
+  }
+  const EMA_COMP = [['prox', 'EMA proximity (%)'], ['atr', 'ATR-normalised proximity'], ['slope', 'EMA slope'], ['vol', 'Volume confirmation'], ['conf', 'Multi-timeframe confluence'], ['wave', 'NeoWave alignment'], ['fund', 'Fundamentals'], ['liq', 'Liquidity'], ['regime', 'Market-regime fit'], ['hist', 'Historical cohort reliability']];
+  function emaClass(x, u) {
+    const lq = EM.liq(u.adv), wd = waveDir(u[TFKEY[x.tf]]), q = u.q, sup = ['AA', 'TA'].includes(x.st), bnc = ['BO', 'RB', 'RU'].includes(x.st), res = ['AB', 'TB', 'BR'].includes(x.st);
+    if (!x.ok) return ['Insufficient evidence', 'neutral'];
+    if (lq.i < 0 || lq.i >= 2) return ['Research-only due to liquidity', 'neutral'];
+    if (x.st === 'BK') return ['EMA breakdown risk', 'bear'];
+    if ((sup || bnc) && wd === 1) return ['EMA + NeoWave alignment', 'bull'];
+    if ((sup || bnc) && ok(q) && q < 40) return ['Technical opportunity but weak fundamentals', 'watch'];
+    if (sup && ok(q) && q >= 70) return ['Strong fundamentals but unconfirmed technical setup', 'watch'];
+    if (bnc && ok(q) && q >= 70) return ['EMA + fundamentals alignment', 'bull'];
+    if (bnc) return ['EMA bounce developing', 'watch'];
+    if (sup) return ['EMA support watch', 'watch'];
+    if (res) return ['EMA resistance watch', 'bear'];
+    return ['Insufficient evidence', 'neutral'];
+  }
+  // Resolved-outcome tally of EMA ledger records
+  function emaTally(recs) {
+    const t = { n: recs.length, T: 0, I: 0, N: 0, pend: 0 };
+    for (const r of recs) { if (r.o === 'T') t.T++; else if (r.o === 'I') t.I++; else if (r.o === 'N') t.N++; else t.pend++; }
+    t.res = t.T + t.I; t.acc = t.res ? t.T / t.res : null; t.label = EM.sample(t.res); return t;
+  }
+  const histScore = (x, u) => { if (!emaSig || !emaSig.sig.length) return null; const ci = EM.cohort(u.mc), tk = { '1d': 'D', '1wk': 'W', '1mo': 'M' }[x.tf]; const t = emaTally(emaSig.sig.filter((r) => r.tf === tk && r.n === x.n && EM.cohort(r.mc) === ci)); return t.res >= 20 ? Math.round(t.acc * 100) : null; };
+  const cohBadge = (u) => { const i = EM.cohort(u.mc); return i < 0 ? '<span class="tag tag-fact">Cap unknown</span>' : `<span class="tag tag-fact" title="Market-cap cohort">${EM.COHORTS[i][2]}</span>`; };
+  const liqBadge = (u) => { const l = EM.liq(u.adv); return `<span class="tag ${l.i >= 2 || l.i < 0 ? 'tag-warn' : 'tag-fact'}" title="Average daily traded value, 20 sessions${ok(u.adv) ? ': ₹' + num(u.adv, 2) + ' Cr' : ''}">${l.label} liquidity</span>`; };
+
+  async function emaPage() {
+    app.innerHTML = '<div class="loading">Loading EMA Radar…</div>';
+    await uniReady; await Promise.all([emaLoad(), emaSigLoad()]);
+    document.title = 'EMA Radar · WaveFolio';
+    if (emaData.missing) { app.innerHTML = `<div class="about"><h1>EMA Radar</h1><div class="note warn"><b>Unavailable for now.</b> The EMA figures are calculated at the daily refresh (3:45 PM IST) and have not been built yet.</div></div>`; return; }
+    const stocks = (universe.stocks || []).filter((u) => emaData.rows[u.s] && ok(u.p));
+    const waves = [...new Set(stocks.flatMap((u) => [u.wd, u.ww, u.wm].map((w) => w && w.c).filter(Boolean)))].sort();
+    const save = () => store.set('emaSt', emaSt);
+    const draw = () => {
+      const o = { pct: +emaSt.pct || EM.DEF.pct, atr: +emaSt.atr || EM.DEF.atr }, t = emaSt.txt.trim().toUpperCase(), items = [];
+      for (const u of stocks) {
+        if (t && !(u.s.includes(t) || (u.n || '').toUpperCase().includes(t))) continue;
+        if (emaSt.coh !== 'any' && EM.cohort(u.mc) !== +emaSt.coh) continue;
+        const lq = EM.liq(u.adv); if (emaSt.liq !== 'any' && !(lq.i >= 0 && lq.i <= +emaSt.liq)) continue;
+        if (emaSt.minAdv !== '' && !(u.adv >= +emaSt.minAdv)) continue;
+        if (emaSt.minQ !== '' && !(u.q >= +emaSt.minQ)) continue;
+        const em = emaOf(u.s), conf = EM.confluence(em, o);
+        for (const tf of emaSt.tfs) for (const x of em[tf]) {
+          if (!emaSt.ns.includes(x.n) || !x.ok) continue;
+          const near = Math.abs(x.dist) <= o.pct || x.atrd <= o.atr; if (emaSt.nearOnly && !near) continue;
+          const g = EMA_GRP[emaSt.grp]; if (g && !g.includes(x.st)) continue;
+          if (emaSt.pos === 'above' && !(x.dist > 0)) continue; if (emaSt.pos === 'below' && !(x.dist < 0)) continue;
+          if (emaSt.pos === 'touching' && !['TA', 'TB', 'CO'].includes(x.st)) continue; if (emaSt.pos === 'crossing' && !['RB', 'RU', 'BK', 'CO'].includes(x.st)) continue;
+          if (emaSt.slope !== 'any' && slopeW(x) !== emaSt.slope) continue;
+          if (emaSt.vol && !(x.vr >= 1.3)) continue;
+          const w = u[TFKEY[tf]], wd = waveDir(w);
+          if (emaSt.wdir === 'bullish' && wd !== 1) continue; if (emaSt.wdir === 'bearish' && wd !== -1) continue; if (emaSt.wdir === 'neutral' && wd !== 0) continue;
+          if (emaSt.wave !== 'any' && !(w && w.c === emaSt.wave)) continue;
+          if (emaSt.minT !== '' && !(x.touches >= +emaSt.minT)) continue;
+          const sc = emaScore(x, u, conf, histScore(x, u));
+          items.push({ u, x, w, conf, sc, cls: emaClass(x, u), lq, hold: x.held + x.gave ? x.held / (x.held + x.gave) : null });
+        }
+      }
+      const S = { comp: (a, b) => (b.sc.liq >= 45) - (a.sc.liq >= 45) || b.sc.total - a.sc.total, dist: (a, b) => Math.abs(a.x.dist) - Math.abs(b.x.dist), atrd: (a, b) => a.x.atrd - b.x.atrd, slope: (a, b) => b.x.slopeA - a.x.slopeA, vol: (a, b) => (b.x.vr || 0) - (a.x.vr || 0),
+        conf: (a, b) => b.conf.score - a.conf.score || b.conf.n - a.conf.n, wave: (a, b) => (b.sc.wave ?? -1) - (a.sc.wave ?? -1), fund: (a, b) => (b.u.q ?? -1) - (a.u.q ?? -1), liq: (a, b) => (b.u.adv || 0) - (a.u.adv || 0),
+        hold: (a, b) => (b.hold ?? -1) - (a.hold ?? -1) || b.x.touches - a.x.touches, rr: (a, b) => ((b.w && b.w.rr) || -1) - ((a.w && a.w.rr) || -1) };
+      items.sort((a, b) => S[emaSt.sort](a, b) || a.x.atrd - b.x.atrd || a.u.s.localeCompare(b.u.s));
+      const top = items.slice(0, +emaSt.top); emaSt._rows = top;
+      const what = `${emaSt.tfs.map((t2) => EM.TFN[t2]).join(' + ')} · EMA ${emaSt.ns.join(', ')}`;
+      // transparent summary of what is on screen
+      const nAl = top.filter((i) => waveDir(i.w) === 1).length, nF = top.filter((i) => i.u.q >= 70).length, nL = top.filter((i) => i.lq.i < 0 || i.lq.i >= 2).length, maxA = top.length ? Math.max(...top.map((i) => i.x.atrd)) : null;
+      const tk = { '1d': 'D', '1wk': 'W', '1mo': 'M' }, led = (emaSig.sig || []).filter((r) => emaSt.tfs.map((x) => tk[x]).includes(r.tf) && emaSt.ns.includes(r.n));
+      const byC = EM.COHORTS.map((c, i) => [c[2], emaTally(led.filter((r) => EM.cohort(r.mc) === i))]).filter(([, t2]) => t2.res >= 20).sort((a, b) => b[1].acc - a[1].acc)[0];
+      const lt = emaTally(led);
+      $('#em-sum').innerHTML = `<b>Top ${top.length} of ${items.length} matches · ${esc(what)}</b>
+        <ul><li>${top.length ? `All ${top.length} are within ${num(maxA, 2)} ATR of the selected average${emaSt.nearOnly ? ` (zone: ${o.pct}% or ${o.atr} ATR)` : ' (distance filter off)'}` : 'No stock matches these filters today'}</li>
+        <li>${nAl} of ${top.length} have a bullish NeoWave count on the same timeframe</li><li>${nF} of ${top.length} have a fundamentals score of 70 or more</li><li>${nL} of ${top.length} are low-liquidity, research-only stocks</li>
+        <li>EMA setup record for this selection: ${lt.n} setups logged since ${esc(emaSig.started || 'today')}, ${lt.res} resolved (${lt.T} target-first, ${lt.I} invalidation-first), ${lt.pend} pending. ${byC ? `Best cohort so far: ${esc(byC[0])}, ${pct(byC[1].acc, 0)} of ${byC[1].res} resolved (${byC[1].label}).` : '<b>Reliability: Insufficient sample.</b> No cohort has 20 resolved setups yet, so no accuracy is quoted.'}</li></ul>`;
+      $('#em-list').innerHTML = top.map((it, k) => { const { u, x, w, sc, conf } = it, st = EM.STATES[x.st];
+        return `<details class="em-r"><summary>
+          <div class="em-h"><span class="em-k">${k + 1}</span><div class="em-n"><span class="sym">${esc(u.s)}</span><span class="nm">${esc((u.n || '').slice(0, 34))}</span></div>
+            <div class="em-p">₹${fmt(u.p)}${ok(u.chg) ? ` <small class="${u.chg >= 0 ? 'pos' : 'neg'}">${spct(u.chg, 2)}</small>` : ''}</div></div>
+          <div class="em-b">${toneBadge(st[0].replace('EMA', emaName(x)), st[1])}${toneBadge(it.cls[0], it.cls[1])}${conf.label ? `<span class="tag tag-inf">${esc(conf.label)}</span>` : ''}${cohBadge(u)}${liqBadge(u)}</div>
+          <div class="em-g"><div><em>${esc(emaName(x))}</em><b>₹${fmt(x.ema)}</b></div><div><em>Distance</em><b class="${x.dist >= 0 ? 'pos' : 'neg'}">${x.dist >= 0 ? '+' : ''}${num(x.dist, 2)}%</b></div><div><em>ATR distance</em><b>${num(x.atrd, 2)}</b></div>
+            <div><em>EMA slope</em><b>${slopeW(x)}</b></div><div><em>Since last touch</em><b>${x.since == null ? '—' : x.since === 0 ? 'touching now' : x.since + ' ' + EM.TFU[x.tf] + (x.since > 1 ? 's' : '')}</b></div>
+            <div><em>Earlier touches</em><b>${x.touches ? `${x.touches}: held ${x.held}, gave way ${x.gave}` : 'none'}</b></div><div><em>Volume vs 20-avg</em><b>${ok(x.vr) ? num(x.vr, 2) + '×' : '—'}</b></div>
+            <div><em>Current wave</em><b>${w && w.c && w.c !== 'NONE' ? esc(w.wl ? 'Wave ' + w.wl : w.c) : '—'}</b></div><div><em>Research priority</em><b>${esc(sc.pri.split(' (')[0])}</b></div></div>
+          <p class="em-s">${esc(EM.sentence(x))} ${x.side === 1 ? 'The average is a potential support zone, subject to confirmation.' : 'The average is a potential resistance zone, subject to confirmation.'}</p></summary>
+          <div class="em-x">
+            <div><h4>EMA context</h4><table class="levels"><tr><td>Average</td><td>${esc(EM.TFN[x.tf])} EMA ${x.n} = ₹${fmt(x.ema)}</td></tr><tr><td>Distance</td><td>${num(x.dist, 2)}% · ${num(x.atrd, 2)} ATR</td></tr><tr><td>Slope (10 candles)</td><td>${slopeW(x)} (${num(x.slopeA, 2)} ATR)</td></tr>
+              <tr><td>Touches, last ${EM.LOOKN[x.tf]}</td><td>${x.touches} (held ${x.held}, gave way ${x.gave}, unclear ${x.touches - x.held - x.gave})</td></tr><tr><td>Other averages price is near</td><td>${conf.near.filter((y) => y !== x).map((y) => EM.TFN[y.tf][0] + y.n).join(', ') || 'none'}</td></tr></table></div>
+            <div><h4>NeoWave context (${esc(EM.TFN[x.tf])})</h4>${w && w.c && w.c !== 'NONE' ? `<table class="levels"><tr><td>Pattern</td><td>${esc(w.pn || w.c)}</td></tr><tr><td>Current wave</td><td>${esc(w.wl || '—')}</td></tr><tr><td>Direction</td><td>${esc(w.dr || '—')}</td></tr><tr><td>Confidence</td><td>${{ H: 'High', M: 'Medium', L: 'Low' }[w.cf] || '—'}</td></tr><tr><td>Confirmation</td><td>${esc(w.cs || '—')}</td></tr><tr><td>Trigger</td><td>${ok(w.tr) ? fmt(w.tr) : '—'}</td></tr><tr><td>Invalidation</td><td>${ok(w.inv) ? fmt(w.inv) : '—'}</td></tr></table><p class="dim small">Alternate counts are on the stock page.</p>` : '<div class="na">No wave count on this timeframe.</div>'}</div>
+            <div><h4>Fundamental context</h4>${u.idx ? '<div class="na">Not applicable.</div>' : `<table class="levels"><tr><td>Fundamentals score</td><td>${ok(u.q) ? u.q + ' of 100' : NA}</td></tr><tr><td>PE</td><td>${ok(u.pe) ? num(u.pe) : NA}</td></tr><tr><td>ROE · ROCE</td><td>${pct(u.roe)} · ${pct(u.roce)}</td></tr><tr><td>Sales · profit growth (3y)</td><td>${pct(u.sg)} · ${pct(u.pg)}</td></tr><tr><td>Debt to equity</td><td>${ok(u.de) ? num(u.de, 2) : NA}</td></tr><tr><td>Traded value / day</td><td>${ok(u.adv) ? '₹' + num(u.adv, 2) + ' Cr' : NA}</td></tr><tr><td>Industry comparison, promoter holding, pledge</td><td>${NA}</td></tr></table>`}</div>
+            <div><h4>Ranking components</h4><table class="levels">${EMA_COMP.map(([k2, n2]) => `<tr><td>${n2}</td><td>${sc[k2] == null ? '<span class="dim">n/a</span>' : sc[k2]}</td></tr>`).join('')}<tr><td><b>Overall research priority</b></td><td><b>${esc(sc.pri)}</b>${sc.total != null ? ` <span class="dim small">(${sc.total})</span>` : ''}</td></tr></table></div>
+          </div>
+          <div class="em-a"><a class="btn" href="#/s/${encodeURIComponent(u.s)}">Open stock workspace</a></div></details>`; }).join('') || '<div class="muted" style="padding:18px 4px">No stock matches. Widen the distance zone or remove a filter.</div>';
+    };
+    const chip = (grp, v, lab, on) => `<button class="chip ${on ? 'on' : ''}" data-g="${grp}" data-v="${v}">${lab}</button>`;
+    const sel = (id, opts, cur) => `<select id="${id}">${opts.map(([v, t2]) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(t2)}</option>`).join('')}</select>`;
+    const scans = () => store.get('emaScans', []);
+    const ui = () => {
+      $('#em-f').innerHTML = `
+        <div class="em-fr"><span class="em-fl">Timeframe</span>${EM.TFS.map((tf) => chip('tf', tf, EM.TFN[tf], emaSt.tfs.includes(tf))).join('')}<span class="em-fl">EMA</span>${EM.PERIODS.map((n) => chip('n', n, n, emaSt.ns.includes(n))).join('')}
+          <span class="em-fl">Show</span>${[5, 10, 25, 50].map((n) => chip('top', n, 'Top ' + n, +emaSt.top === n)).join('')}</div>
+        <div class="em-fr"><label>Within <input id="em-pct" type="number" step="0.1" min="0.1" value="${emaSt.pct}"> %</label><label>or <input id="em-atr" type="number" step="0.05" min="0.05" value="${emaSt.atr}"> ATR</label>
+          <label class="ck"><input id="em-near" type="checkbox" ${emaSt.nearOnly ? 'checked' : ''}> only stocks inside this zone</label><label class="ck"><input id="em-vol" type="checkbox" ${emaSt.vol ? 'checked' : ''}> volume 1.3× or more</label></div>
+        <div class="em-fr"><label>State ${sel('em-grp', Object.entries(EMA_GRPN), emaSt.grp)}</label><label>Price ${sel('em-pos', [['any', 'Any position'], ['above', 'Above'], ['below', 'Below'], ['touching', 'Touching'], ['crossing', 'Crossing']], emaSt.pos)}</label>
+          <label>Slope ${sel('em-slope', [['any', 'Any slope'], ['rising', 'Rising'], ['flat', 'Flat'], ['falling', 'Falling']], emaSt.slope)}</label><label>NeoWave ${sel('em-wdir', [['any', 'Any direction'], ['bullish', 'Bullish'], ['bearish', 'Bearish'], ['neutral', 'Neutral']], emaSt.wdir)}</label>
+          <label>Wave ${sel('em-wave', [['any', 'Any wave']].concat(waves.map((w) => [w, w])), emaSt.wave)}</label></div>
+        <div class="em-fr"><label>Market cap ${sel('em-coh', [['any', 'All cohorts']].concat(EM.COHORTS.map((c, i) => [i, c[2]])), emaSt.coh)}</label><label>Liquidity ${sel('em-liq', [['any', 'Any liquidity'], [0, 'High only'], [1, 'Medium or better'], [2, 'Low or better']], emaSt.liq)}</label>
+          <label>Min traded ₹Cr/day <input id="em-adv" type="number" min="0" step="0.5" value="${emaSt.minAdv}"></label><label>Min fundamentals <input id="em-q" type="number" min="0" max="100" value="${emaSt.minQ}"></label><label>Min earlier touches <input id="em-t" type="number" min="0" value="${emaSt.minT}"></label></div>
+        <div class="em-fr"><label>Sort ${sel('em-sort', [['comp', 'Composite research priority'], ['dist', 'Distance from EMA'], ['atrd', 'ATR-normalised distance'], ['slope', 'EMA slope'], ['vol', 'Volume confirmation'], ['conf', 'Multi-timeframe confluence'], ['wave', 'NeoWave alignment'], ['fund', 'Fundamental score'], ['liq', 'Liquidity'], ['hold', 'Earlier touches that held'], ['rr', 'Risk/reward of the wave count']], emaSt.sort)}</label>
+          <input class="hfind" id="em-txt" type="text" placeholder="Filter by name or symbol…" value="${esc(emaSt.txt)}" aria-label="Filter"><button class="hbtn" id="em-save">Save scan</button><button class="hbtn" id="em-reset">Reset</button><button class="hbtn" id="em-csv">Export CSV</button></div>
+        <div class="em-fr em-pre"><span class="em-fl">Scans</span>${EMA_PRESETS.map(([n], i) => `<button class="chip" data-pre="${i}">${esc(n)}</button>`).join('')}${scans().map((s2, i) => `<button class="chip" data-my="${i}">★ ${esc(s2.name)}</button><button class="chip x" data-del="${i}" title="Delete this saved scan" aria-label="Delete saved scan">×</button>`).join('')}</div>`;
+      $$('#em-f .chip[data-g]').forEach((b) => b.addEventListener('click', () => { const g = b.dataset.g, v = b.dataset.v;
+        if (g === 'top') emaSt.top = +v; else { const key = g === 'tf' ? 'tfs' : 'ns', val = g === 'tf' ? v : +v, a = emaSt[key]; const i = a.indexOf(val); if (i >= 0) { if (a.length > 1) a.splice(i, 1); } else a.push(val); }
+        save(); ui(); draw(); }));
+      const bind = (id, key, f = (v) => v, ev = 'change') => $(id).addEventListener(ev, (e) => { emaSt[key] = e.target.type === 'checkbox' ? e.target.checked : f(e.target.value); save(); draw(); });
+      bind('#em-pct', 'pct', (v) => Math.max(0.1, +v || EM.DEF.pct), 'input'); bind('#em-atr', 'atr', (v) => Math.max(0.05, +v || EM.DEF.atr), 'input'); bind('#em-near', 'nearOnly'); bind('#em-vol', 'vol');
+      bind('#em-grp', 'grp'); bind('#em-pos', 'pos'); bind('#em-slope', 'slope'); bind('#em-wdir', 'wdir'); bind('#em-wave', 'wave'); bind('#em-coh', 'coh'); bind('#em-liq', 'liq'); bind('#em-adv', 'minAdv', (v) => v, 'input'); bind('#em-q', 'minQ', (v) => v, 'input'); bind('#em-t', 'minT', (v) => v, 'input'); bind('#em-sort', 'sort'); bind('#em-txt', 'txt', (v) => v, 'input');
+      $$('#em-f [data-pre]').forEach((b) => b.addEventListener('click', () => { emaSt = Object.assign({}, EMA_DEF, JSON.parse(JSON.stringify(EMA_PRESETS[+b.dataset.pre][1]))); save(); ui(); draw(); }));
+      $$('#em-f [data-my]').forEach((b) => b.addEventListener('click', () => { emaSt = Object.assign({}, EMA_DEF, JSON.parse(JSON.stringify(scans()[+b.dataset.my].st))); save(); ui(); draw(); }));
+      $$('#em-f [data-del]').forEach((b) => b.addEventListener('click', () => { const a = scans(); a.splice(+b.dataset.del, 1); store.set('emaScans', a); ui(); }));
+      $('#em-reset').addEventListener('click', () => { emaSt = JSON.parse(JSON.stringify(EMA_DEF)); save(); ui(); draw(); });
+      $('#em-save').addEventListener('click', () => { const name = `${emaSt.tfs.map((t2) => EM.TFN[t2][0]).join('')} EMA ${emaSt.ns.join('/')}${emaSt.grp !== 'any' ? ' · ' + EMA_GRPN[emaSt.grp] : ''}`.slice(0, 48); const a = scans().filter((s2) => s2.name !== name); const st = Object.assign({}, emaSt); delete st._rows; a.push({ name, st }); store.set('emaScans', a.slice(-12)); ui(); });
+      $('#em-csv').addEventListener('click', () => {
+        const head = ['Rank', 'Symbol', 'Name', 'Close', 'Timeframe', 'EMA period', 'EMA value', 'Distance %', 'ATR distance', 'Slope', 'State', 'Classification', 'Candles since touch', 'Earlier touches', 'Held', 'Gave way', 'Volume ratio', 'Wave', 'Wave direction', 'Fundamentals score', 'Market cap Rs Cr', 'Cohort', 'Traded value Rs Cr/day', 'Liquidity', 'Confluence', 'Priority', 'Composite', 'Data date'];
+        const lines = (emaSt._rows || []).map((it, k) => { const { u, x, w } = it, ci = EM.cohort(u.mc); return [k + 1, u.s, u.n, u.p, EM.TFN[x.tf], x.n, x.ema, x.dist, x.atrd, slopeW(x), EM.STATES[x.st][0], it.cls[0], x.since, x.touches, x.held, x.gave, x.vr, w && w.wl, w && w.dr, u.q, u.mc, ci >= 0 ? EM.COHORTS[ci][2] : '', u.adv, it.lq.label, it.conf.label, it.sc.pri, it.sc.total, emaData.asOf].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','); });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([[head.map((h) => `"${h}"`).join(','), ...lines].join('\n')], { type: 'text/csv' })); a.download = `wavefolio-ema-radar-${emaData.asOf || ''}.csv`; a.click(); });
+    };
+    app.innerHTML = `
+      <div class="hbar"><h1>EMA Radar</h1><span class="sp"></span></div>
+      <p class="muted small" style="margin:0 0 10px">${toneBadge('End of day', 'neutral')} <span class="tag tag-calc">Calculated</span> From closing candles of ${esc(emaData.asOf || '—')} (Yahoo Finance), ${num(stocks.length, 0)} stocks. Being near an average is a place to look, not a signal: a stock near an EMA may hold it or lose it.${universe.regime ? ` Market regime: Nifty 50 is ${universe.regime === 'U' ? 'above a rising' : universe.regime === 'D' ? 'below a falling' : 'mixed against its'} 200-day EMA.` : ''}</p>
+      <div class="card em-f" id="em-f"></div>
+      <div class="note em-sum" id="em-sum"></div>
+      <div id="em-list" class="em-list"></div>
+      <details class="note" style="margin-top:14px"><summary><b>Formulas, states and limits</b></summary>
+        <p><b>EMA</b> = close × k + previous EMA × (1 − k), with k = 2 ÷ (period + 1), started from the simple average of the first “period” closes.</p>
+        <p><b>Distance %</b> = ((Close − EMA) ÷ EMA) × 100. <b>ATR distance</b> = |Close − EMA| ÷ ATR, where ATR is the 14-candle average true range of the same timeframe. Both are shown because 2% is close for a volatile stock and far for a quiet one. A stock is “near” when it is inside either limit you set (default ${EM.DEF.pct}% or ${EM.DEF.atr} ATR).</p>
+        <p><b>Slope</b> = change of the EMA over the last 10 candles, in ATRs: rising above +0.3, falling below −0.3, otherwise flat.</p>
+        <p><b>Touch</b> = a candle whose range reaches the average (within a quarter ATR). An earlier touch “held” if the close then moved 1.5 ATR away on the side it came from before closing 1 ATR beyond the other side within 20 candles; it “gave way” if the opposite came first. Look-back: 12 months daily, 2 years weekly, 5 years monthly.</p>
+        <p><b>States</b> (fixed at the default zone): approaching, testing, bounced, reclaimed after breakdown, reclaimed from below, below and rejecting, breaking below, consolidating (3 or more crosses in 15 candles), slope conflict (a test from above while the average falls, or from below while it rises), not near, insufficient data. Weekly and monthly states use the candle still forming, so they can change before that candle closes.</p>
+        <p><b>Research priority</b> is the weighted average of the visible components. A stock with Low or Very low liquidity is always ranked Low, however close it is. “Historical cohort reliability” stays n/a until that average and market-cap cohort has 20 resolved setups.</p>
+        <p><b>Not available</b> (no verified source connected): sector, industry, valuation percentile, promoter pledge, surveillance status, free-float market cap. They are left out of the filters and not estimated.</p></details>
+      <div class="note">Research tool only. Not investment advice. No return or profit is guaranteed. Always verify data and use your own judgment.</div>`;
+    ui(); draw();
+  }
+
   async function indicesPage(cmd) {
     app.innerHTML = '<div class="loading">Loading…</div>';
     await uniReady;
@@ -678,6 +857,99 @@
     $$('[data-del]').forEach((b) => b.addEventListener('click', () => { alerts = alerts.filter((a) => a.id !== b.dataset.del); saveAlerts(); alertsPage(); }));
   }
 
+  // ---------- stock workspace: sticky sections ----------
+  const WS_TABS = [['ov', 'Overview'], ['tech', 'Technicals'], ['fund', 'Fundamentals'], ['ema', 'EMA Radar'], ['news', 'News & Filings'], ['perf', 'Performance'], ['audit', 'Audit']];
+  function wsTab(t, sym, A, noScroll) {
+    if (!WS_TABS.some(([k]) => k === t)) t = 'ov';
+    view.tab = t; store.set('wsTab', t);
+    $$('#ws [data-sec]').forEach((el) => { el.hidden = !el.dataset.sec.split(' ').includes(t); });
+    $$('#wsnav button').forEach((b) => { const on = b.dataset.t === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); if (on && b.scrollIntoView && !noScroll) b.scrollIntoView({ block: 'nearest', inline: 'center' }); });
+    if (t === 'tech') renderTF(sym, view.A || A); // the chart needs its real width, so it is drawn when the section is shown
+    if (t === 'perf') renderStockPerf(sym, A);
+    try { fitTables(); } catch { /* layout helper */ }
+    if (!noScroll) { const n = $('#wsnav'); if (n && n.getBoundingClientRect().top <= (parseFloat(n.style.top) || 0) + 1) n.scrollIntoView({ block: 'start' }); }
+  }
+  const dayOf = (t) => new Date(t + 19800e3).toISOString().slice(0, 10);
+  function stockEma(A) { const ch = {}; TFS.forEach((tf, i) => { const c = A.charts[i]; ch[tf] = c && !c.error ? c.bars : []; }); return EM.all(ch); }
+  function stockAdv(A) { const b = ((A.charts[0] || {}).bars || []).slice(-20).filter((x) => x.v > 0); return b.length >= 10 ? b.reduce((m, x) => m + x.c * x.v, 0) / b.length / 1e7 : null; }
+  // nearest average on each timeframe, one short line each
+  function emaLines(em) {
+    return TFS.map((tf) => { const a = em[tf].filter((x) => x.ok).sort((p, q) => p.atrd - q.atrd)[0]; if (!a) return `<div><em>${EM.TFN[tf]}</em><b class="dim">Insufficient data</b></div>`;
+      return `<div><em>${EM.TFN[tf]} · nearest EMA ${a.n}</em><b>${num(a.atrd, 2)} ATR ${a.dist >= 0 ? 'above' : 'below'}, ${slopeW(a)}</b><span class="dim small">${esc(EM.STATES[a.st][0])}</span></div>`; }).join('');
+  }
+  function renderWorkspace(sym, A, u, daily, isIdx, kind) {
+    const em = stockEma(A), conf = EM.confluence(em), adv = isIdx && kind !== 'etf' ? null : stockAdv(A), lq = EM.liq(adv), ci = EM.cohort(u.mc), o = A.overall;
+    const src = A.res[o.from] || TFS.map((t) => A.res[t]).find((r) => !r.error), p = src && src.primary, lv = p && p.check && p.check.ok ? p.levels : {};
+    const fr = freshness(daily), nb = TFS.map((t, i) => `${NW.TF[t].name} ${A.charts[i] && A.charts[i].bars ? A.charts[i].bars.length : 0}`).join(' · ');
+    const F = (l, v, cls = '') => `<div class="${cls}"><em>${l}</em><b>${v}</b></div>`;
+    const facts = [
+      F('NSE symbol', esc(sym)), F('Sector', `<span class="js-sec">${isIdx ? 'Not applicable' : NA}</span>`), F('Industry', `<span class="js-ind">${isIdx ? 'Not applicable' : NA}</span>`),
+      F('Market cap', ok(u.mc) ? '₹' + num(u.mc, 0) + ' Cr' : isIdx ? 'Not applicable' : NA), F('Market-cap cohort', ci >= 0 ? EM.COHORTS[ci][2] : isIdx ? 'Not applicable' : NA), F('Free-float market cap', isIdx ? 'Not applicable' : NA),
+      F('Liquidity', ok(adv) ? `${lq.label} <span class="dim small">₹${num(adv, adv < 10 ? 2 : 0)} Cr/day</span>` : isIdx ? 'Not applicable' : NA), F('Data quality', `${esc(fr.k)} <span class="dim small">candles: ${nb}</span>`),
+    ].join('');
+    const hf = $('#wsfacts'); if (hf) hf.innerHTML = facts;
+    const es = $('#emastrip'); if (es) es.innerHTML = `<div class="ws-el"><span class="eyebrow">EMA status</span>${conf.label ? `<span class="tag tag-inf">${esc(conf.label)}</span>` : '<span class="dim small">price is not near any of the 12 averages</span>'}</div><div class="ws-eg">${emaLines(em)}</div>`;
+    const mon = (o.change || []).slice(0, 4);
+    const ov = $('#ovc'); if (ov) ov.innerHTML = `<h3>Overview</h3>
+      <div class="ws-facts ws-of">${facts}</div>
+      <div class="ws-2">
+        <div><h4>Verdict in one place</h4><table class="levels">
+          <tr><td>Research verdict</td><td>${toneBadge(o.label, o.tone)}</td></tr><tr><td>Timeframe alignment</td><td>${esc(o.align.label)}</td></tr>
+          <tr><td>Primary trigger</td><td>${ok(lv.trigger) && p && !p.stage1 ? fmt(lv.trigger) + ` <span class="dim small">${esc(src.name || '')}</span>` : p && p.stage1 ? 'Already confirmed' : NA}</td></tr>
+          <tr><td>Invalidation</td><td>${ok(lv.invalidation) ? fmt(lv.invalidation) + ` <span class="dim small">${esc(src.name || '')}</span>` : NA}</td></tr></table>
+          <h4 style="margin-top:14px">What to monitor next</h4>${mon.length ? `<ul class="vc-n">${mon.map((m) => `<li>${esc(m)}</li>`).join('')}</ul>` : `<div class="na">Nothing specific: no active count with levels.</div>`}</div>
+        <div><h4>Key fundamentals</h4>${isIdx ? '<div class="na">Not applicable to an index, commodity or fund.</div>' : `<table class="levels">
+          <tr><td>Fundamentals score</td><td>${ok(u.q) ? u.q + ' of 100' : NA}</td></tr><tr><td>PE</td><td>${ok(u.pe) ? num(u.pe) : NA}</td></tr><tr><td>ROE · ROCE</td><td>${pct(u.roe)} · ${pct(u.roce)}</td></tr>
+          <tr><td>Sales · profit growth, 3 years</td><td>${pct(u.sg)} · ${pct(u.pg)}</td></tr><tr><td>Debt to equity</td><td>${ok(u.de) ? num(u.de, 2) : NA}</td></tr></table>`}
+          <h4 style="margin-top:14px">Latest material event</h4><div id="ovnews" class="small muted">${isIdx ? 'Not applicable.' : 'Loading the latest headline…'}</div></div>
+      </div>`;
+    // EMA Radar section for this stock
+    const ec = $('#emac'); if (ec) {
+      const row = (x) => (!x.ok ? `<tr><td>EMA ${x.n || ''}</td><td colspan="6" class="dim">Insufficient data${x.need ? ` (needs ${x.need} candles, has ${x.have})` : ''}</td></tr>`
+        : `<tr><td><b>EMA ${x.n}</b></td><td class="n">${fmt(x.ema)}</td><td class="n ${x.dist >= 0 ? 'pos' : 'neg'}">${x.dist >= 0 ? '+' : ''}${num(x.dist, 2)}%</td><td class="n">${num(x.atrd, 2)}</td><td>${slopeW(x)}</td><td>${toneBadge(EM.STATES[x.st][0], EM.STATES[x.st][1])}</td><td>${x.touches ? `${x.touches}: held ${x.held}, gave way ${x.gave}` : 'none'}${x.since != null ? ` <span class="dim small">last ${x.since === 0 ? 'now' : x.since + ' ago'}</span>` : ''}</td></tr>`);
+      const nearS = conf.near.slice().sort((p2, q2) => p2.atrd - q2.atrd).slice(0, 3);
+      ec.innerHTML = `<h3>EMA Radar · ${esc(sym)}</h3>
+        <p class="small" style="margin:0 0 8px">${conf.label ? `<span class="tag tag-inf">${esc(conf.label)}</span> ` : ''}${nearS.length ? nearS.map((x) => esc(EM.sentence(x))).join(' ') + ' An average is a potential support or resistance zone, subject to confirmation.' : 'Price is not near any of the twelve averages (default zone: 1.5% or 0.75 ATR).'}</p>
+        ${TFS.map((tf) => `<h4>${EM.TFN[tf]}</h4><div class="tablewrap flat"><table class="scr ema-t"><thead><tr><th>Average</th><th class="n">Value</th><th class="n">Distance %</th><th class="n">ATR distance</th><th>Slope</th><th>State</th><th>Touches, last ${EM.LOOKN[tf]}</th></tr></thead><tbody>${em[tf].map(row).join('')}</tbody></table></div>`).join('')}
+        <p class="dim small" style="margin:8px 0 0"><span class="tag tag-calc">Calculated</span> Distance % = (Close − EMA) ÷ EMA × 100. ATR distance = |Close − EMA| ÷ 14-candle ATR of that timeframe. Calculated in your browser from the candles on this page (${esc(EM.VERSION)}). <a href="#/ema">Open the EMA Radar for all stocks</a></p>`;
+    }
+    wsSticky();
+    return { em, conf, adv };
+  }
+  // the section bar sticks just under the site header where that header is itself sticky (desktop), and at the very top on phones
+  function wsSticky() { const n = $('#wsnav'), tp = $('.top'); if (!n) return; const h = tp && getComputedStyle(tp).position === 'sticky' ? tp.offsetHeight : 0; n.style.top = h + 'px'; n.style.scrollMarginTop = h + 'px'; }
+  window.addEventListener('resize', () => wsSticky());
+  // this stock's own signal history, with a replay of what the chart looked like on the signal day
+  async function renderStockPerf(sym, A) {
+    const el = $('#sperf'); if (!el || el.dataset.done === sym) return; el.dataset.done = sym;
+    el.innerHTML = '<h3>Signal history</h3><div class="muted">Loading…</div>';
+    let j; try { j = await getJSON(`${API}/signals?s=${encodeURIComponent(sym)}`); } catch (e) { el.dataset.done = ''; el.innerHTML = `<h3>Signal history</h3><div class="note">Signal log: ${NA} (${esc(e.message)}).</div>`; return; }
+    const W = (j.sig || []).slice().sort((a, b) => b.d.localeCompare(a.d)), E = ((j.ema && j.ema.sig) || []).slice().sort((a, b) => b.d.localeCompare(a.d));
+    const tw = emaTally(W.filter((r) => r.t1 != null && r.inv != null)), te = emaTally(E);
+    const line = (name, t) => `<tr><td>${name}</td><td class="n">${t.n}</td><td class="n pos">${t.T}</td><td class="n neg">${t.I}</td><td class="n">${t.pend}</td><td>${t.res >= 20 ? pct(t.acc, 0) + ` of ${t.res}` : `not quoted (${t.res} resolved)`}</td></tr>`;
+    const rc = (v) => `<td class="n ${v > 0 ? 'pos' : v < 0 ? 'neg' : ''}">${ok(v) ? spct(v) : '<span class="dim">pending</span>'}</td>`;
+    const out = (r) => (r.o === 'T' ? '<span class="pos">Target first</span>' : r.o === 'I' ? '<span class="neg">Invalidation first</span>' : r.o === 'N' ? 'No follow-through' : '<span class="dim">Pending</span>');
+    const TFL = { D: 'Daily', W: 'Weekly', M: 'Monthly' };
+    const byTf = ['D', 'W', 'M'].map((tf) => line(`Wave setups from the ${TFL[tf].toLowerCase()} count`, emaTally(W.filter((r) => r.tf === tf && r.t1 != null && r.inv != null)))).join('');
+    el.innerHTML = `<h3>Signal history · ${esc(sym)}</h3>
+      <div class="tablewrap flat"><table class="scr"><thead><tr><th>Group</th><th class="n">Signals</th><th class="n">Target first</th><th class="n">Invalidation first</th><th class="n">Pending</th><th>Accuracy</th></tr></thead><tbody>${line('<b>NeoWave research signals</b>', tw)}${byTf}${line('<b>EMA setups</b>', te)}</tbody></table></div>
+      <p class="dim small" style="margin:6px 0 12px">One stock rarely has enough resolved signals for a meaningful percentage, so accuracy is quoted only from 20 resolved. Pending signals are not counted as wins or losses. Wave log since ${esc(j.started || '—')}; EMA log since ${esc((j.ema && j.ema.started) || 'the next refresh')}.</p>
+      <h4>NeoWave signals</h4>${W.length ? `<div class="tablewrap flat"><table class="scr"><thead><tr><th>Date</th><th>Setup</th><th class="n">Price</th><th class="n">1 day</th><th class="n">1 week</th><th class="n">1 month</th><th class="n">Since</th><th>Outcome</th><th>Replay</th></tr></thead><tbody>${W.map((r) => `<tr><td class="muted">${esc(r.d)}</td><td>${esc((PK[r.k] || [r.k])[0])}${r.i ? ' <span class="dim small">start cohort</span>' : ''}</td><td class="n">${fmt(r.p)}</td>${rc(r.r1)}${rc(r.r5)}${rc(r.r21)}${rc(r.rl)}<td>${r.t1 == null ? '<span class="dim">no levels</span>' : out(r)}</td><td><button class="btn sm" data-replay="${esc(r.d)}">Replay</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="na">No research signal has been logged for this stock.</div>'}
+      <h4 style="margin-top:14px">EMA setups</h4>${E.length ? `<div class="tablewrap flat"><table class="scr"><thead><tr><th>Date</th><th>Setup</th><th class="n">Price</th><th class="n">ATR dist.</th><th class="n">5 days</th><th class="n">21 days</th><th class="n">63 days</th><th class="n">Worst move against</th><th>Outcome</th><th>Replay</th></tr></thead><tbody>${E.map((r) => `<tr><td class="muted">${esc(r.d)}</td><td>${esc(EM.STATES[r.k][0].replace('EMA', TFL[r.tf] + ' EMA ' + r.n))}</td><td class="n">${fmt(r.p)}</td><td class="n">${num(r.ad, 2)}</td>${rc(r.r5)}${rc(r.r21)}${rc(r.r63)}<td class="n neg">${ok(r.dd) ? pct(r.dd, 1) : '—'}</td><td>${out(r)}</td><td><button class="btn sm" data-replay="${esc(r.d)}">Replay</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="na">No EMA setup has been logged for this stock yet. Logging began with the EMA Radar; setups are written from the following refresh onward.</div>'}
+      <p class="dim small" style="margin:10px 0 0">Replay redraws the chart using only candles up to the signal date, with today’s engine version. It shows what the data looked like then; it cannot restore an older engine’s exact count.</p>`;
+    $$('#sperf [data-replay]').forEach((b) => b.addEventListener('click', () => startReplay(sym, A, b.dataset.replay)));
+    try { fitTables(); } catch { /* layout helper */ }
+  }
+  function startReplay(sym, A, date) {
+    const charts = A.charts.map((c) => (c.error ? c : Object.assign({}, c, { bars: c.bars.filter((x) => dayOf(x.t) <= date) }))), res = {};
+    charts.forEach((c, k) => { const tf = TFS[k]; try { res[tf] = c.error ? A.res[tf] : c.bars.length >= 60 ? NW.analyze(c.bars, tf) : { error: 'Not enough history on that date', name: NW.TF[tf].name, interval: tf }; } catch (e) { res[tf] = { error: e.message, name: NW.TF[tf].name, interval: tf }; } });
+    let overall; try { overall = NW.overall(res); } catch { overall = A.overall; }
+    view.A = { charts, res, overall }; view.replay = date; view.scen = 0;
+    if (res[view.tf].error) view.tf = TFS.find((t) => !res[t].error) || view.tf;
+    wsTab('tech', sym, A);
+    const bar = $('#replaybar'); if (bar) { bar.hidden = false; bar.innerHTML = `<b>Replay: chart as of the close of ${esc(date)}.</b> Later candles are hidden and the count is recalculated on the earlier data with today’s engine. <button class="btn sm" id="rp-x">Back to today</button>`; $('#rp-x').addEventListener('click', () => { view.A = null; view.replay = null; bar.hidden = true; renderTF(sym, A); }); }
+  }
+
   // ---------- stock page ----------
   const view = { tf: prefs.tf, scen: 0, ov: Object.assign({ labels: true, swings: true, cloud: false, ma: true, vol: true, fib: true, levels: true }, store.get('overlays', {})), log: null };
   const scenarios = (r) => [r.primary, ...(r.alternates || [])].filter(Boolean);
@@ -703,7 +975,7 @@
     evalAlerts(sym, daily.price, daily.marketTime || daily.lastBar);
     const changes = recordAudit(sym, A);
     app.innerHTML = `
-      <div class="shead">
+      <div class="shead ws">
         <div>
           <h1>${esc(name)}</h1>
           <div class="sub">${kind === 'cmd' ? `Commodity · global futures contract <b class="mono">${esc(sym)}</b> · price in US dollars, not the MCX rupee price` : kind === 'etf' ? `ETF on NSE · <b class="mono">${esc(sym)}</b> · ${esc(u.g || '')} · price in rupees per unit` : isIdx ? `Index${u.g ? ' · ' + esc(u.g) : ''} · <b class="mono">${esc(sym)}</b> · values are index points, not rupees` : `NSE: <b class="mono">${esc(sym)}</b> · <span id="secind">Sector and industry: ${NA}</span>${ok(u.mc) ? ` · Market cap ₹${num(u.mc, 0)} Cr <span class="dim">(list data)</span>` : ''}`}</div>
@@ -713,13 +985,19 @@
           ${p52 != null ? `<div class="range52"><div class="bar"><div class="dot" style="left:calc(${(p52 * 100).toFixed(1)}% - 2px)"></div></div><div class="lbl"><span>52w low ${fmt(lo)}</span><span>52w high ${fmt(hi)}</span></div></div>` : ''}
           <div class="actions"><button class="btn" id="star">${watch.has(sym) ? '★ In watchlist' : '☆ Add to watchlist'}</button><button class="btn" id="mkalert">Create alert</button></div>
           <div id="alertbox" hidden></div>
+          <div class="ws-facts ws-hf" id="wsfacts"></div>
         </div>
         <div class="card verdict" id="verdict"></div>
       </div>
       ${short.length ? `<div class="note warn">Not enough price history for: ${short.map((t) => NW.TF[t].name).join(', ')} (${esc(A.res[short[0]].error)}). This is normal for a recently listed stock. Those timeframes are left out of the verdict.</div>` : ''}
       <div class="align al-${A.overall.align.color}" id="align"><b>${A.overall.align.color === 'green' ? '●' : A.overall.align.color === 'red' ? '▲' : '◆'} ${esc(A.overall.align.label)}</b><span>${esc(A.overall.align.text)}</span></div>
-      <div class="tfsum" id="tfsum"></div>
-      <div class="main2">
+      <div class="card ws-ema" id="emastrip"></div>
+      <nav class="wsnav" id="wsnav" role="tablist" aria-label="Stock sections">${WS_TABS.map(([k, t]) => `<button role="tab" data-t="${k}">${esc(t)}</button>`).join('')}</nav>
+      <div id="ws">
+      <div class="card" id="ovc" data-sec="ov"></div>
+      <div class="note warn" id="replaybar" data-sec="tech" hidden></div>
+      <div class="tfsum" id="tfsum" data-sec="ov tech"></div>
+      <div class="main2" data-sec="tech">
         <div class="card" id="chartcard">
           <div class="charthead">
             <div class="tabs" id="tabs" role="tablist">${TFS.map((t) => `<button role="tab" data-t="${t}" ${A.res[t].error ? 'disabled' : ''}>${NW.TF[t].name}</button>`).join('')}</div>
@@ -745,36 +1023,46 @@
           <div class="card" id="risk"></div>
         </div>
       </div>
-      <div class="card" id="vcpc" style="margin-top:16px"></div>
-      ${isIdx ? '' : `<div class="row3 pn"><div class="card" id="about"><h3>About the company</h3><div class="muted">Loading…</div></div><div class="card" id="news"><h3>News</h3><div class="muted">Loading…</div></div></div>`}
-      <div class="card" id="rules" style="margin-top:16px"></div>
-      <div class="row3">
-        <div class="card" id="pivots"></div>
-        <div class="card" id="notes"></div>
-      </div>
-      <div class="card" id="fund" style="margin-top:16px"><h3>Fundamentals</h3><div class="muted">Loading…</div></div>
-      <div class="row3">
-        <div class="card" id="audit"></div>
-        <div class="card" id="filings"><h3>Filings, concalls and order book</h3>
-          <p class="muted small" style="margin-top:0">No verified source is connected for concall summaries, management guidance, order book, shareholding, corporate actions or bulk deals, so none are shown. Use the official pages:</p>
+      <div class="card" id="vcpc" style="margin-top:16px" data-sec="tech"></div>
+      <div class="card" id="rules" style="margin-top:16px" data-sec="tech"></div>
+      <div class="card" id="pivots" style="margin-top:16px" data-sec="tech"></div>
+      ${isIdx ? '' : `<div class="card" id="about" data-sec="fund"><h3>About the company</h3><div class="muted">Loading…</div></div>`}
+      <div class="card" id="fund" style="margin-top:16px" data-sec="fund"><h3>Fundamentals</h3><div class="muted">Loading…</div></div>
+      <div class="card" style="margin-top:16px" data-sec="fund"><h3>Not available on WaveFolio</h3>
+        <p class="muted small" style="margin:0">No verified source is connected for these, so they are left empty and not estimated: industry and peer comparison, historical valuation bands, ownership and shareholding pattern, promoter pledge, governance flags, corporate actions, and sector-specific ratios such as NIM and NPA for banks. The official exchange pages are linked under News &amp; Filings.</p></div>
+      <div class="card" id="emac" data-sec="ema"></div>
+      ${isIdx ? '' : `<div class="card" id="news" data-sec="news"><h3>News</h3><div class="muted">Loading…</div></div>`}
+      <div class="card" id="filings" style="margin-top:16px" data-sec="news"><h3>Filings, concalls and order book</h3>
+          <p class="muted small" style="margin-top:0">No verified source is connected for exchange filings, earnings dates, concall summaries, management guidance, order book totals, shareholding, corporate actions or bulk deals, so none are shown and no materiality is judged. Use the official pages:</p>
           <div class="links">
             <a target="_blank" rel="noopener" href="https://www.nseindia.com/get-quotes/equity?symbol=${encodeURIComponent(sym)}">NSE quote and filings</a>
             <a target="_blank" rel="noopener" href="https://www.bseindia.com/corporates/ann.html">BSE announcements</a>
             <a target="_blank" rel="noopener" href="https://www.screener.in/company/${encodeURIComponent(sym)}/consolidated/">Screener.in (concall documents)</a>
             <a target="_blank" rel="noopener" href="https://www.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(sym)}">TradingView chart</a>
           </div>
-        </div>
+      </div>
+      <div class="card" id="sperf" data-sec="perf"></div>
+      <div class="card" id="audit" data-sec="audit"></div>
+      <div class="card" id="notes" style="margin-top:16px" data-sec="audit"></div>
+      <div class="card" style="margin-top:16px" data-sec="audit"><h3>Sources, versions and gaps</h3>
+        <table class="levels"><tr><td>Prices and volume</td><td>Yahoo Finance, settled closes, last candle ${dt(daily.lastBar)}</td></tr>
+        <tr><td>Wave engine</td><td>${esc(NW.VERSION)}</td></tr><tr><td>VCP detector</td><td>${esc(window.VCP ? window.VCP.VERSION : '—')}</td></tr><tr><td>EMA radar</td><td>${esc(EM.VERSION)}</td></tr>
+        <tr><td>Fundamentals</td><td>Yahoo Finance statements, calculated by WaveFolio</td></tr><tr><td>News</td><td>Google News India and Yahoo Finance headlines</td></tr>
+        <tr><td>Missing</td><td>Free-float market cap, filings, ownership, pledge, peers, concalls</td></tr></table>
+        <p class="dim small" style="margin:8px 0 0">Your notes, watchlist and alerts are your own assumptions and stay in this browser. <a href="#/sources">All data sources</a></p></div>
       </div>`;
     $('#star').addEventListener('click', (e) => { watch.has(sym) ? watch.delete(sym) : watch.add(sym); saveWatch(); e.target.textContent = watch.has(sym) ? '★ In watchlist' : '☆ Add to watchlist'; });
     $('#mkalert').addEventListener('click', () => alertBox(sym, A, daily));
-    $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !b.disabled) { view.tf = b.dataset.t; view.scen = 0; view.log = null; renderTF(sym, A); } });
-    $('#scen').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { view.scen = +b.dataset.k; renderTF(sym, A); } });
-    $$('[data-ov]').forEach((c) => c.addEventListener('change', () => { view.ov[c.dataset.ov] = c.checked; store.set('overlays', view.ov); renderTF(sym, A, true); }));
-    $('#tg-log').addEventListener('change', (e) => { view.log = e.target.checked; renderTF(sym, A, true); });
-    $('#c-reset').addEventListener('click', () => renderTF(sym, A));
+    $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !b.disabled) { view.tf = b.dataset.t; view.scen = 0; view.log = null; renderTF(sym, view.A || A); } });
+    $('#scen').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { view.scen = +b.dataset.k; renderTF(sym, view.A || A); } });
+    $$('[data-ov]').forEach((c) => c.addEventListener('change', () => { view.ov[c.dataset.ov] = c.checked; store.set('overlays', view.ov); renderTF(sym, view.A || A, true); }));
+    $('#tg-log').addEventListener('change', (e) => { view.log = e.target.checked; renderTF(sym, view.A || A, true); });
+    $('#c-reset').addEventListener('click', () => renderTF(sym, view.A || A));
     $('#c-full').addEventListener('click', () => { const el = $('#chartcard'); if (document.fullscreenElement) document.exitFullscreen(); else if (el.requestFullscreen) el.requestFullscreen(); });
     $('#c-png').addEventListener('click', () => { if (!activeChart) return; const cv = activeChart.takeScreenshot(), a = document.createElement('a'); a.href = cv.toDataURL('image/png'); a.download = `${sym}-${view.tf}-wavefolio.png`; a.click(); });
-    renderVCP(sym, A, u); renderTFSummary(sym, A); renderTF(sym, A); renderVerdict(A, null, daily); renderAudit(sym, A, changes);
+    view.A = null; view.replay = null; const WS = renderWorkspace(sym, A, u, daily, isIdx, kind); renderVCP(sym, A, u); renderTFSummary(sym, A); renderTF(sym, A); renderVerdict(A, null, daily); renderAudit(sym, A, changes);
+    $('#wsnav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) wsTab(b.dataset.t, sym, A); });
+    wsTab(store.get('wsTab', 'ov'), sym, A, true);
     if (kind) {
       $('#fund').innerHTML = `<h3>Fundamentals</h3><div class="note">${kind === 'cmd' ? 'This is a commodity price, so there are no company financials. The chart is the front-month futures contract in US dollars; when one contract expires and the next takes over, the price can show a small jump that is not a real move. Indian (MCX) prices also depend on the rupee and import duty.' : 'This is an exchange-traded fund, so there are no company financials. Its price follows the metal or index it holds, less costs. Expense ratio, tracking difference and NAV are ' + NA + ' here: no verified source is connected.'}</div>`;
       const fl = $('#filings'); if (fl) fl.innerHTML = kind === 'cmd' ? `<h3>Official pages</h3><div class="links"><a target="_blank" rel="noopener" href="https://www.mcxindia.com/market-data/market-watch">MCX market watch (rupee prices)</a><a target="_blank" rel="noopener" href="https://www.cmegroup.com/markets/metals.html">CME Group (contract details)</a></div>` : `<h3>Official pages</h3><div class="links"><a target="_blank" rel="noopener" href="https://www.nseindia.com/get-quotes/equity?symbol=${encodeURIComponent(sym)}">NSE quote</a><a target="_blank" rel="noopener" href="https://www.nseindia.com/market-data/exchange-traded-funds-etf">NSE list of ETFs</a></div>`;
@@ -834,7 +1122,7 @@
         <button class="linkbtn" data-t="${t}">View full count →</button>
       </div>`;
     }).join('');
-    $$('.tfcard[data-t]').forEach((c) => { const f = () => { view.tf = c.dataset.t; view.scen = 0; view.log = null; renderTF(sym, A); $('#chartcard').scrollIntoView({ behavior: 'smooth', block: 'start' }); }; c.addEventListener('click', f); c.addEventListener('keydown', (e) => { if (e.key === 'Enter') f(); }); });
+    $$('.tfcard[data-t]').forEach((c) => { const f = () => { view.tf = c.dataset.t; view.scen = 0; view.log = null; renderTF(sym, view.A || A); $('#chartcard').scrollIntoView({ behavior: 'smooth', block: 'start' }); }; c.addEventListener('click', f); c.addEventListener('keydown', (e) => { if (e.key === 'Enter') f(); }); });
   }
 
   function renderVerdict(A, f, daily) {
@@ -1186,6 +1474,8 @@
       ${orders.length ? `<ul class="nlist">${orders.slice(0, 5).map((x) => `<li><a target="_blank" rel="noopener" href="${esc(x.link)}">${esc(x.title)}</a><span class="dim small">${esc(x.publisher || '')} · ${istTime(x.t)}</span></li>`).join('')}</ul>` : '<p class="small dim">No order-related headlines found.</p>'}
       <p class="dim small prov">Profile: Yahoo Finance${pr && pr.fetchedAt ? ', fetched ' + dt(pr.fetchedAt, true) : ''}. Holding figures are as Yahoo classifies them and may not match the NSE shareholding pattern exactly.</p>`;
     const si = $('#secind'); if (si && pr && (pr.sector || pr.industry)) si.textContent = [pr.sector, pr.industry].filter(Boolean).join(' · ');
+    if (pr && pr.sector) $$('.js-sec').forEach((e) => { e.textContent = pr.sector; }); if (pr && pr.industry) $$('.js-ind').forEach((e) => { e.textContent = pr.industry; });
+    const on = $('#ovnews'); if (on) on.innerHTML = news.length ? `<a target="_blank" rel="noopener" href="${esc(news[0].link)}">${esc(news[0].title)}</a> <span class="dim small">${esc(news[0].publisher || '')} · ${istTime(news[0].t)}</span><div class="dim small">Newest headline of the last 30 days. WaveFolio does not judge how material it is.</div>` : 'No headline in the last 30 days.';
     const bm = $('#bmore'); if (bm) bm.addEventListener('click', () => { $('.bshort', ab).hidden = true; $('.bfull', ab).hidden = false; });
     // News
     const recent = news.filter((x) => Date.now() - x.t < 3 * 864e5);
@@ -1218,6 +1508,58 @@
   // ---------- live performance ----------
   const PK = { CONF: ['Confirmed bullish structure', 'buy'], DEV: ['Bullish setup developing', 'bull'], BEAR: ['Bearish structure', 'bear'] };
   const perf = { k: '', newOnly: false, txt: '', sort: 'd', asc: false, page: 0, per: 50 };
+  // ---------- cohort reliability: NeoWave signals and EMA setups, never mixed invisibly ----------
+  const COST_RT = 0.003; // assumed round-trip cost and slippage (0.30%), disclosed wherever a net figure is shown
+  function cohRow(name, recs, note) {
+    const t = emaTally(recs);
+    return `<tr><td>${name}${note ? ` <span class="dim small">${note}</span>` : ''}</td><td class="n">${t.n.toLocaleString('en-IN')}</td><td class="n">${t.res}</td><td class="n pos">${t.T}</td><td class="n neg">${t.I}</td><td class="n">${t.pend}${t.N ? ` <span class="dim small">+${t.N} no follow-through</span>` : ''}</td>
+      <td class="n">${t.res >= 20 ? `<b>${pct(t.acc, 0)}</b> <span class="dim small">${t.T} of ${t.res}</span>` : `<span class="dim">not quoted (${t.res} resolved)</span>`}</td><td>${t.label}</td></tr>`;
+  }
+  const cohTable = (title, rows, foot) => `<div class="card cohc"><h3>${title}</h3><div class="tablewrap flat"><table class="scr coh"><thead><tr><th>Group</th><th class="n">Signals</th><th class="n">Resolved</th><th class="n">Target first</th><th class="n">Invalidation first</th><th class="n">Pending</th><th class="n">Accuracy = target first ÷ resolved</th><th>Reliability</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>${foot ? `<p class="dim small" style="margin:8px 0 0">${foot}</p>` : ''}</div>`;
+  async function perfCohorts(L) {
+    const el = $('#pf-coh'); if (!el) return; await emaSigLoad();
+    const est = { n: 0 };
+    const W = L.sig.filter((r) => r.t1 != null && r.inv != null).map((r) => { const u = uniMap.get(r.s) || {}; if (r.mc == null && u.mc != null) est.n++; return Object.assign({}, r, { mc: r.mc ?? u.mc ?? null, adv: r.adv ?? u.adv ?? null }); });
+    const E = emaSig.sig || [];
+    const grp = (a) => { const g = (f) => a.filter((r) => f(EM.group(r.mc, r.adv))); return { all: a, core: g((x) => x.core), micro: g((x) => x.micro), multi: g((x) => x.multi) }; };
+    const gw = grp(W), ge = grp(E), align = E.filter((r) => r.w && (r.sd === 1 ? r.w.endsWith('+') : r.w.endsWith('-')));
+    const byCoh = (a) => EM.COHORTS.map((c, i) => cohRow(c[2], a.filter((r) => EM.cohort(r.mc) === i))).concat([cohRow('Market cap unknown', a.filter((r) => EM.cohort(r.mc) < 0))]);
+    const byLiq = (a) => EM.LIQ.map((c, i) => cohRow(`${c[1]} liquidity <span class="dim small">${i === 0 ? '≥ ₹50 Cr/day' : i === 1 ? '₹5–50 Cr/day' : i === 2 ? '₹1–5 Cr/day' : 'under ₹1 Cr/day'}</span>`, a.filter((r) => EM.liq(r.adv).i === i))).concat([cohRow('Traded value unknown', a.filter((r) => EM.liq(r.adv).i < 0))]);
+    // which cohort drags, which has the strongest evidence: only among cohorts with 20 or more resolved
+    const verdict = (a, what) => { const c = EM.COHORTS.map((x, i) => [x[2], emaTally(a.filter((r) => EM.cohort(r.mc) === i))]).filter(([, t]) => t.res >= 20); if (c.length < 2) return `${what}: no two market-cap cohorts have 20 resolved signals yet, so the weakest and strongest cohort cannot be named.`;
+      const lo = c.slice().sort((p, q) => p[1].acc - q[1].acc)[0], hi = c.slice().sort((p, q) => q[1].res - p[1].res)[0]; return `${what}: main accuracy drag is ${lo[0]} (${pct(lo[1].acc, 0)} of ${lo[1].res}); strongest evidence is ${hi[0]} (${hi[1].res} resolved, ${pct(hi[1].acc, 0)}, ${hi[1].label}).`; };
+    // EMA setup cards
+    const keys = [...new Set(E.map((r) => r.tf + '|' + r.n + '|' + (r.sd === 1 ? 'B' : 'S')))].sort();
+    const TFL = { D: 'Daily', W: 'Weekly', M: 'Monthly' };
+    const cards = keys.map((k) => { const [tf, n, sd] = k.split('|'), a = E.filter((r) => r.tf === tf && r.n === +n && (r.sd === 1 ? 'B' : 'S') === sd), t = emaTally(a), r21 = a.map((r) => r.r21).filter(ok);
+      const coh = EM.COHORTS.map((c, i) => [c[2], emaTally(a.filter((r) => EM.cohort(r.mc) === i))]).filter(([, x]) => x.n);
+      const avg = r21.length ? r21.reduce((x, y) => x + y, 0) / r21.length : null;
+      return `<div class="card pfcard"><div class="pf-h"><b>EMA ${n} ${TFL[tf]} ${sd === 'B' ? 'bounce / reclaim' : 'breakdown / rejection'} setup</b><span class="muted">${t.res >= 20 ? pct(t.acc, 0) + ' target-first' : 'accuracy not quoted'}</span></div>
+        <div class="small">${t.n} signals generated · ${t.res} resolved · <span class="pos">${t.T} target-first</span> · <span class="neg">${t.I} invalidation-first</span> · ${t.pend} unresolved${t.N ? ` · ${t.N} no follow-through` : ''}</div>
+        <div class="small muted" style="margin-top:4px">After 21 days: ${r21.length ? `average ${spct(avg)} before costs, ${spct(avg - COST_RT)} after an assumed 0.30% (n = ${r21.length})` : 'no setup is 21 trading days old yet'}</div>
+        <div class="small" style="margin-top:6px">${coh.map(([nm, x]) => `${nm}: ${x.res >= 20 ? pct(x.acc, 0) + ` of ${x.res}` : `${x.res} resolved of ${x.n}`}`).join(' · ')}</div>
+        <div class="small" style="margin-top:6px">Reliability: <b>${t.label}</b></div></div>`; }).join('');
+    el.innerHTML = `<h2 class="cohh">Reliability by cohort</h2>
+      <p class="muted small" style="margin:0 0 10px">Small companies stay in the research universe, but their results are shown in their own rows so they cannot quietly pull the headline number up or down. Accuracy is quoted only where 20 or more signals are resolved; pending signals are never counted as wins or losses. <b>Core-investable</b> = market cap of ₹1,000 Cr or more and ₹1 Cr or more traded per day. <b>Microcap</b> = under ₹500 Cr. <b>Multibagger research</b> = ₹100–5,000 Cr.</p>
+      ${cohTable('Headline groups', [cohRow('<b>NeoWave setups</b>, all universe', gw.all), cohRow('NeoWave, core-investable', gw.core), cohRow('NeoWave, microcap', gw.micro), cohRow('NeoWave, multibagger research', gw.multi),
+        cohRow('<b>EMA setups</b>, all universe', ge.all), cohRow('EMA, core-investable', ge.core), cohRow('EMA, microcap', ge.micro), cohRow('EMA, multibagger research', ge.multi), cohRow('EMA + NeoWave alignment', align, 'EMA setups whose wave count on the same timeframe pointed the same way that day')],
+        `${est.n ? `${est.n.toLocaleString('en-IN')} NeoWave signals logged before 21 Dec 2026 did not store market cap; they are grouped by the latest market cap, which is an approximation. Records from 21 Dec onward store it on the signal day. ` : ''}EMA setups are logged from ${esc(emaSig.started || 'the next refresh')}; the first day only sets the baseline, so setups appear from the following refresh.`)}
+      ${cohTable('NeoWave setups by market-cap cohort', byCoh(W))}
+      ${cohTable('NeoWave setups by liquidity', byLiq(W))}
+      ${cohTable('EMA setups by market-cap cohort', byCoh(E))}
+      ${cohTable('EMA setups by liquidity', byLiq(E))}
+      ${cohTable('EMA setups by timeframe', ['D', 'W', 'M'].map((tf) => cohRow(TFL[tf], E.filter((r) => r.tf === tf))))}
+      <div class="note">${esc(verdict(W, 'NeoWave'))} ${esc(verdict(E, 'EMA'))}</div>
+      ${cards ? `<h2 class="cohh">EMA setups</h2><div class="pfsum">${cards}</div>` : '<div class="note">No EMA setup has been logged yet. A setup is written when a stock changes into one of five states (bounced, reclaimed after breakdown, reclaimed from below, breaking below, below and rejecting) against one of the twelve averages.</div>'}
+      <details class="note"><summary><b>EMA setup rules</b></summary><ul class="ul" style="margin:8px 0 0">
+        <li><b>Entry:</b> the closing price on the day the state first appears. One open setup per stock, average and direction; a same-day rebuild cannot add a second one.</li>
+        <li><b>Invalidation:</b> 1 ATR beyond the average, on the wrong side. <b>Target:</b> twice that distance from entry. Stored as ratios of the entry price, so splits and bonuses do not move them.</li>
+        <li><b>Outcome:</b> target first, invalidation first (both on one day counts as invalidation), or no follow-through after 126 trading days. Returns are also read at 1, 5, 21, 63 and 126 trading days.</li>
+        <li><b>Stored on the day:</b> price, average, distance, ATR distance, slope, volume ratio, wave stage of that timeframe, fundamentals score, market cap, traded value, market regime. Records are not rewritten later.</li>
+        <li><b>Limits:</b> weekly and monthly states use the candle still forming. Costs are not in the outcome; where a net return is shown it subtracts an assumed 0.30% round trip. Free-float market cap, sector and industry are unavailable.</li></ul></details>`;
+    if (typeof fitTables === 'function') try { fitTables(); } catch { /* layout helper */ }
+  }
+
   async function perfPage() {
     app.innerHTML = '<div class="loading">Loading signal log…</div>';
     let L = null;
@@ -1276,6 +1618,7 @@
       <p class="muted small" style="margin:0 0 12px">Tracking began <b>${esc(L.started)}</b>. Prices up to the close of <b>${esc(L.asOf || '—')}</b>. A signal is logged on the day a stock’s research status first becomes one of the three below, at that day’s closing price. Returns are signed by direction: a bearish signal counts as a gain when the price falls. The percentage shown is the share of signals with a gain at that point, always with its sample size. ${nInit ? `${nInit.toLocaleString('en-IN')} stocks were already in a setup on the first day (marked “start cohort”); their setups began earlier, so judge the method mainly on new signals.` : ''} When price breaks a signal’s invalidation level, the waves are re-counted: the stock’s status changes, or if it stays the same it is logged again with the new levels (marked “re-count”).</p>
       ${L.sig.filter((r) => ok(r.r21)).length < MINN ? '<div class="note warn"><b>Insufficient sample size — performance is not statistically meaningful.</b> Fewer than ' + MINN + ' signals have a full month of history. Read the numbers below as a log, not as proof that the method works.</div>' : ''}
       <div class="pfsum" id="pf-sum"></div>
+      <div id="pf-coh"></div>
       <details class="note" style="margin-bottom:12px"><summary><b>Method and known biases</b> (read before trusting any number here)</summary>
         <ul class="ul" style="margin:8px 0 0">
         <li><b>Entry rule:</b> the closing price on the day a stock’s research status first becomes one of the three tracked states. The status is calculated after the close, so in practice you could only act at the next day’s open. Entry at the signal-day close is therefore slightly optimistic.</li>
@@ -1291,6 +1634,7 @@
       <div class="tbar"><span id="pf-count" class="muted"></span><span class="sp"></span><button class="btn sm" id="pf-prev">‹ Prev</button><span id="pf-pg" class="muted"></span><button class="btn sm" id="pf-next">Next ›</button></div>
       <div class="tablewrap"><table class="scr"><thead><tr id="pf-head">${cols.map(([k, t], i) => `<th data-k="${k}" class="${i >= 3 && i <= 8 ? 'n' : ''} ${i === 0 ? 'fx' : ''}" tabindex="0">${t}</th>`).join('')}</tr></thead><tbody id="pf-rows"></tbody></table></div>
       <div class="note">This is a record of what happened after each signal, not a forecast and not investment advice. 1 week means 5 trading days and 1 month means 21 trading days after the signal date, using daily closing prices. Costs, slippage and position sizing are not included. Outcome compares the first touch of target 1 or the invalidation level using daily highs and lows; if both are touched on the same day it is counted as invalidated. A signal stops updating about three months after it was logged.</div>`;
+    perfCohorts(L);
     $('#pf-txt').addEventListener('input', (e) => { perf.txt = e.target.value; perf.page = 0; draw(); });
     $('#pf-k').addEventListener('change', (e) => { perf.k = e.target.value; perf.page = 0; draw(); });
     $('#pf-new').addEventListener('change', (e) => { perf.newOnly = e.target.checked; perf.page = 0; draw(); });

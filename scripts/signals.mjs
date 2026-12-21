@@ -54,7 +54,7 @@ export function updateStock(ctx, s, row, bars) {
   const live = recs.filter((r) => !r.x).at(-1);
   if (code === prev && TRACK[code] && live && live.o === 'I' && live.od < row.d) {
     live.x = row.d;
-    const rec = { s, k: code, sd: TRACK[code], d: row.d, p: r2(bars.at(-1).c), ...levels(row, TRACK[code]), rc: 1 };
+    const rec = { s, k: code, sd: TRACK[code], d: row.d, p: r2(bars.at(-1).c), ...levels(row, TRACK[code]), rc: 1, mc: row.mc ?? null, adv: row.adv ?? null };
     push(ctx, recs, rec); by.set(s, recs);
   }
   if (code !== prev) {
@@ -62,7 +62,7 @@ export function updateStock(ctx, s, row, bars) {
     if (open && TRACK[prev] && open.d !== row.d) open.x = row.d; // the verdict moved on: note when
     if (TRACK[code]) {
       const side = TRACK[code];
-      const rec = { s, k: code, sd: side, d: row.d, p: r2(bars.at(-1).c), ...levels(row, side) };
+      const rec = { s, k: code, sd: side, d: row.d, p: r2(bars.at(-1).c), ...levels(row, side), mc: row.mc ?? null, adv: row.adv ?? null };
       if (first) rec.i = 1; // already in this state when tracking began, so the true start date is unknown
       push(ctx, recs, rec); by.set(s, recs);
     }
