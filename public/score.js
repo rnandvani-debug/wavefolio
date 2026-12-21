@@ -1,0 +1,38 @@
+// WaveFolio setup score: one transparent 0-100 number for a tracked research setup, built only from values already
+// calculated for the stock. It is a ranking aid, not a probability and not a forecast. The same function runs at the
+// daily build (so the score can be stored with a signal on the day it is logged) and in the browser.
+(function (root) {
+  const VERSION = 'WaveFolio setup score v1.0';
+  const TRACK = { CONF: 1, DEV: 1, BEAR: -1 };
+  const PARTS = [['st', 'Research status', 25], ['cf', 'Count confidence', 20], ['al', 'Timeframes agreeing', 15], ['rr', 'Reward to risk', 15], ['fu', 'Fundamentals', 15], ['lq', 'Liquidity', 10]];
+  const TFN = { D: 'Daily', W: 'Weekly', M: 'Monthly' };
+  const ok = (v) => v != null && isFinite(v);
+  // The chart that drives the setup: the confirmed one, else the first chart pointing the same way that has usable levels.
+  function driver(row, side) {
+    const tfs = [['D', row.wd], ['W', row.ww], ['M', row.wm]].filter(([, w]) => w && w.d === side);
+    const pick = tfs.find(([, w]) => w.c === 'BUY') || tfs.find(([, w]) => w.inv != null && w.t1 != null) || tfs[0];
+    return pick ? { tf: pick[0], w: pick[1], n: tfs.length } : null;
+  }
+  function liqPts(adv) { return !ok(adv) ? 0 : adv >= 50 ? 10 : adv >= 5 ? 8 : adv >= 1 ? 3 : 0; }
+  function setup(row) {
+    if (!row || !row.v || !TRACK[row.v.c]) return null;
+    const side = TRACK[row.v.c], dv = driver(row, side); if (!dv) return null;
+    const w = dv.w, p = row.p;
+    const lv = ok(w.inv) && ok(w.t1) && ok(p) && (side === 1 ? (w.inv < p && w.t1 > p) : (w.inv > p && w.t1 < p));
+    const risk = lv ? Math.abs(p - w.inv) / p : null, room = lv ? Math.abs(w.t1 - p) / p : null, rr = lv && risk > 0 ? room / risk : null;
+    const c = {
+      st: row.v.c === 'CONF' ? 25 : row.v.c === 'BEAR' ? 20 : 12,
+      cf: w.cf === 'H' ? 20 : w.cf === 'M' ? 12 : w.cf === 'L' ? 4 : 0,
+      al: dv.n >= 3 ? 15 : dv.n === 2 ? 9 : 4,
+      rr: !ok(rr) ? 0 : rr >= 3 ? 15 : rr >= 2 ? 12 : rr >= 1 ? 7 : 3,
+      fu: side === 1 ? (ok(row.q) ? Math.round(row.q * 0.15) : 0) : null, // fundamentals are not used for a bearish setup
+      lq: liqPts(row.adv),
+    };
+    let t = c.st + c.cf + c.al + c.rr + (c.fu || 0) + c.lq;
+    if (side === -1) t = Math.round(t / 85 * 100); // bearish: five parts, rescaled to 100
+    return { t, c, side, tf: dv.tf, w, n: dv.n, cf: w.cf || null, lv, inv: lv ? w.inv : null, t1: lv ? w.t1 : null, risk, room, rr };
+  }
+  const band = (t) => (!ok(t) ? null : t >= 75 ? 'High' : t >= 55 ? 'Medium' : 'Low');
+  const api = { VERSION, TRACK, PARTS, TFN, driver, setup, band };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.WFScore = api;
+})(typeof window !== 'undefined' ? window : globalThis);

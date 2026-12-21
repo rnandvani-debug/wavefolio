@@ -8,6 +8,7 @@ await import('../public/neowave.js'); // attaches globalThis.NeoWave
 const NW = globalThis.NeoWave;
 await import('../public/vcp.js'); // attaches globalThis.VCP (trend template and contraction-base detector)
 const VC = globalThis.VCP, VCT = new Map();
+await import('../public/score.js'); // attaches globalThis.WFScore (setup score stored with each signal)
 await import('../public/ema.js'); // attaches globalThis.EMAR (EMA radar)
 import { openEmaLedger, updateEma, closeEmaLedger } from './ema-signals.mjs';
 const EM = globalThis.EMAR, EMROWS = {};

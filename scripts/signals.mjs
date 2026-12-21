@@ -46,6 +46,13 @@ function push(ctx, recs, rec) {
   L.sig.push(rec); recs.push(rec);
 }
 
+// What the engine thought of the setup on the signal day: count confidence of the driving chart (H/M/L), the 0-100 setup
+// score and its parts, and the fundamentals score. Written once, on the data date of the signal, and never recalculated.
+function snapshot(row) {
+  const S = globalThis.WFScore, x = S ? S.setup(row) : null;
+  return x ? { cf: x.cf, sc: x.t, scp: x.c, q: row.q ?? null, al: x.n } : { q: row.q ?? null };
+}
+
 export function updateStock(ctx, s, row, bars) {
   const { L, first, by } = ctx;
   if (!row || !row.d || !row.v || !bars || !bars.length) return;
@@ -54,7 +61,7 @@ export function updateStock(ctx, s, row, bars) {
   const live = recs.filter((r) => !r.x).at(-1);
   if (code === prev && TRACK[code] && live && live.o === 'I' && live.od < row.d) {
     live.x = row.d;
-    const rec = { s, k: code, sd: TRACK[code], d: row.d, p: r2(bars.at(-1).c), ...levels(row, TRACK[code]), rc: 1, mc: row.mc ?? null, adv: row.adv ?? null };
+    const rec = { s, k: code, sd: TRACK[code], d: row.d, p: r2(bars.at(-1).c), ...levels(row, TRACK[code]), rc: 1, mc: row.mc ?? null, adv: row.adv ?? null, ...snapshot(row) };
     push(ctx, recs, rec); by.set(s, recs);
   }
   if (code !== prev) {
@@ -62,12 +69,14 @@ export function updateStock(ctx, s, row, bars) {
     if (open && TRACK[prev] && open.d !== row.d) open.x = row.d; // the verdict moved on: note when
     if (TRACK[code]) {
       const side = TRACK[code];
-      const rec = { s, k: code, sd: side, d: row.d, p: r2(bars.at(-1).c), ...levels(row, side), mc: row.mc ?? null, adv: row.adv ?? null };
+      const rec = { s, k: code, sd: side, d: row.d, p: r2(bars.at(-1).c), ...levels(row, side), mc: row.mc ?? null, adv: row.adv ?? null, ...snapshot(row) };
       if (first) rec.i = 1; // already in this state when tracking began, so the true start date is unknown
       push(ctx, recs, rec); by.set(s, recs);
     }
     L.cur[s] = code;
   }
+  // a signal logged on this same data date before the score existed: the inputs are still that day's, so it can be filled in
+  for (const rec of recs) if (rec.sc == null && rec.d === row.d && !rec.x && rec.k === code) Object.assign(rec, snapshot(row));
   for (const rec of recs) {
     if (rec.f) continue;
     let idx = -1;

@@ -144,6 +144,7 @@
     if (h === 'fno') return fnoPage();
     if (h === 'vcp') return vcpPage();
     if (h === 'ema') return emaPage();
+    if (h === 'top') return topPage();
     if (h === 'learn' || h.startsWith('learn/')) return window.WFLearn ? window.WFLearn.render(app, h) : aboutPage();
     if (h === 'performance') return perfPage();
     if (h === 'about') return aboutPage();
@@ -451,10 +452,14 @@
     const dates = all.map((x) => x.d).filter(Boolean).sort(), pd = dates.length ? dates[dates.length - 1] : null;
     const m0 = F.months[0], m1 = F.months[1] || null, changing = all.filter((x) => x.lchg != null).length;
     const cols = [['s', 'Stock', 0], ['lot', `Lot ${m0}`, 1], ['p', 'Price ₹', 1], ['chg', 'Day', 1], ['cap', 'Capital 1 lot ₹', 1]].concat(m1 ? [['lot1', `Lot ${m1}`, 1], ['cap1', `Capital ${m1} lot ₹`, 1]] : []).concat([['pos', '52w position', 1], ['pe', 'PE', 1], ['mc', 'MCap ₹Cr', 1], ['vl', 'Research status', 0]]);
+    const FX = { cap: ['Capital for 1 lot', [['', 'Any'], ['2', 'Up to ₹2 lakh'], ['5', 'Up to ₹5 lakh'], ['10', 'Up to ₹10 lakh'], ['x', 'Above ₹10 lakh']], (x, v) => ok(x.cap) && (v === 'x' ? x.cap > 1e6 : x.cap <= +v * 1e5)],
+      kind: ['Type', [['', 'Stocks and indices'], ['s', 'Stocks only'], ['i', 'Indices only']], (x, v) => (v === 'i') === !!x.isIdx],
+      lc: ['Lot size', [['', 'Any'], ['y', 'Changing next month']], (x) => x.lchg != null] };
+    const FXK = ['cap', 'kind', 'lc'], FUK = ['coh', 'liq', 'ver', 'q'];
     const lakh = (v) => (ok(v) ? (v >= 1e7 ? num(v / 1e7, 2) + ' Cr' : num(v / 1e5, 2) + ' L') : '—');
     const draw = () => {
       const t = fnoSt.txt.trim().toUpperCase(), k = fnoSt.sort, dir = fnoSt.asc ? 1 : -1;
-      const rows = all.filter((x) => !t || x.s.includes(t) || (x.n || '').toUpperCase().includes(t));
+      const rows = all.filter((x) => !t || x.s.includes(t) || (x.n || '').toUpperCase().includes(t)).filter((x) => fpass(fnoSt, FXK, x, FX) && fpass(fnoSt, FUK, uniMap.get(x.key)));
       rows.sort((a, b) => { const va = a[k], vb = b[k]; if (va == null && vb == null) return a.s.localeCompare(b.s); if (va == null) return 1; if (vb == null) return -1; return (typeof va === 'string' ? va.localeCompare(vb) : va - vb) * dir || a.s.localeCompare(b.s); });
       const lotCell = (x) => (ok(x.lot1) ? `${num(x.lot1, 0)}${x.lchg != null ? `<span class="${x.lchg > 0 ? 'neg' : 'pos'} small lotwas" title="Lot size changes from the ${esc(m1)} contract">${x.lchg > 0 ? '▲' : '▼'} was ${num(x.lot, 0)}</span>` : ''}` : '—');
       $('#fno-rows').innerHTML = rows.map((x, i) => `<tr data-s="${esc(x.key || '')}" tabindex="0"><td class="fx"><span class="sym">${esc(x.s)}</span><span class="nm">${esc((x.n || '').slice(0, 28))}${x.isIdx ? ' · index' : ''}</span></td>
@@ -490,6 +495,7 @@
       const lines = (fnoSt._rows || []).map((x) => [x.s, x.n, x.lot, x.p, ok(x.chg) ? (x.chg * 100).toFixed(2) : '', ok(x.cap) ? Math.round(x.cap) : '', m1 ? x.lot1 : '', m1 && ok(x.cap1) ? Math.round(x.cap1) : '', x.l52, x.h52, x.pe, x.mc, x.vl, x.d, F.asOf].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([[head.map((h) => `"${h}"`).join(','), ...lines].join('\n')], { type: 'text/csv' })); a.download = `wavefolio-fno-${F.asOf}.csv`; a.click();
     });
+    fbar(fnoSt, FXK.concat(FUK), draw, FX);
     draw();
   }
 
@@ -518,9 +524,13 @@
     const SORTS = [['q', 'Base quality'], ['rs', 'Strength rank'], ['ds', 'Closest to pivot'], ['rk', 'Smallest risk to last low'], ['mc', 'Market cap'], ['chg', 'Day change'], ['s', 'Name A to Z']];
     const cmp = { q: (a, b) => ((b.vc ? b.vc.q : -1) - (a.vc ? a.vc.q : -1)) || (b.rs || 0) - (a.rs || 0), rs: (a, b) => (b.rs || 0) - (a.rs || 0), ds: (a, b) => Math.abs(a.vc ? a.vc.ds : 9) - Math.abs(b.vc ? b.vc.ds : 9),
       rk: (a, b) => (a.vc ? a.vc.rk : 9) - (b.vc ? b.vc.rk : 9), mc: (a, b) => (b.mc || 0) - (a.mc || 0), chg: (a, b) => (b.chg || -9) - (a.chg || -9), s: (a, b) => a.s.localeCompare(b.s) };
+    const VX = { rs: ['Strength rank', [['', 'Any'], ['80', '80 or more'], ['90', '90 or more']], (x, v) => (x.rs || 0) >= +v],
+      fl: ['Cautions', [['', 'Any'], ['n', 'No cautions flagged']], (x) => !(x.vc && x.vc.fl && x.vc.fl.length)],
+      bq: ['Base quality', [['', 'Any'], ['3', '3 of 5 or better'], ['4', '4 of 5 or better']], (x, v) => !!x.vc && x.vc.q >= +v] };
+    const VXK = ['rs', 'bq', 'fl'], VUK = ['grp', 'coh', 'liq', 'q'];
     const draw = () => {
       const L = LENS.find((l) => l[0] === vcpSt.lens) || LENS[0], t = vcpSt.txt.trim().toUpperCase();
-      const rows = all.filter(L[2]).filter((x) => !t || x.s.includes(t) || (x.n || '').toUpperCase().includes(t)).sort((a, b) => cmp[vcpSt.sort](a, b) || a.s.localeCompare(b.s));
+      const rows = all.filter(L[2]).filter((x) => !t || x.s.includes(t) || (x.n || '').toUpperCase().includes(t)).filter((x) => fpass(vcpSt, VUK, x) && fpass(vcpSt, VXK, x, VX)).sort((a, b) => cmp[vcpSt.sort](a, b) || a.s.localeCompare(b.s));
       $('#vc-lens').innerHTML = LENS.map((l) => `<button class="chip ${l[0] === vcpSt.lens ? 'on' : ''}" data-l="${l[0]}">${esc(l[1])} <span class="dim">${all.filter(l[2]).length}</span></button>`).join('');
       $$('#vc-lens .chip').forEach((b) => b.addEventListener('click', () => { vcpSt.lens = b.dataset.l; draw(); }));
       $('#vc-what').innerHTML = `<b>${esc(L[1])}.</b> ${esc(L[3])}`;
@@ -559,6 +569,7 @@
       <div class="note">Research tool only. Not investment advice. No return or profit is guaranteed. Always verify data and use your own judgment.</div>`;
     $('#vc-txt').addEventListener('input', (e) => { vcpSt.txt = e.target.value; draw(); });
     $('#vc-sort').addEventListener('change', (e) => { vcpSt.sort = e.target.value; draw(); });
+    fbar(vcpSt, VXK.concat(VUK), draw, VX);
     draw();
   }
   const vcFlags = (fl) => [['U', 'Under 200-day'], ['T', 'Fast right side'], ['L', 'Loose'], ['X', 'Weaker than market'], ['S', 'Squat'], ['V', 'Below 20-day'], ['F', 'Flat base']].filter(([k]) => (fl || '').includes(k)).map(([k, t]) => `<span class="tag ${k === 'F' ? 'tag-fact' : 'tag-warn'}">${t}</span>`).join('');
@@ -663,6 +674,98 @@
   const histScore = (x, u) => { if (!emaSig || !emaSig.sig.length) return null; const ci = EM.cohort(u.mc), tk = { '1d': 'D', '1wk': 'W', '1mo': 'M' }[x.tf]; const t = emaTally(emaSig.sig.filter((r) => r.tf === tk && r.n === x.n && EM.cohort(r.mc) === ci)); return t.res >= 20 ? Math.round(t.acc * 100) : null; };
   const cohBadge = (u) => { const i = EM.cohort(u.mc); return i < 0 ? '<span class="tag tag-fact">Cap unknown</span>' : `<span class="tag tag-fact" title="Market-cap cohort">${EM.COHORTS[i][2]}</span>`; };
   const liqBadge = (u) => { const l = EM.liq(u.adv); return `<span class="tag ${l.i >= 2 || l.i < 0 ? 'tag-warn' : 'tag-fact'}" title="Average daily traded value, 20 sessions${ok(u.adv) ? ': ₹' + num(u.adv, 2) + ' Cr' : ''}">${l.label} liquidity</span>`; };
+
+  // ---------- shared filter box: the same market-cap, liquidity, status and score filters on every list page ----------
+  const WFS = window.WFScore;
+  const UF = { // [label, options, test(universe row, value)]
+    grp: ['Universe', [['', 'All stocks'], ['core', 'Core investable'], ['multi', 'Multibagger research'], ['micro', 'Microcap']], (u, v) => !!EM.group(u.mc, u.adv)[v]],
+    coh: ['Market cap', () => [['', 'Any size']].concat(EM.COHORTS.map((c, i) => [String(i), c[2]])), (u, v) => EM.cohort(u.mc) === +v],
+    liq: ['Liquidity', [['', 'Any'], ['0', 'High'], ['1', 'Medium or better'], ['2', 'Low or better'], ['v', 'Very low only']], (u, v) => { const i = EM.liq(u.adv).i; return v === 'v' ? i === 3 : i >= 0 && i <= +v; }],
+    ver: ['Research status', [['', 'Any'], ['CONF', 'Confirmed bullish'], ['BULL', 'Any bullish'], ['BEAR', 'Bearish'], ['NONE', 'No tracked setup']], (u, v) => { const c = u.v && u.v.c; return v === 'BULL' ? c === 'CONF' || c === 'DEV' : v === 'NONE' ? !WFS.TRACK[c] : c === v; }],
+    q: ['Fundamentals score', [['', 'Any'], ['50', '50 or more'], ['70', '70 or more']], (u, v) => ok(u.q) && u.q >= +v],
+  };
+  const fpass = (st, keys, it, extra = {}) => keys.every((k) => { const v = st.f && st.f[k]; if (!v) return true; return !!it && !!(extra[k] || UF[k])[2](it, v); });
+  function fbar(st, keys, onChange, extra = {}, before) {
+    st.f = st.f || {};
+    const defs = keys.map((k) => [k, extra[k] || UF[k]]), n = () => keys.filter((k) => st.f[k]).length;
+    const old = $('#fb'); if (old) old.remove();
+    const box = document.createElement('details'); box.className = 'fbox'; box.id = 'fb'; box.open = st.fopen != null ? st.fopen : (n() > 0 || window.innerWidth >= 900);
+    box.innerHTML = `<summary><b>Filters</b> <span class="fb-n"></span></summary><div class="fgrid">${defs.map(([k, d]) => `<label>${esc(d[0])}<select data-fk="${k}">${(typeof d[1] === 'function' ? d[1]() : d[1]).map(([v, t]) => `<option value="${esc(v)}" ${String(st.f[k] || '') === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`).join('')}<button class="btn sm fb-clr" type="button">Clear filters</button></div>`;
+    const lab = () => { const c = n(); box.querySelector('.fb-n').textContent = c ? `${c} active` : 'none active'; box.querySelector('.fb-clr').disabled = !c; };
+    box.addEventListener('toggle', () => { st.fopen = box.open; });
+    box.querySelectorAll('select').forEach((el) => el.addEventListener('change', () => { st.f[el.dataset.fk] = el.value; lab(); onChange(); }));
+    box.querySelector('.fb-clr').addEventListener('click', () => { keys.forEach((k) => { st.f[k] = ''; }); box.querySelectorAll('select').forEach((el) => { el.value = ''; }); lab(); onChange(); });
+    if (before) before.before(box); else { const hb = $('.hbar', app) || app.firstElementChild; hb.after(box); }
+    lab();
+  }
+
+  // ---------- Top setups: the strongest current research setups, ranked by a score whose parts are all shown ----------
+  const topSt = { dir: 1, n: 10, f: { grp: 'core', rr: '1' } };
+  let topL = null;
+  async function topPage() {
+    app.innerHTML = '<div class="loading">Ranking setups…</div>';
+    await uniReady; document.title = 'Top setups · WaveFolio';
+    const base = (universe.stocks || []).map((u) => ({ u, x: WFS.setup(u) })).filter((o) => o.x);
+    const dates = base.map((o) => o.u.d).filter(Boolean).sort(), pd = dates.length ? dates[dates.length - 1] : null;
+    const CFN = { H: 'High', M: 'Medium', L: 'Low' };
+    const X = {
+      st: ['Status', [['', 'Confirmed and developing'], ['c', 'Confirmed only']], (o) => o.u.v.c !== 'DEV'],
+      cf: ['Count confidence', [['', 'Any'], ['H', 'High only'], ['M', 'Medium or better']], (o, v) => (v === 'H' ? o.x.cf === 'H' : o.x.cf === 'H' || o.x.cf === 'M')],
+      mth: ['Wave method', [['', 'Any'], ['N', 'NEoWave counts only']], (o) => o.x.w.m === 'N'],
+      tf: ['Driving chart', [['', 'Any'], ['D', 'Daily'], ['W', 'Weekly'], ['M', 'Monthly']], (o, v) => o.x.tf === v],
+      rr: ['Reward to risk', [['', 'Any'], ['1', '1 or more'], ['2', '2 or more'], ['3', '3 or more']], (o, v) => ok(o.x.rr) && o.x.rr >= +v],
+      lv: ['Levels', [['', 'Only with valid levels'], ['all', 'Include setups without levels']], () => true],
+      vcp: ['VCP base', [['', 'Any'], ['y', 'Also has a VCP base in Stage 2']], (o) => !!(o.u.vc && o.u.tt && o.u.tt.a)],
+    };
+    const UK = ['grp', 'coh', 'liq', 'q'], XK = ['st', 'cf', 'mth', 'tf', 'rr', 'lv', 'vcp'];
+    const pass = (o) => o.x.side === topSt.dir && (topSt.f.lv === 'all' || o.x.lv) && fpass(topSt, UK, o.u) && fpass(topSt, XK.filter((k) => k !== 'lv'), o, X);
+    const evid = (u) => { if (!topL) return ''; const i = EM.cohort(u.mc); if (i < 0) return ''; const t = topL[i];
+      return `<div class="tp-ev small dim">Past signals in the ${EM.COHORTS[i][2]} band: ${t.res >= 20 ? `<b>${pct(t.acc, 0)}</b> reached target 1 before invalidation (${t.T} of ${t.res}, ${t.label})` : `not quoted, only ${t.res} resolved (${t.label})`}</div>`; };
+    const draw = () => {
+      const rows = base.filter(pass).sort((a, b) => b.x.t - a.x.t || (b.x.rr || 0) - (a.x.rr || 0) || (b.u.q || 0) - (a.u.q || 0) || (b.u.mc || 0) - (a.u.mc || 0) || a.u.s.localeCompare(b.u.s));
+      const show = rows.slice(0, topSt.n); topSt._rows = show;
+      $('#tp-count').textContent = `Showing ${show.length} of ${rows.length.toLocaleString('en-IN')} ${topSt.dir === 1 ? 'bullish' : 'bearish'} setups that match`;
+      $('#tp-list').innerHTML = show.map((o, i) => { const { u, x } = o, s1 = x.side === 1;
+        return `<div class="card tpc" data-s="${esc(u.s)}" tabindex="0" role="link" aria-label="Open ${esc(u.s)}">
+          <div class="tp-top"><span class="tp-rk">${i + 1}</span><div class="tp-id"><span class="sym">${esc(u.s)}</span><span class="sc-nm">${esc(u.n || '')}</span></div><div class="tp-sc" title="Setup score, 0 to 100"><b class="qs q${x.t >= 75 ? 4 : x.t >= 55 ? 3 : x.t >= 35 ? 2 : 1}">${x.t}</b><span class="dim small">score</span></div></div>
+          <div class="tp-b">${toneBadge(u.v.l, u.v.t)} ${waveBadge(x.w)} <span class="tag tag-fact">${WFS.TFN[x.tf]} chart</span> <span class="tag ${x.cf === 'L' ? 'tag-warn' : 'tag-fact'}">${CFN[x.cf] || 'Unknown'} confidence</span> ${cohBadge(u)} ${liqBadge(u)}${u.vc && u.tt && u.tt.a ? ' <span class="tag tag-calc">VCP base</span>' : ''}</div>
+          <div class="tp-lv">${[['Price', fmt(u.p), ''], [s1 ? 'Invalidation' : 'Invalidation (above)', x.lv ? fmt(x.inv) : '—', x.lv ? spct((x.inv - u.p) / u.p) : 'no valid level'], ['Target 1', x.lv ? fmt(x.t1) : '—', x.lv ? spct((x.t1 - u.p) / u.p) : ''], ['Reward to risk', ok(x.rr) ? num(x.rr, 1) : '—', '']].map(([l, v, d]) => `<div><span>${l}</span><b>${v}</b>${d ? `<i class="small dim">${d}</i>` : ''}</div>`).join('')}</div>
+          <div class="tp-parts">${WFS.PARTS.filter(([k]) => x.c[k] != null).map(([k, l, m]) => `<div title="${esc(l)}: ${x.c[k]} of ${m}"><span>${l}</span><div class="hb"><i class="q${x.c[k] / m >= 0.75 ? 4 : x.c[k] / m >= 0.5 ? 3 : x.c[k] / m >= 0.25 ? 2 : 1}" style="width:${Math.round(x.c[k] / m * 100)}%"></i></div><b>${x.c[k]}/${m}</b></div>`).join('')}</div>
+          ${x.w.pn ? `<div class="small muted">${esc(x.w.pn)}${x.w.wl ? ' · now in ' + esc(x.w.wl) : ''}${x.w.cs ? ' · ' + esc(x.w.cs) : ''}</div>` : ''}${evid(u)}</div>`; }).join('') || '<div class="note">No setup matches these filters. Loosen them, or check again after the next 3:45 PM refresh.</div>';
+      $$('#tp-list .tpc').forEach((c) => { c.addEventListener('click', () => go(c.dataset.s)); c.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(c.dataset.s); }); });
+      $$('[data-td]').forEach((b) => b.classList.toggle('on', +b.dataset.td === topSt.dir)); $$('[data-tn]').forEach((b) => b.classList.toggle('on', +b.dataset.tn === topSt.n));
+      if (typeof fitTables === 'function') try { fitTables(); } catch { /* layout helper */ }
+    };
+    app.innerHTML = `
+      <div class="hbar"><h1>Top setups</h1>
+        <div class="seg" role="group" aria-label="Direction"><button data-td="1">Bullish</button><button data-td="-1">Bearish</button></div>
+        <div class="seg" role="group" aria-label="How many">${[10, 25, 50].map((n) => `<button data-tn="${n}">Top ${n}</button>`).join('')}</div>
+        <span class="sp"></span><button class="hbtn" id="tp-csv">Download CSV</button></div>
+      <p class="muted small" style="margin:0 0 10px">${toneBadge('End of day', 'neutral')} <span class="tag tag-calc">Calculated</span> From closing prices of ${esc(pd || '—')}. Every stock with a tracked research setup is given a setup score out of 100 and listed highest first. By default only <b>core investable</b> stocks (market cap ₹1,000 Cr or more, ₹1 Cr or more traded a day) with valid levels and at least as much room to target 1 as risk to invalidation are shown; change that in Filters. <span id="tp-count"></span>.</p>
+      <div id="tp-list" class="tp-list"></div>
+      <details class="note" open><summary><b>How the score is built, and what it is not</b></summary>
+        <div class="tablewrap flat" style="margin-top:8px"><table class="scr coh"><thead><tr><th>Part</th><th class="n">Points</th><th>How it is given</th></tr></thead><tbody>
+          <tr><td>Research status</td><td class="n">25</td><td>Confirmed bullish structure 25, bearish structure 20, bullish setup developing 12</td></tr>
+          <tr><td>Count confidence</td><td class="n">20</td><td>Rule-based grade of the wave count on the driving chart: high 20, medium 12, low 4</td></tr>
+          <tr><td>Timeframes agreeing</td><td class="n">15</td><td>Daily, weekly and monthly charts pointing the same way: three 15, two 9, one 4</td></tr>
+          <tr><td>Reward to risk</td><td class="n">15</td><td>Distance to target 1 divided by distance to invalidation, from the latest close: 3 or more 15, 2 or more 12, 1 or more 7, less 3</td></tr>
+          <tr><td>Fundamentals</td><td class="n">15</td><td>The 0 to 100 fundamentals score × 0.15. Not used for bearish setups, whose other parts are rescaled to 100</td></tr>
+          <tr><td>Liquidity</td><td class="n">10</td><td>Average traded value over 20 sessions: ₹50 Cr or more 10, ₹5 Cr or more 8, ₹1 Cr or more 3, less 0</td></tr></tbody></table></div>
+        <ul class="ul" style="margin:8px 0 0"><li>The weights are WaveFolio’s own choice. They have <b>not been back-tested</b>, and the score is a ranking aid, not a probability of success.</li>
+        <li>From 22 Dec 2026 the score is stored with every new signal on the day it is logged, so the Performance page can later show whether higher scores really did better. Until enough of those resolve, that is unknown.</li>
+        <li>Invalidation is the price at which the wave count is wrong. Target 1 is the first objective of the count, not a promise.</li>
+        <li>A stock near the top of this list can still fail. Check the chart, the news and the company before acting, and size positions with the risk calculator on the stock page.</li></ul></details>
+      <div class="note">Research tool only. Not investment advice. No return or profit is guaranteed. Always verify data and use your own judgment.</div>`;
+    $$('[data-td]').forEach((b) => b.addEventListener('click', () => { topSt.dir = +b.dataset.td; draw(); }));
+    $$('[data-tn]').forEach((b) => b.addEventListener('click', () => { topSt.n = +b.dataset.tn; draw(); }));
+    $('#tp-csv').addEventListener('click', () => { const c = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const out = [['Rank', 'Symbol', 'Company', 'Direction', 'Setup score', 'Research status', 'Driving chart', 'Pattern', 'Count confidence', 'Price', 'Invalidation', 'Target 1', 'Reward to risk', 'Fundamentals score', 'Market cap Cr', 'Traded value Cr/day', 'Data date'].map(c).join(',')].concat((topSt._rows || []).map((o, i) => [i + 1, o.u.s, o.u.n, o.x.side === 1 ? 'Bullish' : 'Bearish', o.x.t, o.u.v.l, WFS.TFN[o.x.tf], o.x.w.pn || '', CFN[o.x.cf] || '', o.u.p, o.x.inv, o.x.t1, ok(o.x.rr) ? o.x.rr.toFixed(2) : '', o.u.q, o.u.mc, o.u.adv, o.u.d].map(c).join(',')));
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([out.join('\n')], { type: 'text/csv' })); a.download = `wavefolio-top-setups-${pd || ''}.csv`; a.click(); });
+    fbar(topSt, UK.concat(XK), draw, X);
+    draw();
+    if (!topL) fetch('data/signals.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).then((L) => { if (!L || !Array.isArray(L.sig)) return;
+      const W = L.sig.filter((r) => r.t1 != null && r.inv != null); topL = EM.COHORTS.map((c, i) => emaTally(W.filter((r) => EM.cohort(r.mc ?? (uniMap.get(r.s) || {}).mc) === i))); if ($('#tp-list')) draw(); }).catch(() => { /* evidence line is optional */ });
+  }
 
   async function emaPage() {
     app.innerHTML = '<div class="loading">Loading EMA Radar…</div>';
@@ -782,6 +885,7 @@
     ui(); draw();
   }
 
+  const idxStI = { f: {} }, idxStC = { f: {} };
   async function indicesPage(cmd) {
     app.innerHTML = '<div class="loading">Loading…</div>';
     await uniReady;
@@ -789,8 +893,14 @@
     const title = cmd ? 'Commodities and ETFs' : 'Indices';
     if (!all.length) { app.innerHTML = `<div class="about"><h1>${title}</h1><div class="note warn">This data has not been built yet. It is added at the next 3:45 PM IST refresh.</div></div>`; return; }
     const groups = (cmd ? ['Metal prices', 'Gold ETFs', 'Silver ETFs', 'Energy prices', 'Index ETFs'] : ['Broad', 'Sector', 'Thematic', 'Other']).map((g) => [g, all.filter((x) => (x.g || 'Other') === g)]).filter(([, a]) => a.length);
+    const idxSt = cmd ? idxStC : idxStI, wv = (x) => x[scr.f.tf];
+    const IX = { dir: ['Wave direction', [['', 'Any'], ['1', 'Bullish'], ['-1', 'Bearish'], ['0', 'Sideways or no count']], (x, v) => { const w = wv(x), d = w && w.d ? w.d : 0; return d === +v; }],
+      cf: ['Count confidence', [['', 'Any'], ['H', 'High only'], ['M', 'Medium or better']], (x, v) => { const w = wv(x), c = w && w.cf; return v === 'H' ? c === 'H' : c === 'H' || c === 'M'; }],
+      g: ['Group', () => [['', 'All groups']].concat(groups.map(([g]) => [g, g])), (x, v) => (x.g || 'Other') === v],
+      mth: ['Wave method', [['', 'Any'], ['N', 'NEoWave counts only'], ['E', 'Elliott counts only']], (x, v) => { const w = wv(x); return !!w && w.c !== 'NONE' && w.m === v; }] };
+    const IXK = ['g', 'dir', 'cf', 'mth'];
     const drawI = () => {
-      $('#idx-body').innerHTML = groups.map(([g, a]) => `<h2 class="idx-h">${g === 'Broad' ? 'Broad market' : g === 'Sector' ? 'Sectors' : /prices$/.test(g) ? g + ' (global futures, US dollars)' : /ETFs$/.test(g) ? g + ' (NSE, rupees)' : g}</h2><div class="cards">${a.map(card).join('')}</div>`).join('');
+      $('#idx-body').innerHTML = groups.map(([g, a]) => [g, a.filter((x) => fpass(idxSt, IXK, x, IX))]).filter(([, a]) => a.length).map(([g, a]) => `<h2 class="idx-h">${g === 'Broad' ? 'Broad market' : g === 'Sector' ? 'Sectors' : /prices$/.test(g) ? g + ' (global futures, US dollars)' : /ETFs$/.test(g) ? g + ' (NSE, rupees)' : g}</h2><div class="cards">${a.map(card).join('')}</div>`).join('') || '<div class="note">Nothing matches these filters.</div>';
       $$('#idx-body .scard').forEach((c) => { c.addEventListener('click', (e) => { if (e.target.closest('[data-star]')) return; go(c.dataset.s); }); c.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(c.dataset.s); }); });
       $$('#idx-body [data-star]').forEach((b) => b.addEventListener('click', () => { const s = b.dataset.star; watch.has(s) ? watch.delete(s) : watch.add(s); saveWatch(); drawI(); }));
     };
@@ -803,6 +913,7 @@
       <div id="idx-body"></div>
       ${failed.length ? `<div class="note">No data from the price feed today for: ${failed.map(esc).join(', ')}. ${NA} rather than estimated.</div>` : ''}`;
     $$('[data-tf]').forEach((b) => b.addEventListener('click', () => { scr.f.tf = b.dataset.tf; $$('[data-tf]').forEach((x) => x.classList.toggle('on', x === b)); drawI(); }));
+    fbar(idxSt, IXK, drawI, IX);
     drawI();
   }
   const FLAB = { status: 'Status', dir: 'Direction', wl: 'Wave', fam: 'Family', cs: 'Confirmation', cf: 'Confidence', trMax: 'Trigger within %', invMax: 'Invalidation within %', rrMin: 'Min R/R', qMin: 'Min quality', mcMin: 'Min MCap', mcMax: 'Max MCap', peMax: 'Max PE', pbMax: 'Max PB', roeMin: 'Min ROE %', roceMin: 'Min ROCE %', deMax: 'Max D/E', sgMin: 'Min sales 3y %', pgMin: 'Min profit 3y %', omMin: 'Min op. margin %', fcf: 'Free cash flow', posMin: '52w pos min %', posMax: '52w pos max %' };
@@ -1617,6 +1728,18 @@
     const cell = (st) => (!st.n ? '<b class="dim">Pending</b><span>No signal is old enough yet</span>'
       : st.n < MINN ? `<b class="dim" style="font-size:14px">Insufficient sample</b><span>only ${st.n} signal${st.n > 1 ? 's' : ''}: not statistically meaningful</span>`
       : `<b class="${st.win >= 0.5 ? 'pos' : 'neg'}">${pct(st.win, 0)}</b><span>share with a gain · n = ${st.n.toLocaleString('en-IN')}</span><span>expectancy ${spct(st.avg)} · median ${spct(st.med)}</span><span>avg win ${spct(st.aw)} · avg loss ${spct(st.al)}${ok(st.pf) ? ' · profit factor ' + num(st.pf, 2) : ''}</span>`);
+    const ucap = (r) => r.mc ?? (uniMap.get(r.s) || {}).mc, uadv = (r) => r.adv ?? (uniMap.get(r.s) || {}).adv;
+    const PX = { k: ['Research status at signal', [['', 'Any']].concat(Object.entries(PK).map(([k, [n]]) => [k, n])), (r, v) => r.k === v],
+      out: ['Outcome', [['', 'Any'], ['T', 'Target 1 reached first'], ['I', 'Invalidation hit first'], ['P', 'Still pending'], ['Z', 'No levels']], (r, v) => (v === 'P' ? !r.o && r.t1 != null : v === 'Z' ? r.t1 == null : r.o === v)],
+      dir: ['Direction', [['', 'Any'], ['1', 'Bullish'], ['-1', 'Bearish']], (r, v) => r.sd === +v],
+      tf: ['Driving chart', [['', 'Any'], ['D', 'Daily'], ['W', 'Weekly'], ['M', 'Monthly']], (r, v) => r.tf === v],
+      cfs: ['Confidence at signal', [['', 'Any'], ['H', 'High'], ['M', 'Medium'], ['L', 'Low'], ['x', 'Not recorded']], (r, v) => (v === 'x' ? !r.cf : r.cf === v)],
+      scs: ['Score at signal', [['', 'Any'], ['75', '75 or more'], ['55', '55 or more'], ['lo', 'Under 55']], (r, v) => ok(r.sc) && (v === 'lo' ? r.sc < 55 : r.sc >= +v)],
+      act: ['Setup', [['', 'Any'], ['a', 'Still active'], ['e', 'Ended']], (r, v) => (v === 'e') === !!r.x],
+      age: ['Signal date', [['', 'Any'], ['5', 'Last 5 sessions'], ['21', 'Last 21 sessions']], (r, v) => (r.n ?? 0) <= +v],
+      grp: UF.grp.slice(0, 2).concat([(r, v) => !!EM.group(ucap(r), uadv(r))[v]]), coh: UF.coh.slice(0, 2).concat([(r, v) => EM.cohort(ucap(r)) === +v]),
+      liq: UF.liq.slice(0, 2).concat([(r, v) => UF.liq[2]({ adv: uadv(r) }, v)]) };
+    const PFK = ['k', 'out', 'dir', 'tf', 'cfs', 'scs', 'act', 'age', 'grp', 'coh', 'liq'], CFN = { H: 'High', M: 'Medium', L: 'Low' };
     const draw = () => {
       const all = base();
       $('#pf-sum').innerHTML = Object.entries(PK).map(([k, [name, tone]]) => {
@@ -1628,7 +1751,7 @@
         </div>`;
       }).join('');
       const t = perf.txt.trim().toUpperCase();
-      let rows = all.filter((r) => (!perf.k || r.k === perf.k) && (!t || r.s.includes(t)));
+      let rows = all.filter((r) => (!perf.k || r.k === perf.k) && (!t || r.s.includes(t)) && fpass(perf, PFK, r, PX));
       const dir = perf.asc ? 1 : -1, key = perf.sort;
       if (key === 'pn') rows.forEach((r) => { r.pn = (uniMap.get(r.s) || {}).p ?? null; });
       rows.sort((a, b) => { const va = a[key], vb = b[key]; if (va == null && vb == null) return 0; if (va == null) return 1; if (vb == null) return -1; return (typeof va === 'string' ? va.localeCompare(vb) : va - vb) * dir || a.s.localeCompare(b.s); });
@@ -1639,15 +1762,16 @@
         <td>${toneBadge(PK[r.k][0], PK[r.k][1])}${r.i ? ' <span class="dim small" title="Already in this state when tracking began, so the real start of the setup is earlier">start cohort</span>' : ''}${r.rc ? ' <span class="dim small" title="The earlier count for this stock was invalidated, so the waves were re-counted and logged again with new levels">re-count</span>' : ''}</td>
         <td class="muted">${esc(r.d)}</td><td class="n">${fmt(r.p)}</td><td class="n">${ok((uniMap.get(r.s) || {}).p) ? fmt(uniMap.get(r.s).p) : '<span class="dim">—</span>'}</td>${rc(r.r1)}${rc(r.r5)}${rc(r.r21)}${rc(r.rl)}
         <td class="n muted">${r.n ?? 0}</td>
+        <td>${ok(r.sc) ? `<span class="qs q${r.sc >= 75 ? 4 : r.sc >= 55 ? 3 : r.sc >= 35 ? 2 : 1}" title="Setup score on the signal day${r.scp ? ': ' + WFS.PARTS.filter(([k]) => r.scp[k] != null).map(([k, l, m]) => `${l} ${r.scp[k]}/${m}`).join(', ') : ''}">${r.sc}</span> ` : ''}${r.cf ? `<span class="small">${CFN[r.cf]} confidence</span>` : ok(r.sc) ? '' : '<span class="dim small">Not recorded</span>'}</td>
         <td>${r.o === 'T' ? `<span class="pos">Target 1 hit</span> <span class="dim small">${esc(r.od)}</span>` : r.o === 'I' ? `<span class="neg">Invalidated</span> <span class="dim small">${esc(r.od)}</span>` : r.t1 == null ? '<span class="dim">No levels</span>' : '<span class="muted">Open</span>'}</td>
-        <td class="muted small">${r.x ? 'Setup ended ' + esc(r.x) : 'Still active'}</td></tr>`).join('') || '<tr><td colspan="12" class="muted" style="padding:22px">No signals match.</td></tr>';
+        <td class="muted small">${r.x ? 'Setup ended ' + esc(r.x) : 'Still active'}</td></tr>`).join('') || '<tr><td colspan="13" class="muted" style="padding:22px">No signals match.</td></tr>';
       $$('#pf-rows tr[data-s]').forEach((tr) => { tr.addEventListener('click', () => go(tr.dataset.s)); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(tr.dataset.s); }); });
       $$('#pf-head th').forEach((th) => th.classList.toggle('sorted', th.dataset.k === perf.sort));
       $('#pf-count').textContent = `${rows.length.toLocaleString('en-IN')} signals`;
       $('#pf-pg').textContent = `Page ${perf.page + 1} of ${pages}`; $('#pf-prev').disabled = perf.page === 0; $('#pf-next').disabled = perf.page >= pages - 1;
       perf._rows = rows;
     };
-    const cols = [['s', 'Stock'], ['k', 'Setup'], ['d', 'Signal date'], ['p', 'Entry price'], ['pn', 'Price now'], ['r1', '1 day'], ['r5', '1 week'], ['r21', '1 month'], ['rl', 'Since signal'], ['n', 'Days'], ['o', 'Outcome'], ['x', 'Status']];
+    const cols = [['s', 'Stock'], ['k', 'Setup'], ['d', 'Signal date'], ['p', 'Entry price'], ['pn', 'Price now'], ['r1', '1 day'], ['r5', '1 week'], ['r21', '1 month'], ['rl', 'Since signal'], ['n', 'Days'], ['sc', 'Score and confidence at signal'], ['o', 'Outcome'], ['x', 'Status']];
     app.innerHTML = `
       <div class="hbar"><h1>Live performance</h1>
         <input class="hfind" id="pf-txt" type="text" placeholder="Filter by symbol…" value="${esc(perf.txt)}" aria-label="Filter by symbol">
@@ -1670,10 +1794,13 @@
         <li><b>Selection:</b> ${nInit.toLocaleString('en-IN')} “start cohort” records were already in a setup when tracking began, so their real start is unknown. Tick “New signals only” to leave them out.</li>
         <li><b>Sample:</b> tracking began ${esc(L.started)}. Any percentage with fewer than ${MINN} observations is hidden as an insufficient sample.</li>
         <li><b>Not measured yet:</b> results by sector, by market regime and by timeframe, maximum drawdown, time in trade.</li></ul></details>
-      <div class="tbar"><span id="pf-count" class="muted"></span><span class="sp"></span><button class="btn sm" id="pf-prev">‹ Prev</button><span id="pf-pg" class="muted"></span><button class="btn sm" id="pf-next">Next ›</button></div>
+      <h2 class="cohh" id="pf-log">Signal log</h2>
+      <p class="muted small" style="margin:0 0 8px">“Score and confidence at signal” is the 0 to 100 setup score and the wave-count confidence as they stood on the day the signal was logged. They are stored once and never recalculated. Recording began with the 22 Dec 2026 refresh, so earlier signals show “Not recorded”; they are not back-filled, because today’s count may differ from the one that produced the signal. The score parts are explained on the <a href="#/top">Top setups</a> page.</p>
+      <div class="tbar" id="pf-tbar"><span id="pf-count" class="muted"></span><span class="sp"></span><button class="btn sm" id="pf-prev">‹ Prev</button><span id="pf-pg" class="muted"></span><button class="btn sm" id="pf-next">Next ›</button></div>
       <div class="tablewrap"><table class="scr"><thead><tr id="pf-head">${cols.map(([k, t], i) => `<th data-k="${k}" class="${i >= 3 && i <= 9 ? 'n' : ''} ${i === 0 ? 'fx' : ''}" tabindex="0">${t}</th>`).join('')}</tr></thead><tbody id="pf-rows"></tbody></table></div>
       <div class="note">This is a record of what happened after each signal, not a forecast and not investment advice. 1 week means 5 trading days and 1 month means 21 trading days after the signal date, using daily closing prices. Costs, slippage and position sizing are not included. Outcome compares the first touch of target 1 or the invalidation level using daily highs and lows; if both are touched on the same day it is counted as invalidated. A signal stops updating about three months after it was logged.</div>`;
     perfCohorts(L);
+    fbar(perf, PFK, () => { perf.page = 0; draw(); }, PX, $('#pf-tbar'));
     $('#pf-txt').addEventListener('input', (e) => { perf.txt = e.target.value; perf.page = 0; draw(); });
     $('#pf-k').addEventListener('change', (e) => { perf.k = e.target.value; perf.page = 0; draw(); });
     $('#pf-new').addEventListener('change', (e) => { perf.newOnly = e.target.checked; perf.page = 0; draw(); });
@@ -1682,8 +1809,8 @@
     $$('#pf-head th').forEach((th) => { const f = () => { const k = th.dataset.k; if (perf.sort === k) perf.asc = !perf.asc; else { perf.sort = k; perf.asc = k === 's'; } draw(); }; th.addEventListener('click', f); th.addEventListener('keydown', (e) => { if (e.key === 'Enter') f(); }); });
     $('#pf-csv').addEventListener('click', () => {
       const p = (v) => (ok(v) ? (v * 100).toFixed(2) : '');
-      const head = ['Symbol', 'Setup', 'Direction', 'Signal date', 'Price at signal', 'Return 1 day %', 'Return 1 week %', 'Return 1 month %', 'Return since signal %', 'Trading days', 'Invalidation', 'Target 1', 'Outcome', 'Outcome date', 'Setup ended', 'Start cohort'];
-      const lines = (perf._rows || []).map((r) => [r.s, PK[r.k][0], r.sd === 1 ? 'Bullish' : 'Bearish', r.d, r.p, p(r.r1), p(r.r5), p(r.r21), p(r.rl), r.n, r.inv, r.t1, r.o === 'T' ? 'Target 1 hit' : r.o === 'I' ? 'Invalidated' : '', r.od, r.x, r.i ? 'yes' : ''].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
+      const head = ['Symbol', 'Setup', 'Direction', 'Signal date', 'Price at signal', 'Return 1 day %', 'Return 1 week %', 'Return 1 month %', 'Return since signal %', 'Trading days', 'Invalidation', 'Target 1', 'Outcome', 'Outcome date', 'Setup ended', 'Start cohort', 'Score at signal', 'Confidence at signal'];
+      const lines = (perf._rows || []).map((r) => [r.s, PK[r.k][0], r.sd === 1 ? 'Bullish' : 'Bearish', r.d, r.p, p(r.r1), p(r.r5), p(r.r21), p(r.rl), r.n, r.inv, r.t1, r.o === 'T' ? 'Target 1 hit' : r.o === 'I' ? 'Invalidated' : '', r.od, r.x, r.i ? 'yes' : '', r.sc, CFN[r.cf] || ''].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
       const blob = new Blob([head.join(',') + '\n' + lines.join('\n')], { type: 'text/csv' }), a = document.createElement('a');
       a.href = URL.createObjectURL(blob); a.download = `wavefolio-signals-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     });
@@ -1850,10 +1977,12 @@
     await uniReady;
     const RA = rateAll();
     if (!RA.list.length) { app.innerHTML = `<div class="about"><h1>Fundamentals</h1><div class="note warn">Company figures have not been built yet. They are added at the next 3:45 PM IST refresh.</div></div>`; return; }
+    const FDK = ['grp', 'coh', 'liq', 'ver'];
     const rowsNow = () => {
       const L = LENSES.find((l) => l.id === fnd.lens), t = fnd.txt.trim().toUpperCase();
       let a = RA.list.filter((r) => L.fn(r) && (fnd.fin || !r.x.fin) && (!t || r.x.s.includes(t) || (r.x.n || '').toUpperCase().includes(t)));
       if (fnd.mc === 'L') a = a.filter((r) => r.x.mc >= 50000); else if (fnd.mc === 'M') a = a.filter((r) => r.x.mc >= 10000 && r.x.mc < 50000); else if (fnd.mc === 'S') a = a.filter((r) => r.x.mc >= 1000 && r.x.mc < 10000); else if (fnd.mc === 'X') a = a.filter((r) => r.x.mc < 1000);
+      a = a.filter((r) => fpass(fnd, FDK, r.x));
       if (L.sort) a = a.slice().sort(L.sort);
       return a;
     };
@@ -1918,6 +2047,7 @@
     $('#fd-fin').addEventListener('change', (e) => { fnd.fin = e.target.checked; fnd.page = 0; draw(); });
     $('#fd-prev').addEventListener('click', () => { if (fnd.page > 0) { fnd.page--; draw(); app.scrollIntoView(); } });
     $('#fd-next').addEventListener('click', () => { fnd.page++; draw(); app.scrollIntoView(); });
+    fbar(fnd, FDK, () => { fnd.page = 0; draw(); });
     draw();
   }
 
