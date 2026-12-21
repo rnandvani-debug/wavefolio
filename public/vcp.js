@@ -4,7 +4,7 @@
    not endorsed by him, and it has not been backtested. Daily candles only (settled closes). */
 (function (root) {
   'use strict';
-  const VERSION = 'WaveFolio VCP detector v1.1';
+  const VERSION = 'WaveFolio VCP detector v1.2';
   const sma = (b, n, end = b.length) => { if (end < n) return null; let s = 0; for (let i = end - n; i < end; i++) s += b[i].c; return s / n; };
   const avgVol = (b, n, end = b.length) => { const a = b.slice(Math.max(0, end - n), end).map((x) => x.v).filter((v) => v > 0); return a.length >= Math.min(n, 5) ? a.reduce((x, y) => x + y, 0) / a.length : null; };
 
@@ -50,7 +50,7 @@
   /* Volatility contraction pattern on daily candles.
      Base = from the highest high of the last 65 weeks to now. Inside it, each pullback (swing high to the next swing low) is a contraction.
      Hard conditions: 2 to 6 contractions (or one tight flat range of 10% or less lasting 5 weeks or more); base 3 to 65 weeks;
-     deepest pullback 8% to 50%; every later pullback smaller than the one before (5% tolerance) and at a higher low;
+     deepest pullback 8% to 50%; every later pullback smaller than the one before (10% tolerance) and at a higher low;
      last pullback under 10%, because the method caps the loss near 8%; price still inside the base or just out of it. */
   function detect(b) {
     const n = b.length; if (n < 120) return null;
@@ -59,15 +59,26 @@
     // if the high is today's (a breakout), the base high is the highest high before the last 5 sessions
     let top = hi; if (n - 1 - top < 5) { top = s0; for (let i = s0; i < n - 5; i++) if (b[i].h >= b[top].h) top = i; }
     const baseDays = n - 1 - top; if (baseDays < 15) return null;
-    const seg = b.slice(top), P = swings(seg, 0.025).map((x) => ({ ...x, i: x.i + top }));
-    if (!P.length || P[0].k !== 'H') P.unshift({ i: top, p: b[top].h, k: 'H' });
-    const C = [];
-    for (let k = 0; k + 1 < P.length; k++) if (P[k].k === 'H' && P[k + 1].k === 'L') {
-      const next = P[k + 2] && P[k + 2].k === 'H' ? P[k + 2].i : n - 1;
-      C.push({ hi: P[k].p, hiI: P[k].i, lo: P[k + 1].p, loI: P[k + 1].i, depth: 1 - P[k + 1].p / P[k].p, vol: avgVol(b, P[k + 1].i - P[k].i + 1, P[k + 1].i + 1), endI: next });
+    // Pullbacks in time order. A new pullback is counted when price drops from a later high by at least a quarter of the previous
+    // pullback's depth (2% minimum), so small wiggles inside a deep correction are ignored but tight ones on the right side are seen.
+    // A lower low extends (or merges into) the earlier pullback, so every counted low is higher than the one before.
+    // Once a pullback is 6% or less, later wiggles of similar size are read as one tight range: its top is the pivot, its bottom the low.
+    const mk = (hI, lI) => ({ hi: b[hI].h, hiI: hI, lo: b[lI].l, loI: lI });
+    const C = []; let cur = null, cand = -1;
+    { let lI = top + 1; for (let i = top + 1; i < n; i++) if (b[i].l < b[lI].l) lI = i; // the first pullback runs to the lowest low of the base
+      cur = mk(top, lI); C.push(cur);
+      for (let i = lI + 1; i < n; i++) {
+        if (b[i].l < cur.lo) { cur.lo = b[i].l; cur.loI = i; cand = -1; continue; }
+        if (cand < 0 || b[i].h >= b[cand].h) { cand = i; continue; }
+        const dCur = 1 - cur.lo / cur.hi, thr = Math.max(0.02, 0.25 * dCur);
+        if (b[i].l <= b[cand].h * (1 - thr)) {
+          if (C.length > 1 && dCur <= 0.06) { cur.hi = Math.max(cur.hi, b[cand].h); if (b[cand].h >= cur.hi) cur.hiI = cand; cur.tight = (cur.tight || 1) + 1; }
+          else { cur = mk(cand, i); C.push(cur); }
+          cand = -1;
+        }
+      }
     }
-    // merge a pullback that is deeper than the one before it into that earlier one (it was the same leg down, not a new contraction)
-    for (let k = 1; k < C.length; k++) if (C[k].lo < C[k - 1].lo * 0.97) { C[k - 1].lo = C[k].lo; C[k - 1].loI = C[k].loI; C[k - 1].depth = 1 - C[k].lo / C[k - 1].hi; C.splice(k, 1); k--; }
+    for (const c of C) { c.depth = 1 - c.lo / c.hi; c.vol = avgVol(b, Math.max(3, c.loI - c.hiI + 1), Math.max(c.loI, c.hiI) + 1); }
     const base = { topI: top, top: b[top].h, days: baseDays, weeks: Math.round(baseDays / 5), contractions: C };
     const why = [];
     const flat = C.length === 1 && C[0].depth <= 0.10 && C[0].depth >= 0.03 && baseDays >= 25;
@@ -76,7 +87,7 @@
     if (baseDays > 325) why.push('base longer than 65 weeks');
     if (C.length && !flat && C[0].depth < 0.08) why.push(`first pullback ${(C[0].depth * 100).toFixed(0)}% is too shallow to be a base (under 8%)`);
     if (C.length && C[0].depth > 0.5) why.push(`first pullback ${(C[0].depth * 100).toFixed(0)}% is deeper than 50%: too much damage overhead`);
-    for (let k = 1; k < C.length; k++) if (C[k].depth > C[k - 1].depth * 1.05) { why.push(`pullback ${k + 1} (${(C[k].depth * 100).toFixed(0)}%) is not smaller than pullback ${k} (${(C[k - 1].depth * 100).toFixed(0)}%)`); break; }
+    for (let k = 1; k < C.length; k++) if (C[k].depth > C[k - 1].depth * 1.1) { why.push(`pullback ${k + 1} (${(C[k].depth * 100).toFixed(0)}%) is not smaller than pullback ${k} (${(C[k - 1].depth * 100).toFixed(0)}%)`); break; }
     const last = C[C.length - 1];
     if (last && last.depth > 0.10) why.push(`last pullback ${(last.depth * 100).toFixed(0)}% is not tight (10% or more)`);
     if (why.length || !last) return { ok: false, why, base };
