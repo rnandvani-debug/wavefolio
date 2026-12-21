@@ -10,8 +10,5 @@ jobs:
         with: { node-version: 20 }
       - run: npm i --no-save playwright@1.49.1 && npx playwright install --with-deps chromium
       - run: node scripts/video/tour.mjs desktop && node scripts/video/tour.mjs phone
-      - run: |
-          for m in desktop phone; do f=$(ls out/$m/*.webm | head -1); ffmpeg -y -loglevel error -i "$f" -c:v libx264 -preset medium -crf 26 -pix_fmt yuv420p -movflags +faststart wavefolio-tour-$m.mp4; done
-          ls -la *.mp4
       - uses: actions/upload-artifact@v4
-        with: { name: wavefolio-tour, path: '*.mp4', retention-days: 7 }
+        with: { name: wavefolio-tour, path: 'out/**/*.webm', retention-days: 7 }
