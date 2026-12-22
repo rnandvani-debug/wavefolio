@@ -81,7 +81,8 @@ export async function getChart(symbol, interval = '1d') {
     // finer-than-monthly input: a week can straddle two months, so months are rebuilt exactly from the full daily history
     basis = 'approximate: rebuilt from weekly bars, a week that straddles two months is counted in the month it starts';
     try {
-      const dj = await yget(`/v8/finance/chart/${encodeURIComponent(sym)}?range=max&interval=1d&includePrePost=false`);
+      // explicit start and end: with range=max the provider coarsens the bars, with period1/period2 it returns true daily bars
+      const dj = await yget(`/v8/finance/chart/${encodeURIComponent(sym)}?period1=0&period2=${Math.floor(Date.now() / 1000) + 86400}&interval=1d&includePrePost=false`);
       const dr = dj?.chart?.result?.[0], dq = dr?.indicators?.quote?.[0], dts = dr?.timestamp || [], days = [];
       for (let i = 0; i < dts.length; i++) { const o = dq.open[i], h = dq.high[i], l = dq.low[i], c = dq.close[i]; if (o == null || h == null || l == null || c == null || h <= 0) continue; days.push({ t: dts[i] * 1000, o, h, l, c, v: dq.volume?.[i] ?? 0 }); }
       const gaps = days.slice(1).map((x, k) => x.t - days[k].t).sort((x, y) => x - y);
