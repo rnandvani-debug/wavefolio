@@ -93,6 +93,17 @@
   let EW = false;
   const MIN_SPAN = 0, MIN_LEG = 1; // no minimum length: the course sets none (user, 18 Dec)
   const IMPT = ['IMP', 'W3', 'W4', 'W5'];
+  // Duration policy. 'baseline' is the shipped behaviour (no minimum leg length). The other values are RESEARCH settings
+  // used to compare candidate policies; they are hypotheses, not wave laws, and are never the default:
+  //   'similar'  adjacent completed legs must be within one third of each other in time (Neely's similarity and balance, time part, as a hard rule)
+  //   'minN'     every completed leg must span at least N elapsed intervals (N = 2, 3, 5, 8, 10, 15)
+  const CFG = { duration: 'baseline' };
+  const SHORT_MAX = 4; // a leg of 1 to 4 elapsed intervals is flagged as short on every chart
+  const setConfig = (o) => { if (o && typeof o.duration === 'string' && /^(baseline|similar|min(2|3|5|8|10|15))$/.test(o.duration)) CFG.duration = o.duration; return { ...CFG }; };
+  const intervalsOf = (P) => P.slice(1).map((q, k) => q.i - P[k].i); // elapsed intervals = end bar index minus start bar index
+  // time balance of adjacent completed legs: the smallest (shorter / longer) ratio and where it sits
+  function timeBalance(P) { const iv = intervalsOf(P); let worst = 1, at = -1; for (let k = 1; k < iv.length; k++) { const r = Math.min(iv[k], iv[k - 1]) / Math.max(iv[k], iv[k - 1], 1); if (r < worst) { worst = r; at = k; } } return { worst, at, ok: worst >= 1 / 3 - 1e-9 }; }
+  const durationOK = (c) => { if (CFG.duration === 'baseline') return true; if (CFG.duration === 'similar') return timeBalance(c.P).ok; return Math.min(...intervalsOf(c.P)) >= +CFG.duration.slice(3); };
   const NR = (name, ok, detail) => R(name, ok, detail, EW ? 'guideline' : 'rule');
   const dateOf = (b, i) => b[Math.min(i, b.length - 1)].t;
 
@@ -149,15 +160,18 @@
     const invalid = firstBeyond(b, cEnd.i, cEnd.p, -d, last) >= 0;
     const s1 = lineBreak(b, P[0], P[2], cEnd.i, d, last), s2 = firstBeyond(b, cEnd.i, P[2].p, d, last);
     const win = cEnd.i + C.bars;
-    rules.push(R('Stage 1: 0-B line broken within C\'s time', s1 >= 0 ? s1 <= win : (last > win ? false : null), s1 >= 0 ? `on ${day(b, s1)}${s1 <= win ? '' : ' (late)'}` : `${last > win ? 'not broken inside the window (ended ' + day(b, win) + ')' : 'pending, window to ' + day(b, win)}; line at ${fmt(lineAt(P[0], P[2], last))} now`, 'confirmation'));
+    rules.push(R('Stage 1: 0-B line broken within C\'s time', s1 >= 0 ? s1 <= win : (last > win ? false : null), s1 >= 0 ? `on ${day(b, s1)}${s1 <= win ? '' : ' (late)'}` : `${last > win ? 'not broken inside the window (ended ' + day(b, win) + ')' : 'pending, ' + sessionsLeft(win - last)}; line at ${fmt(lineAt(P[0], P[2], last))} now`, 'confirmation'));
     rules.push(R('Stage 2: all of C retraced within C\'s time', s2 >= 0 ? s2 <= win : null, s2 >= 0 ? `on ${day(b, s2)}` : `pending — needs ${fmt(P[2].p)}`, 'confirmation'));
     const pastT1 = d === 1 ? close >= P[2].p : close <= P[2].p;
     return {
       type: 'CORR', name, dir: d, end: cEnd.i, P, labels: ['0', 'A', 'B', 'C'], rules, invalid,
       stage1: s1 >= 0 && s1 <= win, stage2: s2 >= 0 && s2 <= win, pastT1,
-      levels: { invalidation: cEnd.p, trigger: s1 < 0 ? lineAt(P[0], P[2], last) : null, t1: P[2].p, t2: P[0].p },
+      // the trigger is the 0-B line, which moves every bar; it is tested on the CLOSE. Once C's time has passed without a break the
+      // confirmation window is over: the trigger is retired (kept as expiredTrigger for the record), never carried forward silently.
+      expired: s1 < 0 && last > win, winI: win, winLeft: Math.max(0, win - last),
+      levels: { invalidation: cEnd.p, trigger: s1 < 0 && last <= win ? lineAt(P[0], P[2], last) : null, expiredTrigger: s1 < 0 && last > win ? lineAt(P[0], P[2], last) : null, t1: P[2].p, t2: P[0].p },
       line: [P[0], P[2]],
-      text: `${name} from ${fmt(P[0].p)} ended at ${fmt(cEnd.p)} (${day(b, cEnd.i)}). Expected next: a move ${d === 1 ? 'up' : 'down'} toward ${fmt(P[2].p)}, then ${fmt(P[0].p)}.`,
+      text: `${name} from ${fmt(P[0].p)} ended at ${fmt(cEnd.p)} (${day(b, cEnd.i)}). Expected next: a move ${d === 1 ? 'up' : 'down'} toward ${(() => { const near = d === 1 ? Math.min(P[2].p, P[0].p) : Math.max(P[2].p, P[0].p), far = d === 1 ? Math.max(P[2].p, P[0].p) : Math.min(P[2].p, P[0].p); return near === far ? fmt(near) : `${fmt(near)}, then ${fmt(far)}`; })()}.`,
     };
   }
 
@@ -183,12 +197,13 @@
     const ext = s[0] === w1.size ? 1 : s[0] === w3.size ? 3 : 5, d = up ? -1 : 1, last = b.length - 1;
     const t1 = ext === 5 ? P[5].p - (P[5].p - P[4].p) * 0.618 : P[4].p, t2 = ext === 1 ? P[2].p : ext === 3 ? P[5].p - (P[5].p - P[0].p) * 0.618 : P[4].p;
     const s1 = lineBreak(b, P[2], P[4], P[5].i, d, last), win = P[5].i + w5.bars;
-    rules.push(R('Stage 1: 2-4 line broken within wave-5 time', s1 >= 0 ? s1 <= win : null, s1 >= 0 ? `on ${day(b, s1)}` : `pending — line at ${fmt(lineAt(P[2], P[4], last))}`, 'confirmation'));
+    rules.push(R('Stage 1: 2-4 line broken within wave-5 time', s1 >= 0 ? s1 <= win : (last > win ? false : null), s1 >= 0 ? `on ${day(b, s1)}${s1 <= win ? '' : ' (late)'}` : `${last > win ? 'not broken inside the window (ended ' + day(b, win) + ')' : 'pending, ' + sessionsLeft(win - last)}; line at ${fmt(lineAt(P[2], P[4], last))} now`, 'confirmation'));
     const invalid = firstBeyond(b, P[5].i, P[5].p, up ? 1 : -1, last) >= 0;
     return {
       type: 'IMP', name: `Impulse complete (${ext}${ext === 1 ? 'st' : ext === 3 ? 'rd' : 'th'} extended)`, dir: d, end: P[5].i, P, labels: ['0', '1', '2', '3', '4', '5'], rules, invalid,
       stage1: s1 >= 0 && s1 <= win, stage2: false, pastT1: d === 1 ? b[last].c >= t1 : b[last].c <= t1,
-      levels: { invalidation: P[5].p, trigger: s1 < 0 ? lineAt(P[2], P[4], last) : null, t1, t2 }, line: [P[2], P[4]],
+      expired: s1 < 0 && last > win, winI: win, winLeft: Math.max(0, win - last),
+      levels: { invalidation: P[5].p, trigger: s1 < 0 && last <= win ? lineAt(P[2], P[4], last) : null, expiredTrigger: s1 < 0 && last > win ? lineAt(P[2], P[4], last) : null, t1, t2 }, line: [P[2], P[4]],
       text: `Five-wave ${up ? 'advance' : 'decline'} from ${fmt(P[0].p)} to ${fmt(P[5].p)} passes the impulse rules. Post-pattern: a correction ${up ? 'down' : 'up'} to the wave-4 zone (${fmt(P[4].p)}).`,
     };
   }
@@ -343,6 +358,7 @@
     return null;
   }
 
+  const sessionsLeft = (n) => `${n} more trading session${n === 1 ? '' : 's'} in the window (bar count, not calendar days)`;
   function day(b, i) { const d = new Date(dateOf(b, i)); return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: '2-digit', timeZone: 'Asia/Kolkata' }); }
 
   // ---------- per-timeframe analysis ----------
@@ -361,7 +377,7 @@
     const straight = (c) => { if (EW) return true; for (let k = 1; k < c.P.length; k++) if (bodyCuts(bars, c.P[k - 1], c.P[k])) return false; return !(c.livePt && c.livePt.i > c.P[c.P.length - 1].i && bodyCuts(bars, c.P[c.P.length - 1], c.livePt)); };
     // optional length floor (currently off: the course sets no minimum number of candles)
     const longEnough = (c) => { const endI = Math.max(c.P[c.P.length - 1].i, c.livePt ? c.livePt.i : 0); if (endI - c.P[0].i < MIN_SPAN) return false; for (let k = 1; k < c.P.length; k++) if (c.P[k].i - c.P[k - 1].i < MIN_LEG) return false; return true; };
-    const add = (c, tag) => { if (c && longEnough(c) && straight(c)) { c.method = EW ? 'EW' : 'NEO'; c.span = Math.abs(Math.log(Math.max(...c.P.map((x) => x.p)) / Math.min(...c.P.map((x) => x.p)))); c.tag = tag; cands.push(c); } };
+    const add = (c, tag) => { if (c && longEnough(c) && durationOK(c) && straight(c)) { c.method = EW ? 'EW' : 'NEO'; c.span = Math.abs(Math.log(Math.max(...c.P.map((x) => x.p)) / Math.min(...c.P.map((x) => x.p)))); c.tag = tag; cands.push(c); } };
     // Compaction: pick k+1 pivots from the last 16 swing points so every skipped swing stays inside its segment.
     // Done on a finer swing set too, because straight clean legs are often found only among smaller swings.
     for (const m of [0.3, 0.5, 0.75, 1]) {
@@ -461,7 +477,7 @@
         for (const t of tries) {
           const c = t(); if (!c || c.invalid) continue;
           const endI = Math.max(c.P[c.P.length - 1].i, c.livePt ? c.livePt.i : 0);
-          if (endI - c.P[0].i < MIN_SPAN || c.P.some((q, k) => k && q.i - c.P[k - 1].i < MIN_LEG)) continue;
+          if (endI - c.P[0].i < MIN_SPAN || c.P.some((q, k) => k && q.i - c.P[k - 1].i < MIN_LEG) || !durationOK(c)) continue;
           c.method = 'EW'; c.tag = 'imp'; c.span = Math.abs(Math.log(Math.max(...c.P.map((x) => x.p)) / Math.min(...c.P.map((x) => x.p))));
           return c;
         }
@@ -471,9 +487,32 @@
   }
 
 
-  const VERSION = 'WaveFolio rule engine v3.3 (NEoWave + Elliott fallback)';
+  const VERSION = 'WaveFolio rule engine v3.4 (NEoWave + Elliott fallback)';
   const TFDAYS = { '1d': 1.45, '1wk': 7, '1mo': 30.4 };
   // Adds current wave label, structure, degree, confirmation state, level-order check, risk/reward, confidence and next event.
+  // One row per leg of a count: dates, elapsed intervals (end bar index minus start bar index), endpoint-inclusive bars,
+  // calendar days, move, ATR multiple, time against the neighbouring legs, and when the end pivot first became knowable.
+  function legInfo(p, b, interval) {
+    const cfg = TF[interval] || TF['1d'], atr = atrPct(b), P = p.P, n = b.length, rows = [];
+    const thrAt = (j) => Math.max(cfg.min, (atr[j] || cfg.min / cfg.k) * cfg.k) / 100;
+    // earliest bar on which the base swing size was reversed from the pivot: before that bar the pivot could not be known
+    const knownAt = (q, up, lim) => { for (let j = q.i + 1; j <= Math.min(n - 1, lim); j++) { const t = thrAt(j); if (up ? b[j].h >= q.p * (1 + t) : b[j].l <= q.p * (1 - t)) return j; } return null; };
+    const iso = (i) => new Date(b[Math.min(i, n - 1)].t + 19800e3).toISOString().slice(0, 10);
+    for (let k = 1; k < P.length; k++) {
+      const a = P[k - 1], z = P[k], iv = z.i - a.i, mv = z.p / a.p - 1, at = atr[a.i] || atr[z.i] || null;
+      const nxt = P[k + 1] || p.livePt || null, kI = knownAt(z, mv < 0, nxt ? Math.max(nxt.i, z.i + 1) : n - 1);
+      const prevIv = k > 1 ? P[k - 1].i - P[k - 2].i : null, nextIv = k + 1 < P.length ? P[k + 1].i - z.i : null;
+      const ratios = [prevIv, nextIv].filter((v) => v != null).map((v) => Math.min(iv, v) / Math.max(iv, v, 1));
+      const lab = `${p.labels[k - 1]}→${p.labels[k]}`;
+      rows.push({ k, label: lab, to: p.labels[k], i0: a.i, i1: z.i, d0: iso(a.i), d1: iso(z.i), p0: a.p, p1: z.p, iv, bars: iv + 1, calDays: Math.round((b[z.i].t - b[a.i].t) / 864e5), move: mv,
+        atrMult: at ? Math.abs(mv) * 100 / at : null, prevIv, nextIv, timeRatio: ratios.length ? Math.min(...ratios) : null, short: iv <= SHORT_MAX,
+        knownI: kI, knownD: kI != null ? iso(kI) : null, provisional: kI == null,
+        note: iv <= SHORT_MAX ? (ratios.length && Math.min(...ratios) < 1 / 3 ? 'Short leg, and under one third of a neighbouring leg in time: weak evidence of a same-degree wave.' : 'Short leg, but in proportion to its neighbours.') : '' });
+    }
+    const bal = timeBalance(P), shortRows = rows.filter((r) => r.short);
+    const w = shortRows.filter((r) => r.timeRatio != null && r.timeRatio < 1 / 3 - 1e-9).sort((x, y) => x.timeRatio - y.timeRatio)[0];
+    return { rows, short: shortRows.length, bal, weak: w ? { label: w.label, iv: w.iv, other: `${Math.max(w.prevIv || 0, w.nextIv || 0)} intervals` } : null };
+  }
   function enrich(p, b, interval, close, alts) {
     const d = p.dir, lv = p.levels, T = p.type;
     p.waveLabel = p.done ? 'new structure' : T === 'W2' ? '2' : T === 'W3' ? '3' : T === 'W4' ? '4' : T === 'W5' ? '5' : T === 'IMP' ? 'A or 2 (after 5 waves)' : T === 'CORR' ? '1 or A (after C)' : T === 'TRI' ? 'thrust (after E)' : p.labels[p.labels.length - 1] + ' done';
@@ -483,7 +522,7 @@
     p.durationDays = Math.round(days);
     // confirmation state
     p.confirm = p.invalid ? 'invalidated'
-      : T === 'CORR' || T === 'IMP' || T === 'TRI' ? (p.stage1 ? 'confirmed' : 'unconfirmed')
+      : T === 'CORR' || T === 'IMP' || T === 'TRI' ? (p.stage1 ? 'confirmed' : p.expired ? 'expired' : 'unconfirmed')
       : T === 'W3' ? (p.stage1 ? 'confirmed' : 'developing')
       : T === 'W2' ? (p.ripe ? 'developing' : 'unconfirmed')
       : T === 'W4' || T === 'W5' ? 'developing' : 'unconfirmed';
@@ -523,16 +562,21 @@
     if (gl) { sc -= 1; why.push(`${gl} guideline${gl > 1 ? 's' : ''} not met`); } else why.push('all hard rules and guidelines met');
     if (p.confirm === 'confirmed') { sc += 1; why.push('post-pattern confirmation seen'); }
     if (p.confirm === 'unconfirmed') { sc -= 1; why.push('not yet confirmed by price'); }
+    if (p.confirm === 'expired') { sc -= 1; why.push('the confirmation window passed without confirmation'); }
     if (p.rules.some((x) => x.kind === 'confirmation' && x.ok === false)) { sc -= 1; why.push('confirmation did not arrive inside the allowed time window'); }
     if (['TRI', 'DIA', 'W2'].includes(T)) { sc -= 1; why.push(T === 'W2' ? 'only two swings to judge from' : 'pattern type is often mis-detected by algorithms'); }
     if (alts.some((a) => a.dir && d && a.dir !== d)) { sc -= 1; why.push('an alternate count points the other way'); }
     if (!chk.ok) { sc -= 1; why.push('levels failed the order check'); }
     if (p.done) { sc = 0; why.push('pattern has already played out'); }
+    // leg-by-leg evidence, and the short-leg guard: a leg of 1 to 4 intervals that is also under one third of its neighbour's
+    // duration is not good evidence of a same-degree wave (similarity and balance), so such a count can never rate above Low
+    const LI = legInfo(p, b, interval); p.legsInfo = LI.rows; p.shortLegs = LI.short; p.balance = LI.bal; p.weakLeg = LI.weak;
+    if (LI.weak) { sc = Math.min(sc, 1); why.push(`leg ${LI.weak.label} lasts ${LI.weak.iv} interval${LI.weak.iv === 1 ? '' : 's'}, under one third of the neighbouring leg (${LI.weak.other}), so it may belong to a smaller degree`); }
     p.confidence = sc >= 3 ? 'High' : sc >= 2 ? 'Medium' : 'Low'; p.confidenceWhy = why;
     // next decision point
     const up = d === 1, side = up ? 'above' : 'below', other = up ? 'below' : 'above';
     p.next = p.done ? 'Wait for a new pattern to form.'
-      : T === 'CORR' ? (p.stage1 ? (p.pastT1 ? `Past target 1. Next: target 2 at ${fmt(lv.t2)}; scenario fails ${other} ${fmt(lv.invalidation)}.` : `Confirmed. Next: target 1 at ${fmt(lv.t1)}; scenario fails ${other} ${fmt(lv.invalidation)}.`) : `Confirmed only on a close ${side} the 0-B line (${fmt(lv.trigger)} now). Invalidated ${other} ${fmt(lv.invalidation)}.`)
+      : T === 'CORR' ? (p.stage1 ? (p.pastT1 ? `Past target 1. Next: target 2 at ${fmt(lv.t2)}; scenario fails ${other} ${fmt(lv.invalidation)}.` : `Confirmed. Next: target 1 at ${fmt(lv.t1)}; scenario fails ${other} ${fmt(lv.invalidation)}.`) : p.expired ? `The confirmation window closed on ${day(b, p.winI)} without a close ${side} the 0-B line, so this scenario has expired. It is still invalidated ${other} ${fmt(lv.invalidation)}.` : `Confirmed only on a close ${side} the 0-B line (${fmt(lv.trigger)} now; the line moves each session; ${sessionsLeft(p.winLeft || 0)}). Invalidated ${other} ${fmt(lv.invalidation)} (intraday high or low).`)
       : T === 'W2' ? `Wave 3 is confirmed only ${side} ${fmt(lv.trigger)}. Invalidated ${other} ${fmt(lv.invalidation)}.`
       : T === 'W3' ? (p.stage1 ? `Wave 3 confirmed. Next: ${fmt(lv.t1)} (161.8%). Invalidated ${other} ${fmt(lv.invalidation)}.` : `Wave 3 is confirmed only ${side} ${fmt(lv.trigger)}. Invalidated ${other} ${fmt(lv.invalidation)}.`)
       : T === 'W4' ? `Wave 4 must hold ${side} ${fmt(lv.invalidation)}. Wave 5 starts when price turns back ${up ? 'up' : 'down'} toward ${fmt(lv.t1)}.`
@@ -645,10 +689,10 @@
     const c = p.done ? 'DONE' : r.bias.tested ? 'BUY' : p.type === 'W2' ? (p.ripe ? 'W2R' : 'W2') : p.type;
     const r2 = (v) => (v == null || !isFinite(v) ? null : Math.round(v * 100) / 100), lv = p.levels, ok = p.check.ok;
     const ia = [p, ...(r.alternates || [])].some((c) => c && IMPT.includes(c.type)) ? 1 : 0;
-    return { ia, m: r.method === 'EW' ? 'E' : 'N', c, d: p.dir, t: r.bias.tone, l: r.bias.label, pn: p.name, wl: p.waveLabel, dr: p.direction, cf: p.confidence[0], cs: p.confirm, dg: p.degree,
+    return { ia, m: r.method === 'EW' ? 'E' : 'N', c, d: p.dir, t: r.bias.tone, l: r.bias.label, pn: p.name, wl: p.waveLabel, dr: p.direction, cf: p.confidence[0], cs: p.confirm, dg: p.degree, sl: p.shortLegs || 0, wk: p.weakLeg ? 1 : 0,
       tr: ok && lv.trigger != null && !p.stage1 ? r2(lv.trigger) : null, inv: ok ? r2(lv.invalidation) : null, t1: ok ? r2(lv.t1) : null, rr: r2(p.check.rr) };
   }
 
-  const api = { VERSION, cleanPath, bodyCuts, analyze, overall, stageOf, atrPct, ichimoku, zigzag, fmt, TF };
+  const api = { VERSION, setConfig, config: () => ({ ...CFG }), intervalsOf, timeBalance, SHORT_MAX, cleanPath, bodyCuts, analyze, overall, stageOf, atrPct, ichimoku, zigzag, fmt, TF };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.NeoWave = api;
 })(typeof window !== 'undefined' ? window : globalThis);

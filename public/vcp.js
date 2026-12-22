@@ -101,7 +101,8 @@
     const dist = p / pivot - 1;
     const state = p > pivot ? (dist > 0.05 ? 'EXT' : bo >= 0 ? (boVol != null && boVol >= 1.4 ? 'BO' : 'BOW') : 'EXT') : dist >= -0.05 ? 'PIV' : 'FORM';
     const label = { BO: 'Breakout on volume', BOW: 'Breakout without volume', EXT: 'Extended past the pivot', PIV: 'At the pivot', FORM: 'Base still forming' }[state];
-    const risk = pivot / stop - 1;
+    // loss from an entry at the pivot down to the last low, as a share of the ENTRY price (not of the stop)
+    const risk = 1 - stop / pivot;
     const notes = [];
     if (dry != null) notes.push(dry <= 0.8 ? `Volume has dried up: last 10 days are ${(dry * 100).toFixed(0)}% of the 50-day average.` : `Volume has not dried up: last 10 days are ${(dry * 100).toFixed(0)}% of the 50-day average.`);
     if (volShrink != null) notes.push(volShrink < 1 ? 'Volume was lower in the last pullback than in the first.' : 'Volume was not lower in the last pullback than in the first.');

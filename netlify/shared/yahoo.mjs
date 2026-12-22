@@ -29,6 +29,35 @@ export const inSession = (now = Date.now()) => { const d = new Date(now + 19800e
 
 const RANGE = { '1d': '5y', '1wk': '15y', '1mo': 'max' };
 
+// Period key of a bar in exchange time (IST): the calendar month, or the Monday that starts its ISO week.
+export const periodKey = (t, interval) => {
+  const d = new Date(t + 19800e3);
+  if (interval === '1mo') return d.toISOString().slice(0, 7);
+  if (interval === '1wk') { const dow = (d.getUTCDay() + 6) % 7; return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - dow)).toISOString().slice(0, 10); }
+  return d.toISOString().slice(0, 10);
+};
+// Collapses time-ordered bars so that each week or month appears once. Returns the bars and how many inputs were merged away.
+// It never invents a period: a week or month with no input bar simply has no output bar.
+export function aggregateBars(bars, interval) {
+  const out = []; let key = null, merged = 0;
+  for (const x of bars) {
+    const k = periodKey(x.t, interval);
+    if (out.length && k === key) { const y = out[out.length - 1]; y.h = Math.max(y.h, x.h); y.l = Math.min(y.l, x.l); y.c = x.c; y.v = (y.v || 0) + (x.v || 0); merged++; }
+    else { out.push({ ...x }); key = k; }
+  }
+  return { bars: out, merged };
+}
+// Structural checks of a series: strictly increasing time, one bar per period, OHLC bounds. Returns { ok, issues[] }.
+export function periodCheck(bars, interval) {
+  const issues = []; let dup = 0, order = 0, ohlc = 0; const seen = new Set();
+  for (let i = 0; i < bars.length; i++) { const x = bars[i], k = periodKey(x.t, interval);
+    if (seen.has(k)) dup++; seen.add(k); if (i && !(x.t > bars[i - 1].t)) order++;
+    if (!(x.h >= Math.max(x.o, x.c) - 1e-9 && x.l <= Math.min(x.o, x.c) + 1e-9 && x.l > 0)) ohlc++; }
+  if (dup) issues.push(`${dup} repeated ${interval === '1mo' ? 'month' : interval === '1wk' ? 'week' : 'day'} key(s)`);
+  if (order) issues.push(`${order} bar(s) out of time order`); if (ohlc) issues.push(`${ohlc} bar(s) with open or close outside the high-low range`);
+  return { ok: !issues.length, periods: seen.size, issues };
+}
+
 export async function getChart(symbol, interval = '1d') {
   const sym = ySymbol(symbol);
   const range = RANGE[interval] || '5y';
@@ -42,13 +71,26 @@ export async function getChart(symbol, interval = '1d') {
     if (o == null || h == null || l == null || c == null || h <= 0) continue;
     bars.push({ t: ts[i] * 1000, o, h, l, c, v: q.volume?.[i] ?? 0 });
   }
-  // Yahoo sometimes appends today's partial bar as a duplicate period — drop exact-period duplicates.
-  if (bars.length > 2 && interval !== '1d') {
-    const a = new Date(bars[bars.length - 2].t + 19800e3), b = new Date(bars[bars.length - 1].t + 19800e3);
-    const same = interval === '1mo' ? a.getUTCMonth() === b.getUTCMonth() && a.getUTCFullYear() === b.getUTCFullYear() : (b - a) < 6 * 864e5;
-    if (same) { const x = bars.pop(), y = bars[bars.length - 1]; y.h = Math.max(y.h, x.h); y.l = Math.min(y.l, x.l); y.c = x.c; }
-  }
+  // The provider does not always honour the requested interval: for range=max on a short history it returns WEEKLY bars
+  // when monthly were asked for (seen 22 Dec 2026 on every stock listed after about 2017), and it can append a partial
+  // duplicate of the current period. So weekly and monthly series are always re-keyed here: one bar per ISO week or per
+  // calendar month in exchange time (Asia/Kolkata). Open = first, high = max, low = min, close = last, volume = sum.
   const m = r.meta || {};
+  const raw = bars.length; let agg = interval === '1d' ? { bars: bars.slice(), merged: 0 } : aggregateBars(bars, interval), basis = 'provider';
+  if (interval === '1mo' && agg.merged > 2) {
+    // finer-than-monthly input: a week can straddle two months, so months are rebuilt exactly from the full daily history
+    basis = 'approximate: rebuilt from weekly bars, a week that straddles two months is counted in the month it starts';
+    try {
+      // explicit start and end: with range=max the provider coarsens the bars, with period1/period2 it returns true daily bars
+      const dj = await yget(`/v8/finance/chart/${encodeURIComponent(sym)}?period1=0&period2=${Math.floor(Date.now() / 1000) + 86400}&interval=1d&includePrePost=false`);
+      const dr = dj?.chart?.result?.[0], dq = dr?.indicators?.quote?.[0], dts = dr?.timestamp || [], days = [];
+      for (let i = 0; i < dts.length; i++) { const o = dq.open[i], h = dq.high[i], l = dq.low[i], c = dq.close[i]; if (o == null || h == null || l == null || c == null || h <= 0) continue; days.push({ t: dts[i] * 1000, o, h, l, c, v: dq.volume?.[i] ?? 0 }); }
+      const gaps = days.slice(1).map((x, k) => x.t - days[k].t).sort((x, y) => x - y);
+      if (days.length > 20 && gaps[gaps.length >> 1] < 4 * 864e5 && days[0].t <= bars[0].t + 8 * 864e5) { agg = aggregateBars(days, '1mo'); basis = 'rebuilt from daily bars'; }
+    } catch { /* keep the weekly-based rebuild, flagged as approximate */ }
+  } else if (agg.merged) basis = 'provider bars with a repeated period merged';
+  bars.length = 0; bars.push(...agg.bars);
+  const quality = { basis, requested: interval, providerGranularity: m.dataGranularity || null, rawBars: raw, bars: bars.length, merged: agg.merged, rebuilt: agg.merged > 0, check: periodCheck(bars, interval) };
   // Settled candles only: while the NSE session is running (until 3:45 PM IST, when the delayed feed has the final close)
   // today's forming candle is left out, so counts do not change during the day.
   let held = false;
@@ -72,7 +114,7 @@ export async function getChart(symbol, interval = '1d') {
     high52: m.fiftyTwoWeekHigh, low52: m.fiftyTwoWeekLow, exchange: m.fullExchangeName, bars,
     marketTime: held ? null : m.regularMarketTime ? m.regularMarketTime * 1000 : null, fetchedAt: Date.now(),
     source: 'Yahoo Finance chart API (NSE closing prices; today is added after 3:45 PM IST)',
-    firstBar: bars[0]?.t ?? null, lastBar: bars.at(-1)?.t ?? null,
+    firstBar: bars[0]?.t ?? null, lastBar: bars.at(-1)?.t ?? null, quality,
   };
 }
 

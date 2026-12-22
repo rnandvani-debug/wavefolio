@@ -303,7 +303,7 @@
               ${sel2('Direction', 'dir', [['', 'Any'], ['bullish', '▲ Bullish'], ['bearish', '▼ Bearish'], ['transitional', '◇ Transitional'], ['sideways', '◆ Sideways']])}
               ${sel2('Current wave', 'wl', [['', 'Any'], ['2', 'Wave 2'], ['3', 'Wave 3'], ['4', 'Wave 4'], ['5', 'Wave 5'], ['afterC', 'After C (A-B-C done)'], ['after5', 'After wave 5'], ['thrust', 'Triangle thrust']])}
               ${sel2('Wave family', 'fam', [['', 'Any'], ['imp', 'Impulse in progress'], ['impdone', 'Impulse complete'], ['corr', 'Zigzag / flat complete'], ['tri', 'Triangle'], ['dia', 'Diametric']])}
-              ${sel2('Confirmation', 'cs', [['', 'Any'], ['confirmed', 'Confirmed'], ['developing', 'Developing'], ['unconfirmed', 'Unconfirmed']])}
+              ${sel2('Confirmation', 'cs', [['', 'Any'], ['confirmed', 'Confirmed'], ['developing', 'Developing'], ['unconfirmed', 'Unconfirmed'], ['expired', 'Window expired']])}
               ${sel2('Confidence', 'cf', [['', 'Any'], ['H', 'High'], ['M', 'Medium'], ['L', 'Low']])}
               ${sel2('Wave method', 'meth', [['', 'Any'], ['N', 'NEoWave'], ['E', 'Elliott Wave']])}
               ${inp('tr', 'Trigger within %', 'trMax')}${inp('inv', 'Invalidation within %', 'invMax', '', 110)}${inp('rr', 'Min R/R', 'rrMin', '', 70)}
@@ -1040,7 +1040,7 @@
   function renderWorkspace(sym, A, u, daily, isIdx, kind) {
     const em = stockEma(A), conf = EM.confluence(em), adv = isIdx && kind !== 'etf' ? null : stockAdv(A), lq = EM.liq(adv), ci = EM.cohort(u.mc), o = A.overall;
     const src = A.res[o.from] || TFS.map((t) => A.res[t]).find((r) => !r.error), p = src && src.primary, lv = p && p.check && p.check.ok ? p.levels : {};
-    const fr = freshness(daily), nb = TFS.map((t, i) => `${NW.TF[t].name} ${A.charts[i] && A.charts[i].bars ? A.charts[i].bars.length : 0}`).join(' · ');
+    const fr = freshness(daily), nb = TFS.map((t, i) => { const ch = A.charts[i], qy = ch && ch.quality; return `${NW.TF[t].name} ${ch && ch.bars ? ch.bars.length : 0}${qy && qy.rebuilt ? ' (' + (/daily/.test(qy.basis) ? 'rebuilt from daily' : /approx/.test(qy.basis) ? 'approximate' : 'merged') + ')' : ''}${qy && qy.check && !qy.check.ok ? ' ⚠' : ''}`; }).join(' · ');
     const F = (l, v, cls = '') => `<div class="${cls}"><em>${l}</em><b>${v}</b></div>`;
     const facts = [
       F('NSE symbol', esc(sym)), F('Sector', `<span class="js-sec">${isIdx ? 'Not applicable' : NA}</span>`), F('Industry', `<span class="js-ind">${isIdx ? 'Not applicable' : NA}</span>`),
@@ -1184,6 +1184,7 @@
           <div class="card" id="risk"></div>
         </div>
       </div>
+      <div class="card" id="winsp" style="margin-top:16px" data-sec="tech"></div>
       <div class="card" id="vcpx" data-sec="vcp"><div id="vcphead"></div><div id="vcpch" class="vcpch"></div><div id="vcpleg"></div></div>
       <div class="card" id="vcpc" style="margin-top:16px" data-sec="vcp"></div>
       <div class="card" id="rules" style="margin-top:16px" data-sec="tech"></div>
@@ -1368,6 +1369,30 @@
     ['cap', 'risk', 'slip', 'cost'].forEach((k) => $('#ps-' + k).addEventListener('input', calc)); calc();
   }
 
+  // Wave inspector: one row per leg of the selected count, with the evidence behind it. Clicking a row frames those candles.
+  const DUR_MODES = [['baseline', 'Baseline (shipped): no minimum'], ['similar', 'Similar durations: adjacent legs within one third'], ['min2', 'Detailed: at least 2 intervals'], ['min3', 'Detailed: at least 3'], ['min5', 'Balanced: at least 5'], ['min8', 'Balanced: at least 8'], ['min10', 'Conservative: at least 10'], ['min15', 'Conservative: at least 15']];
+  function renderInspector(sym, r, p, bars, c) {
+    const el = $('#winsp'); if (!el) return;
+    const mode = NW.config().duration, q = c && c.quality;
+    const head = `<h3>Wave inspector <span class="dim small">· ${esc(r.name)} chart${p ? ' · ' + esc(p.name) : ''}</span></h3>`;
+    const exp = `<details class="note" style="margin-top:10px"><summary><b>Research preview: duration policy</b> <span class="dim small">${mode === 'baseline' ? 'baseline in use' : 'EXPERIMENTAL setting in use'}</span></summary>
+      <p class="small" style="margin:8px 0">The shipped engine sets no minimum leg length. These alternatives are hypotheses under test, not wave rules, and none is validated. Choosing one re-runs the counts on stock pages in this browser tab until you reload, and is not saved; lists, scores and the signal log always use the baseline.</p>
+      <label class="small">Policy <select id="wi-mode">${DUR_MODES.map(([v, t]) => `<option value="${v}" ${v === mode ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label></details>`;
+    const wire = () => { const m = $('#wi-mode'); if (m) m.addEventListener('change', () => { NW.setConfig({ duration: m.value }); route(); }); };
+    if (!p || !p.legsInfo) { el.innerHTML = `${head}<div class="na">${p ? 'Leg details are not available for this alternate.' : 'No reliable count on this chart' + (mode !== 'baseline' ? ' under the selected experimental policy' : '') + '.'}</div>${exp}`; wire(); return; }
+    const L = p.legsInfo, unit = view.tf === '1d' ? 'sessions' : view.tf === '1wk' ? 'weeks' : 'months';
+    const tr = (x) => (x == null ? '—' : x >= 1 / 3 ? `${num(x, 2)}` : `<b class="neg">${num(x, 2)}</b>`);
+    el.innerHTML = `${head}
+      ${mode !== 'baseline' ? `<div class="note warn"><b>Experimental duration policy in use: ${esc((DUR_MODES.find(([v]) => v === mode) || [0, mode])[1])}.</b> Model: ${esc(NW.VERSION)} + duration:${esc(mode)}. Not validated; stock pages in this tab only, until reload.</div>` : ''}
+      ${p.weakLeg ? `<div class="note warn"><b>Short-leg warning.</b> Leg ${esc(p.weakLeg.label)} lasts ${p.weakLeg.iv} interval${p.weakLeg.iv === 1 ? '' : 's'}, under one third of the neighbouring leg (${esc(p.weakLeg.other)}). By the similarity-and-balance guideline it may belong to a smaller degree, so this count is held at Low confidence and cannot produce a confirmed verdict.</div>` : p.shortLegs ? `<div class="note"><b>${p.shortLegs} short leg${p.shortLegs > 1 ? 's' : ''}</b> (1 to 4 intervals), in proportion to the neighbouring legs. Flagged for attention, not rejected.</div>` : ''}
+      <div class="tablewrap flat"><table class="scr coh wi"><thead><tr><th>Leg</th><th>Start</th><th>End</th><th class="n">Elapsed intervals</th><th class="n">Bars incl. both ends</th><th class="n">Calendar days</th><th class="n">Move</th><th class="n">ATR multiple</th><th class="n">Time vs neighbour</th><th>End pivot known from</th><th>Note</th></tr></thead><tbody>
+      ${L.map((x) => `<tr class="wi-r ${x.short ? 'wi-s' : ''}" data-a="${x.i0}" data-z="${x.i1}" tabindex="0" title="Show these candles on the chart"><td><b>${esc(x.label)}</b>${x.short ? ' <span class="tag tag-warn">short</span>' : ''}</td><td class="muted">${x.d0} · ${fmt(x.p0)}</td><td class="muted">${x.d1} · ${fmt(x.p1)}</td><td class="n"><b>${x.iv}</b> <span class="dim small">${unit}</span></td><td class="n">${x.bars}</td><td class="n">${x.calDays}</td><td class="n ${x.move > 0 ? 'pos' : 'neg'}">${spct(x.move)}</td><td class="n">${ok(x.atrMult) ? num(x.atrMult, 1) + '×' : '—'}</td><td class="n">${tr(x.timeRatio)}</td><td class="muted">${x.knownD ? x.knownD : '<span class="tag tag-warn">provisional</span>'}</td><td class="small">${esc(x.note || '')}</td></tr>`).join('')}
+      </tbody></table></div>
+      <p class="dim small" style="margin:8px 0 0">Elapsed intervals = end bar number minus start bar number, counted in traded ${unit}, never calendar days: two neighbouring candles are 1 interval and 2 bars. Time vs neighbour = shorter ÷ longer duration against the adjacent leg (under 0.33 fails similarity and balance). ATR multiple = the move in % ÷ the 14-bar ATR % at the start of the leg. “Known from” is the first bar on which price had reversed from the pivot by the base swing size, so the pivot could not have been known earlier; a provisional pivot can still move. Confirmation is tested on the ${view.tf === '1d' ? 'daily' : view.tf === '1wk' ? 'weekly' : 'monthly'} close against a line that moves each bar; invalidation is tested on the high or low. State: <b>${esc(p.confirm)}</b>${p.winLeft && p.confirm === 'unconfirmed' ? `, ${p.winLeft} more bar${p.winLeft === 1 ? '' : 's'} in the confirmation window` : ''}. Confidence: <b>${esc(p.confidence)}</b> (${esc((p.confidenceWhy || []).join('; '))}).${q ? ` Input: ${q.bars} bars, ${esc(q.basis || 'provider')}${q.check && !q.check.ok ? ' · <b class="neg">data check failed: ' + esc(q.check.issues.join('; ')) + '</b>' : ''}.` : ''}</p>${exp}`;
+    wire();
+    $$('#winsp tr.wi-r').forEach((row) => { const f = () => { $$('#winsp tr.wi-r').forEach((x) => x.classList.toggle('on', x === row)); if (activeChart) { const a = +row.dataset.a, z = +row.dataset.z, pad = Math.max(6, Math.round((z - a) * 0.8)); activeChart.timeScale().setVisibleLogicalRange({ from: a - pad, to: z + pad }); const cc = $('#chartcard'); if (cc && cc.scrollIntoView) cc.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } }; row.addEventListener('click', f); row.addEventListener('keydown', (e) => { if (e.key === 'Enter') f(); }); });
+    try { fitTables(); } catch { /* layout helper */ }
+  }
   function renderTF(sym, A, keepRange) {
     const r = A.res[view.tf], c = A.charts[TFS.indexOf(view.tf)], bars = c.bars;
     if (r.error) {
@@ -1378,7 +1403,7 @@
       $('#levels').innerHTML = `<h3>Levels</h3><div class="na">Unavailable: no count to derive levels from.</div>`;
       $('#rules').innerHTML = `<h3>NEoWave rule validation</h3><div class="na">Not enough data to test any rule.</div>`;
       renderRisk(A, r, null);
-      $('#pivots').innerHTML = `<h3>Swing pivots</h3><div class="na">Unavailable.</div>`;
+      $('#pivots').innerHTML = `<h3>Swing pivots</h3><div class="na">Unavailable.</div>`; { const w = $('#winsp'); if (w) w.innerHTML = '<h3>Wave inspector</h3><div class="na">Unavailable: no count on this chart.</div>'; }
       const nk0 = 'note.' + sym; $('#notes').innerHTML = `<h3>Your analyst notes · ${esc(sym)}</h3><textarea id="note" placeholder="Saved in this browser only.">${esc(store.get(nk0, ''))}</textarea>`;
       $('#note').addEventListener('input', (e) => store.set(nk0, e.target.value));
       return;
@@ -1446,6 +1471,7 @@
     $('#rules').innerHTML = `<h3>NEoWave rule validation · ${p ? esc(p.name) : 'none'} · ${r.name}</h3>${p ? `<div class="tablewrap flat"><table class="rules"><thead><tr><th>Result</th><th>Rule (required condition)</th><th>Measured</th><th>What it means</th><th>Effect on confidence</th></tr></thead><tbody>${p.rules.map((x) => `<tr><td class="st2 r-${x.result.replace(/ .*/, '')}">${x.result === 'Pass' ? '✓ Pass' : x.result === 'Fail' ? '✗ Fail' : x.result === 'Warning' ? '! Warning' : x.result === 'Pending' ? '… Pending' : esc(x.result)}</td><td>${esc(x.name)}<div class="kind">${esc(x.kind)}</div></td><td class="muted">${esc(x.detail || '—')}</td><td class="muted">${esc(x.meaning)}</td><td class="muted">${esc(x.affects)}</td></tr>`).join('')}</tbody></table></div>
       <p class="dim small" style="margin:8px 0 0">A pattern is only shown if every hard rule passes. Rules follow Glenn Neely’s NEoWave plus the course filters marked “(course)”.</p>` : '<div class="muted">Nothing to check.</div>'}`;
     // pivots
+    renderInspector(sym, r, p, bars, c);
     $('#pivots').innerHTML = `<h3>Swing pivots of the selected count</h3>${p ? `<table class="levels"><tr><th>Label</th><th>Date</th><th style="text-align:right">Price</th></tr>${p.P.map((q, k) => `<tr><td><b>${esc(p.labels[k])}</b></td><td class="muted">${dt(bars[q.i].t)}</td><td>${fmt(q.p)}</td></tr>`).join('')}${p.livePt ? `<tr><td><b>${esc(p.liveLabel)} (running)</b></td><td class="muted">${dt(bars[p.livePt.i].t)}</td><td>${fmt(p.livePt.p)}</td></tr>` : ''}</table><p class="dim small" style="margin:8px 0 0"><span class="tag tag-fact">Observed</span> Pivot prices are actual highs and lows. Labels are the model’s reading.</p>` : '<div class="muted">No count selected.</div>'}`;
     // notes
     const nk = 'note.' + sym, notes = store.get(nk, '');
@@ -1665,7 +1691,40 @@
       ${row('Market open / closed', 'Timetable (Mon–Fri 9:15–15:30 IST)', 'Live clock', toneBadge('Approximate', 'neutral'), 'Exchange holidays are not checked.')}
       ${row('Sector, shareholding, concalls, order book, bank ratios, corporate actions, estimates', '—', '—', '<span class="na">Unavailable</span>', 'No verified source connected. Links to NSE and BSE are provided on each stock page.')}
       </tbody></table></div>
+      <h2 id="coverage">Coverage and data health</h2>
+      <div id="cov"><div class="loading">Counting…</div></div>
       <h2>Using the data</h2><p class="muted">Yahoo Finance data is for personal use. If this site is opened to the public or used commercially, replace <code>netlify/shared/yahoo.mjs</code> with a licensed vendor; the rest of the site reads only from that adapter.</p></div>`;
+    coverageCard();
+  }
+  // Coverage and data health: every list page counts a different set of stocks, for a stated reason. This table shows each
+  // denominator, its rule and what is left out, all counted from the same published list.
+  async function coverageCard() {
+    const el = $('#cov'); if (!el) return; await uniReady; await emaLoad();
+    const S = universe.stocks || [], n = (f) => S.filter(f).length, N = S.length, ix = (universe.indices || []).length;
+    const priced = n((x) => ok(x.p)), prof = n((x) => x.pe > 0), nonPos = n((x) => ok(x.p) && !(x.pe > 0));
+    const rated = n((x) => ok(x.p) && x.mc > 0 && x.pe >= 3 && !(x.de < 0) && !(x.pb < 0));
+    const tt = n((x) => x.tt), s2 = n((x) => x.tt && x.tt.a), emaN = emaData && emaData.rows ? S.filter((x) => emaData.rows[x.s] && ok(x.p)).length : null;
+    const wave = n((x) => x.v && x.v.c && x.v.c !== 'NODATA'), tracked = n((x) => x.v && WFS.TRACK[x.v.c]);
+    const dates = S.map((x) => x.d).filter(Boolean).sort(), last = dates.length ? dates[dates.length - 1] : null, stale = last ? n((x) => x.d && x.d < last) : 0;
+    const noMc = n((x) => !(x.mc > 0)), noAdv = n((x) => !ok(x.adv)), noQ = n((x) => !ok(x.q)), fin = n((x) => x.fin);
+    const row = (a, b, c, d) => `<tr><td><b>${a}</b></td><td class="n">${b == null ? NA : b.toLocaleString('en-IN')}</td><td>${c}</td><td class="small">${d}</td></tr>`;
+    el.innerHTML = `<p class="muted small" style="margin:0 0 8px">${toneBadge('End of day', 'neutral')} <span class="tag tag-calc">Calculated</span> in your browser from the published list (built ${universe.built ? dt(universe.built, true) : '—'}; latest closing date ${esc(last || '—')}). The pages show different totals because each one needs different inputs. Nothing missing is treated as zero or as a pass.</p>
+      <div class="tablewrap"><table class="src"><thead><tr><th>Set</th><th class="n">Stocks</th><th>Rule</th><th>Left out, and why</th></tr></thead><tbody>
+      ${row('Listed equities read from NSE', N, 'NSE equity list, series EQ, BE and BZ', 'ETFs, indices and commodities are separate (' + ix + ' instruments on their own pages)')}
+      ${row('With a closing price', priced, 'The price feed returned daily candles', (N - priced).toLocaleString('en-IN') + ' with no price data (shown as unavailable)')}
+      ${row('Profitable (Screener default view)', prof, 'Trailing twelve-month PE above 0', nonPos.toLocaleString('en-IN') + ' priced stocks have no positive PE: loss-making, or earnings missing from the feed. These two cases cannot be told apart yet. Remove the “PE &gt; 0” filter on the Screener to see them')}
+      ${row('Rated on Fundamentals', rated, 'Price, market cap, PE of 3 or more, positive net worth', 'PE under 3 is left out as a probable one-off gain; negative net worth is left out. ' + fin.toLocaleString('en-IN') + ' lenders are ranked among themselves')}
+      ${row('Checked on VCP', tt, 'At least 222 daily candles for the trend template', (priced - tt).toLocaleString('en-IN') + ' priced stocks have too little history. ' + s2.toLocaleString('en-IN') + ' pass all eight Stage 2 checks')}
+      ${row('On EMA Radar', emaN, 'Has price and EMA figures (any PE)', 'Not limited to profitable companies, which is why this total is the largest')}
+      ${row('With a wave count', wave, 'A rule-valid count on at least one timeframe', (priced - wave).toLocaleString('en-IN') + ' priced stocks have no reliable count')}
+      ${row('In a tracked research setup', tracked, 'Verdict is confirmed bullish, developing bullish or bearish', 'These are the stocks ranked on Top setups and logged on Performance')}
+      ${row('Closing date older than the latest', stale, 'Stock did not trade on ' + esc(last || '—') + ', or its refresh failed', 'Suspended or illiquid stocks, and source errors (' + ((universe.stats || {}).failed ?? '—') + ' failed at the last full refresh)')}
+      ${row('Market cap unknown', noMc, '', 'Kept in lists, shown as “Cap unknown”, excluded from cohort tables')}
+      ${row('Traded value unknown', noAdv, '', 'Liquidity shown as unknown; never ranked as liquid')}
+      ${row('Fundamentals score unavailable', noQ, '', 'Shown as a dash; contributes 0 points to the setup score and is labelled as missing')}
+      </tbody></table></div>
+      <p class="dim small" style="margin:8px 0 0">Profitability is defined only as trailing PE above 0 on the price feed’s standardised accounts. The publication date of each company’s results is not available from this source, so the list is not point-in-time. Exceptional items are not removed except where stated on the Fundamentals page.</p>`;
+    try { fitTables(); } catch { /* layout helper */ }
   }
   // ---------- live performance ----------
   const PK = { CONF: ['Confirmed bullish structure', 'buy'], DEV: ['Bullish setup developing', 'bull'], BEAR: ['Bearish structure', 'bear'] };
