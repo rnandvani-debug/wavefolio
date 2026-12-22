@@ -7,6 +7,7 @@
   <meta name="robots" content="noindex, nofollow">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f172a'/%3E%3Cpath d='M4 22 L10 12 L14 18 L20 7 L28 20' stroke='%2322d3ee' stroke-width='3' fill='none' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
+  <script src="theme.js"></script>
 </head>
 <body>
   <header class="top">
@@ -29,7 +30,7 @@
     <span class="tk-tag" id="tk-state"></span>
     <div class="tk-view"><div class="tk-track" id="tk-track"></div></div>
   </div>
-  <div class="statusbar"><span id="mkt" aria-live="polite"></span><span class="disc">Research tool only. Not investment advice.<span class="sb-long"> No return or profit is guaranteed. Always verify data and use your own judgment.</span></span></div>
+  <div class="statusbar"><span id="mkt" aria-live="polite"></span><label class="theme-pick">Theme <select id="theme" aria-label="Colour theme"><option value="system">System</option><option value="midnight">Midnight</option><option value="daylight">Daylight</option><option value="paper">Research Paper</option></select></label><span class="disc">Research tool only. Not investment advice.<span class="sb-long"> No return or profit is guaranteed. Always verify data and use your own judgment.</span></span></div>
 
   <main id="app"></main>
 

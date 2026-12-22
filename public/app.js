@@ -123,6 +123,14 @@
   sugg.addEventListener('mousedown', (e) => { const li = e.target.closest('li[data-k]'); if (li) { e.preventDefault(); go(items[+li.dataset.k].s); } });
   q.addEventListener('blur', () => setTimeout(() => (sugg.hidden = true), 120));
   document.addEventListener('keydown', (e) => { if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); q.focus(); } });
+  // colour theme: value of a CSS variable for chart libraries that need a literal colour
+  function TH(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim() || '#8b9ab8'; }
+  (function themeInit() {
+    const sel = $('#theme'); if (!sel || !window.WFTheme) return;
+    sel.value = WFTheme.get();
+    sel.addEventListener('change', () => { WFTheme.set(sel.value); try { route(); } catch { /* first paint */ } });
+    WFTheme.onSystem(() => { try { route(); } catch { /* ignore */ } });
+  })();
   const prefTf = $('#pref-tf');
   if (prefTf) { prefTf.value = prefs.tf; prefTf.addEventListener('change', () => { prefs.tf = prefTf.value; store.set('prefs', prefs); }); }
 
@@ -158,8 +166,9 @@
   function fitTables() {
     for (const w of $$('.tablewrap')) {
       if (!w.offsetWidth) continue;
-      w.classList.remove('stk');
+      w.classList.remove('stk', 'keep');
       if (w.scrollWidth <= w.clientWidth + 2) continue;
+      if (w.dataset.keep && window.innerWidth >= 1000) { w.classList.add('keep'); continue; }
       const heads = [...w.querySelectorAll('thead th')].map((th) => th.textContent.trim());
       w.querySelectorAll('tbody tr').forEach((tr) => [...tr.children].forEach((td, i) => { if (heads[i] != null && td.colSpan === 1) td.dataset.l = heads[i]; }));
       w.classList.add('stk');
@@ -326,7 +335,7 @@
           </div></details>
         <label class="hsort" title="Sort order">Sort<select id="sortsel">${[['rank', 'Research status'], ['mc', 'Market cap'], ['chg', 'Day change'], ['q', 'Quality score'], ['pe', 'PE (low first)'], ['rr', 'Risk / reward'], ['trd', 'Nearest to trigger'], ['pos', '52-week position'], ['s', 'Name']].map(([v, t]) => `<option value="${v}" ${scr.sort === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <span class="sp"></span>
-        <div class="seg icons" role="group" aria-label="View"><button data-view="cards" class="${scr.view === 'cards' ? 'on' : ''}" title="Card view" aria-label="Card view">${IC.cards}</button><button data-view="table" class="${scr.view === 'table' ? 'on' : ''}" title="Table view" aria-label="Table view">${IC.table}</button></div>
+        <div class="seg icons" role="group" aria-label="View"><button data-view="cards" class="${scr.view === 'cards' ? 'on' : ''}" aria-pressed="${scr.view === 'cards'}" title="Card view" aria-label="Card view">${IC.cards}</button><button data-view="table" class="${scr.view === 'table' ? 'on' : ''}" aria-pressed="${scr.view === 'table'}" title="Table view" aria-label="Table view">${IC.table}</button></div>
         <details class="dd right" id="dd-cols" ${scr.view === 'table' ? '' : 'hidden'}><summary class="hbtn ico" title="Choose table columns" aria-label="Columns">${IC.cols}</summary>
           <div class="ddp"><div class="ddh">Table columns</div><div class="colpick">${COLS.filter((c) => !c.fixed).map((c) => `<label><input type="checkbox" data-col="${c.k}" ${cols.includes(c.k) ? 'checked' : ''}> ${c.t}</label>`).join('')}</div></div></details>
         <button class="hbtn ico" id="csv" title="Download this list as CSV" aria-label="Download CSV">${IC.dl}</button>
@@ -348,13 +357,13 @@
       </div>
       <div class="chips" id="chips"></div>
       <div class="cards" id="cards"></div>
-      <div class="tablewrap" id="twrap"><table class="scr"><thead><tr id="thead"></tr></thead><tbody id="rows"></tbody></table></div>
+      <div class="tablewrap" id="twrap" data-keep="1"><table class="scr"><thead><tr id="thead"></tr></thead><tbody id="rows"></tbody></table></div>
       <div class="tbar foot2"><span id="count" class="muted"></span><span class="sp"></span>
         <button class="btn sm" id="prev">‹ Prev</button><span id="pg" class="muted"></span><button class="btn sm" id="next">Next ›</button></div>
       ${hasWave ? '' : '<div class="note">Research status and monthly counts for the whole list are calculated during the site build. They will fill in when the next build finishes.</div>'}`;
     $$('details.dd').forEach((d) => d.addEventListener('toggle', () => { if (d.open) $$('details.dd').forEach((o) => { if (o !== d) o.open = false; }); }));
     $$('[data-tf]').forEach((b) => b.addEventListener('click', () => { scr.f.tf = b.dataset.tf; $$('[data-tf]').forEach((x) => x.classList.toggle('on', x === b)); scr.page = 0; drawRows(wlOnly); }));
-    $$('[data-view]').forEach((b) => b.addEventListener('click', () => { scr.view = b.dataset.view; store.set('view', scr.view); $$('[data-view]').forEach((x) => x.classList.toggle('on', x === b)); $('#dd-cols').hidden = scr.view !== 'table'; drawRows(wlOnly); }));
+    $$('[data-view]').forEach((b) => b.addEventListener('click', () => { scr.view = b.dataset.view; store.set('view', scr.view); $$('[data-view]').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); }); $('#dd-cols').hidden = scr.view !== 'table'; drawRows(wlOnly); }));
     $('#sortsel').addEventListener('change', (e) => { scr.sort = e.target.value; scr.asc = ['s', 'pe', 'trd'].includes(scr.sort); scr.page = 0; drawRows(wlOnly); });
     const redraw = () => { scr.page = 0; drawRows(wlOnly); };
     $$('[data-f]').forEach((el) => el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', () => { scr.f[el.dataset.f] = el.type === 'checkbox' ? el.checked : el.value; redraw(); }));
@@ -372,7 +381,7 @@
   function cell(c, x) {
     const w = selW(x);
     switch (c.k) {
-      case 's': return `<td class="fx"><button class="star ${watch.has(x.s) ? 'on' : ''}" data-star="${esc(x.s)}" title="Add to or remove from watchlist" aria-label="Watchlist">${watch.has(x.s) ? '★' : '☆'}</button><span class="sym">${esc(x.s)}</span><span class="nm">${esc((x.n || '').slice(0, 30))}</span></td>`;
+      case 's': return `<td class="fx"><button class="star ${watch.has(x.s) ? 'on' : ''}" data-star="${esc(x.s)}" title="${watch.has(x.s) ? 'Remove from watchlist' : 'Add to watchlist'}" aria-pressed="${watch.has(x.s)}" aria-label="${watch.has(x.s) ? 'Remove ' + esc(x.s) + ' from watchlist' : 'Add ' + esc(x.s) + ' to watchlist'}"><span aria-hidden="true">${watch.has(x.s) ? '★' : '☆'}</span></button><span class="sym">${esc(x.s)}</span><span class="nm">${esc((x.n || '').slice(0, 30))}</span></td>`;
       case 'p': return `<td class="n"${LP(x.s)}>${fmt(x.p)}</td>`;
       case 'chg': return `<td class="n ${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}"${LC(x.s)}>${spct(x.chg, 2)}</td>`;
       case 'mc': return `<td class="n">${num(x.mc, 0)}</td>`;
@@ -403,14 +412,14 @@
     $$('#thead th').forEach((th) => { const f = () => { const k = th.dataset.k; if (scr.sort === k) scr.asc = !scr.asc; else { scr.sort = k; scr.asc = ['s', 'pe', 'pb', 'de', 'trd', 'invd', 'pn'].includes(k); } drawRows(wlOnly); }; th.addEventListener('click', f); th.addEventListener('keydown', (e) => { if (e.key === 'Enter') f(); }); });
     body.innerHTML = rows.slice(scr.page * scr.per, (scr.page + 1) * scr.per).map((x) => `<tr data-s="${esc(x.s)}" tabindex="0">${cols.map((c) => cell(c, x)).join('')}</tr>`).join('')
       || `<tr><td colspan="${cols.length}" class="muted" style="padding:22px">${wlOnly && !watch.size ? 'Your watchlist is empty. Star a stock in the screener or on its page.' : 'No stocks match these filters.'}</td></tr>`;
-    $$('tr[data-s]', body).forEach((tr) => { tr.addEventListener('click', (e) => { if (e.target.closest('[data-star]')) return; go(tr.dataset.s); }); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(tr.dataset.s); }); });
+    $$('tr[data-s]', body).forEach((tr) => { tr.addEventListener('click', (e) => { if (e.target.closest('[data-star]')) return; go(tr.dataset.s); }); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.target.closest('[data-star]')) go(tr.dataset.s); }); });
     $$('[data-star]', body).forEach((b) => b.addEventListener('click', () => { const s = b.dataset.star; watch.has(s) ? watch.delete(s) : watch.add(s); saveWatch(); drawRows(wlOnly); }));
     const cardsEl = $('#cards'), isCards = scr.view === 'cards';
     cardsEl.hidden = !isCards; $('#twrap').hidden = isCards;
     if (isCards) {
       cardsEl.innerHTML = rows.slice(scr.page * scr.per, (scr.page + 1) * scr.per).map(card).join('')
         || `<div class="muted" style="padding:22px">${wlOnly && !watch.size ? 'Your watchlist is empty. Star a stock to add it.' : 'No stocks match these filters.'}</div>`;
-      $$('.scard', cardsEl).forEach((c) => { c.addEventListener('click', (e) => { if (e.target.closest('[data-star]')) return; go(c.dataset.s); }); c.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(c.dataset.s); }); });
+      $$('.scard', cardsEl).forEach((c) => { c.addEventListener('click', (e) => { if (e.target.closest('[data-star]')) return; go(c.dataset.s); }); c.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.target.closest('[data-star]')) go(c.dataset.s); }); });
       $$('[data-star]', cardsEl).forEach((b) => b.addEventListener('click', () => { const s = b.dataset.star; watch.has(s) ? watch.delete(s) : watch.add(s); saveWatch(); drawRows(wlOnly); }));
     }
     drawChips(wlOnly);
@@ -428,7 +437,7 @@
     const m = (l, v) => `<div><span>${l}</span><b>${v}</b></div>`;
     return `<div class="scard v-${x.v ? x.v.t : 'neutral'}" data-s="${esc(x.s)}" tabindex="0" role="link" aria-label="Open ${esc(x.s)}">
       <div class="sc-top"><div class="sc-id"><span class="sym">${esc(x.idx ? x.n : x.s)}</span><span class="sc-nm">${esc(x.idx ? kindLabel(x) : x.n || '')}</span></div>
-        <button class="star ${watch.has(x.s) ? 'on' : ''}" data-star="${esc(x.s)}" title="Add to or remove from watchlist" aria-label="Watchlist">${watch.has(x.s) ? '★' : '☆'}</button></div>
+        <button class="star ${watch.has(x.s) ? 'on' : ''}" data-star="${esc(x.s)}" title="${watch.has(x.s) ? 'Remove from watchlist' : 'Add to watchlist'}" aria-pressed="${watch.has(x.s)}" aria-label="${watch.has(x.s) ? 'Remove ' + esc(x.s) + ' from watchlist' : 'Add ' + esc(x.s) + ' to watchlist'}"><span aria-hidden="true">${watch.has(x.s) ? '★' : '☆'}</span></button></div>
       <div class="sc-px"><b>${curOf(x)}<bdi${LP(x.s)}>${fmt(x.p)}</bdi></b>${ok(x.chg) ? `<span${LC(x.s)} class="${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}">${spct(x.chg, 2)}</span>` : ''}<span class="sp"></span>${x.v ? toneBadge(x.v.l, x.v.t) : ''}</div>
       <div class="sc-w">${[['D', 'wd'], ['W', 'ww'], ['M', 'wm']].map(([l, k]) => `<span class="${scr.f.tf === k ? 'cur' : ''}"><em>${l}</em>${waveBadge(x[k])}</span>`).join('')}</div>
       <div class="sc-pat">${w ? esc(w.pn || w.l) + (w.wl ? ` · now: <b>${esc(w.wl)}</b>` : '') : '<span class="dim">No count on this chart</span>'}</div>
@@ -586,8 +595,8 @@
     const from = Math.max(0, (base ? base.topI : n - 200) - 70), T = b.map((x) => Math.floor(x.t / 1000)), dstr = (i) => dayOf(b[i].t);
     const sma = (k, i) => { if (i + 1 < k) return null; let m = 0; for (let j = i - k + 1; j <= i; j++) m += b[j].c; return m / k; };
     head.innerHTML = `${ttl}<div class="vcp-v">${toneBadge(vv[0], vv[1])}${good ? ` <span class="tag tag-calc" title="Base length in weeks, deepest and last pullback in %, number of pullbacks">${esc(v.footprint)}</span>` : ''}${tt.all ? ' <span class="tag tag-fact">Stage 2: 8 of 8 checks</span>' : ` <span class="tag tag-warn">Not Stage 2: ${tt.pass} of ${tt.of} checks</span>`}</div><p class="muted small" style="margin:6px 0 8px">${esc(vv[2])}</p>`;
-    const LW = window.LightweightCharts, ch = LW.createChart(host, { autoSize: true, layout: { background: { color: 'transparent' }, textColor: '#8b9ab8', fontSize: 11 },
-      grid: { vertLines: { color: 'rgba(36,49,77,.45)' }, horzLines: { color: 'rgba(36,49,77,.45)' } }, rightPriceScale: { borderColor: '#24314d', scaleMargins: { top: 0.08, bottom: 0.26 } }, timeScale: { borderColor: '#24314d', rightOffset: 6 },
+    const LW = window.LightweightCharts, ch = LW.createChart(host, { autoSize: true, layout: { background: { color: 'transparent' }, textColor: TH('--muted'), fontSize: 11 },
+      grid: { vertLines: { color: TH('--grid') }, horzLines: { color: TH('--grid') } }, rightPriceScale: { borderColor: TH('--line'), scaleMargins: { top: 0.08, bottom: 0.26 } }, timeScale: { borderColor: TH('--line'), rightOffset: 6 },
       crosshair: { mode: 0 }, localization: { priceFormatter: (x) => fmt(x) }, handleScroll: { vertTouchDrag: false } });
     vcpChart = ch;
     const cs = ch.addCandlestickSeries({ upColor: '#22c55e', downColor: '#ef4444', borderVisible: false, wickUpColor: '#22c55e', wickDownColor: '#ef4444', priceLineVisible: false });
@@ -606,7 +615,7 @@
     C.forEach((c, k) => { if (c.loI === c.hiI) return; const a = Math.min(c.hiI, c.loI), z = Math.max(c.hiI, c.loI);
       ln('#a78bfa', 2).setData([{ time: T[a], value: a === c.hiI ? c.hi : c.lo }, { time: T[z], value: z === c.hiI ? c.hi : c.lo }]);
       marks.push({ time: T[c.loI], position: 'belowBar', color: '#a78bfa', shape: 'arrowUp', text: `${k + 1}: −${(c.depth * 100).toFixed(0)}%` }); });
-    if (base) marks.push({ time: T[base.topI], position: 'aboveBar', color: '#e2e8f0', shape: 'arrowDown', text: 'Base starts' });
+    if (base) marks.push({ time: T[base.topI], position: 'aboveBar', color: TH('--ink'), shape: 'arrowDown', text: 'Base starts' });
     if (good && v.boI >= 0) marks.push({ time: T[v.boI], position: 'aboveBar', color: '#22c55e', shape: 'arrowDown', text: 'Breakout' });
     marks.sort((x, y) => x.time - y.time); if (marks.length) cs.setMarkers(marks);
     if (good) { cs.createPriceLine({ price: v.pivot, color: '#22c55e', lineWidth: 2, lineStyle: 2, axisLabelVisible: true, title: 'Pivot' }); cs.createPriceLine({ price: v.stop, color: '#ef4444', lineWidth: 2, lineStyle: 2, axisLabelVisible: true, title: 'Last low' }); }
@@ -780,7 +789,7 @@
           <div class="tp-lv">${[['Price', `<bdi${LP(u.s)}>${fmt(u.p)}</bdi>`, ''], [s1 ? 'Invalidation' : 'Invalidation (above)', x.lv ? fmt(x.inv) : '—', x.lv ? spct((x.inv - u.p) / u.p) : 'no valid level'], ['Target 1', x.lv ? fmt(x.t1) : '—', x.lv ? spct((x.t1 - u.p) / u.p) : ''], ['Reward to risk', ok(x.rr) ? num(x.rr, 1) : '—', '']].map(([l, v, d]) => `<div><span>${l}</span><b>${v}</b>${d ? `<i class="small dim">${d}</i>` : ''}</div>`).join('')}</div>
           <div class="tp-parts">${WFS.PARTS.filter(([k]) => x.c[k] != null).map(([k, l, m]) => `<div title="${esc(l)}: ${x.c[k]} of ${m}"><span>${l}</span><div class="hb"><i class="q${x.c[k] / m >= 0.75 ? 4 : x.c[k] / m >= 0.5 ? 3 : x.c[k] / m >= 0.25 ? 2 : 1}" style="width:${Math.round(x.c[k] / m * 100)}%"></i></div><b>${x.c[k]}/${m}</b></div>`).join('')}</div>
           ${x.w.pn ? `<div class="small muted">${esc(x.w.pn)}${x.w.wl ? ' · now in ' + esc(x.w.wl) : ''}${x.w.cs ? ' · ' + esc(x.w.cs) : ''}</div>` : ''}${evid(u)}</div>`; }).join('') || '<div class="note">No setup matches these filters. Loosen them, or check again after the next 3:45 PM refresh.</div>';
-      $$('#tp-list .tpc').forEach((c) => { c.addEventListener('click', () => go(c.dataset.s)); c.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(c.dataset.s); }); });
+      $$('#tp-list .tpc').forEach((c) => { c.addEventListener('click', () => go(c.dataset.s)); c.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.target.closest('[data-star]')) go(c.dataset.s); }); });
       $$('[data-td]').forEach((b) => b.classList.toggle('on', +b.dataset.td === topSt.dir)); $$('[data-tn]').forEach((b) => b.classList.toggle('on', +b.dataset.tn === topSt.n));
       if (typeof fitTables === 'function') try { fitTables(); } catch { /* layout helper */ }
     };
@@ -949,7 +958,7 @@
     const IXK = ['g', 'dir', 'cf', 'mth'];
     const drawI = () => {
       $('#idx-body').innerHTML = groups.map(([g, a]) => [g, a.filter((x) => fpass(idxSt, IXK, x, IX))]).filter(([, a]) => a.length).map(([g, a]) => `<h2 class="idx-h">${g === 'Broad' ? 'Broad market' : g === 'Sector' ? 'Sectors' : /prices$/.test(g) ? g + ' (global futures, US dollars)' : /ETFs$/.test(g) ? g + ' (NSE, rupees)' : g}</h2><div class="cards">${a.map(card).join('')}</div>`).join('') || '<div class="note">Nothing matches these filters.</div>';
-      $$('#idx-body .scard').forEach((c) => { c.addEventListener('click', (e) => { if (e.target.closest('[data-star]')) return; go(c.dataset.s); }); c.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(c.dataset.s); }); });
+      $$('#idx-body .scard').forEach((c) => { c.addEventListener('click', (e) => { if (e.target.closest('[data-star]')) return; go(c.dataset.s); }); c.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.target.closest('[data-star]')) go(c.dataset.s); }); });
       $$('#idx-body [data-star]').forEach((b) => b.addEventListener('click', () => { const s = b.dataset.star; watch.has(s) ? watch.delete(s) : watch.add(s); saveWatch(); drawI(); }));
     };
     app.innerHTML = `
@@ -1174,7 +1183,7 @@
           <div class="legend">
             <span><i style="background:#22d3ee"></i>Selected count</span><span><i style="background:#64748b"></i>Swings</span>
             <span><i style="background:#fbbf24"></i>Confirmation line / trigger</span><span><i style="background:#f87171"></i>Invalidation</span>
-            <span><i style="background:#4ade80"></i>Targets</span>${EMAS.map(([n, c]) => `<span><i style="background:${c};height:3px"></i><b style="color:${c}">EMA ${n}</b></span>`).join('')}
+            <span><i style="background:#4ade80"></i>Targets</span>${EMAS.map(([n, c0]) => { const c = emaCol(c0); return `<span><i style="background:${c};height:3px"></i><b style="color:${c}">EMA ${n}</b></span>`; }).join('')}
           </div>
           <p class="dim small" style="margin:8px 0 0">Wave count: generated by algorithm (${esc(NW.VERSION)}). Not analyst-reviewed. Not available: RSI, trend channels and manual re-labelling of the count.</p>
         </div>
@@ -1488,6 +1497,7 @@
     return d.getTime() / 1000;
   }
   const EMAS = [[21, '#f472b6'], [50, '#a78bfa'], [100, '#fb923c'], [200, '#e2e8f0']];
+  const emaCol = (c) => (c === '#e2e8f0' ? TH('--ink') : c); // the 200-period line follows the theme's ink colour
   // Exponential moving average, seeded with the simple average of the first n closes.
   const ema = (bars, n) => { const out = [], k = 2 / (n + 1); let s = 0, e = null; for (let i = 0; i < bars.length; i++) { if (i < n) { s += bars[i].c; e = i === n - 1 ? s / n : null; } else e = bars[i].c * k + e * (1 - k); out.push(e); } return out; };
   const sma = (bars, n) => { const out = []; let s = 0; for (let i = 0; i < bars.length; i++) { s += bars[i].c; if (i >= n) s -= bars[i - n].c; out.push(i >= n - 1 ? s / n : null); } return out; };
@@ -1497,9 +1507,9 @@
     let range = null;
     if (activeChart) { if (keepRange) range = activeChart.timeScale().getVisibleLogicalRange(); activeChart.remove(); }
     const ch = LW.createChart(el, {
-      autoSize: true, layout: { background: { color: 'transparent' }, textColor: '#8b9ab8', fontSize: 11 },
-      grid: { vertLines: { color: 'rgba(36,49,77,.45)' }, horzLines: { color: 'rgba(36,49,77,.45)' } },
-      rightPriceScale: { borderColor: '#24314d', mode: useLog ? 1 : 0, scaleMargins: { top: 0.08, bottom: ov.vol ? 0.2 : 0.06 } }, timeScale: { borderColor: '#24314d', rightOffset: 8 },
+      autoSize: true, layout: { background: { color: 'transparent' }, textColor: TH('--muted'), fontSize: 11 },
+      grid: { vertLines: { color: TH('--grid') }, horzLines: { color: TH('--grid') } },
+      rightPriceScale: { borderColor: TH('--line'), mode: useLog ? 1 : 0, scaleMargins: { top: 0.08, bottom: ov.vol ? 0.2 : 0.06 } }, timeScale: { borderColor: TH('--line'), rightOffset: 8 },
       crosshair: { mode: 0 }, localization: { priceFormatter: (v) => fmt(v) },
     });
     activeChart = ch;
@@ -1514,7 +1524,7 @@
     }
     const emas = [];
     if (ov.ma) {
-      for (const [n, color] of EMAS) {
+      for (const [n, color0] of EMAS) { const color = emaCol(color0);
         const e = ema(bars, n); emas.push([n, color, e]);
         if (bars.length < n) continue;
         // the tag on the price axis names each line, so they can be told apart without the legend
@@ -1762,7 +1772,7 @@
         <td class="n">${ok(x.t1) ? fmt(x.t1) : '<span class="dim">none</span>'}</td><td class="n">${ok(x.inv) ? fmt(x.inv) : '<span class="dim">none</span>'}</td>
         <td>${x.o === 'T' ? `<span class="pos">Target 1 reached first</span> <span class="dim small">${esc(x.r.od || '')}</span>` : x.o === 'I' ? `<span class="neg">Invalidation hit first</span> <span class="dim small">${esc(x.r.od || '')}</span>` : x.o === 'N' ? '<span class="muted">No follow-through</span>' : x.o === 'Z' ? '<span class="dim">No levels</span>' : '<span class="muted">Pending</span>'}</td></tr>`).join('')}
       </tbody></table></div>${rows.length > show.length ? `<p style="margin:8px 0 0"><button class="btn sm" data-x="all">Show all ${rows.length.toLocaleString('en-IN')} signals</button></p>` : ''}` : '<p class="muted" style="margin:0">No signal has been logged in this group yet.</p>'}`;
-    box.querySelectorAll('tbody tr[data-s]').forEach((tr) => { tr.addEventListener('click', () => go(tr.dataset.s)); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(tr.dataset.s); }); });
+    box.querySelectorAll('tbody tr[data-s]').forEach((tr) => { tr.addEventListener('click', () => go(tr.dataset.s)); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.target.closest('[data-star]')) go(tr.dataset.s); }); });
     box.querySelectorAll('th[data-k]').forEach((th) => { const f = () => { const c = th.dataset.k === 'k' ? 's' : th.dataset.k; if (cohSt.sort === c) cohSt.asc = !cohSt.asc; else { cohSt.sort = c; cohSt.asc = c === 's'; } cohDetail(card, ci); }; th.addEventListener('click', f); th.addEventListener('keydown', (e) => { if (e.key === 'Enter') f(); }); });
     const q = (x) => box.querySelector(`[data-x="${x}"]`);
     if (q('all')) q('all').addEventListener('click', () => { cohSt.all = true; cohDetail(card, ci); });
@@ -1875,7 +1885,7 @@
         <td>${ok(r.sc) ? `<span class="qs q${r.sc >= 75 ? 4 : r.sc >= 55 ? 3 : r.sc >= 35 ? 2 : 1}" title="Setup score on the signal day${r.scp ? ': ' + WFS.PARTS.filter(([k]) => r.scp[k] != null).map(([k, l, m]) => `${l} ${r.scp[k]}/${m}`).join(', ') : ''}">${r.sc}</span> ` : ''}${r.cf ? `<span class="small">${CFN[r.cf]} confidence</span>` : ok(r.sc) ? '' : '<span class="dim small">Not recorded</span>'}</td>
         <td>${r.o === 'T' ? `<span class="pos">Target 1 hit</span> <span class="dim small">${esc(r.od)}</span>` : r.o === 'I' ? `<span class="neg">Invalidated</span> <span class="dim small">${esc(r.od)}</span>` : r.t1 == null ? '<span class="dim">No levels</span>' : '<span class="muted">Open</span>'}</td>
         <td class="muted small">${r.x ? 'Setup ended ' + esc(r.x) : 'Still active'}</td></tr>`).join('') || '<tr><td colspan="13" class="muted" style="padding:22px">No signals match.</td></tr>';
-      $$('#pf-rows tr[data-s]').forEach((tr) => { tr.addEventListener('click', () => go(tr.dataset.s)); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(tr.dataset.s); }); });
+      $$('#pf-rows tr[data-s]').forEach((tr) => { tr.addEventListener('click', () => go(tr.dataset.s)); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.target.closest('[data-star]')) go(tr.dataset.s); }); });
       $$('#pf-head th').forEach((th) => th.classList.toggle('sorted', th.dataset.k === perf.sort));
       $('#pf-count').textContent = `${rows.length.toLocaleString('en-IN')} signals`;
       $('#pf-pg').textContent = `Page ${perf.page + 1} of ${pages}`; $('#pf-prev').disabled = perf.page === 0; $('#pf-next').disabled = perf.page >= pages - 1;
