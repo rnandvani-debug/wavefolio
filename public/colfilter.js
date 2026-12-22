@@ -49,7 +49,9 @@
     return { error: 'Unknown field type.' };
   }
   function test(field, cond, row) {
-    const v = field.get(row), t = field.type;
+    const t = field.type;
+    if (t === 'cat' && field.match) return cond.vals.some((x) => field.match(row, x)); // option tested by a rule, not by one stored value
+    const v = field.get(row);
     if (t === 'num') {
       const has = isNum(v);
       if (cond.op === 'missing') return !has;
@@ -143,11 +145,11 @@
         <div class="cf-vals"><input data-a inputmode="decimal" aria-label="Value" placeholder="${esc(f.eg || '10')}" value="${cur && cur.a != null ? cur.a : ''}"><span data-and>and</span><input data-b inputmode="decimal" aria-label="Upper bound" value="${cur && cur.b != null ? cur.b : ''}"><em>${esc(f.unit || '')}</em></div>
         ${f.presets ? `<div class="cf-pre">${f.presets.map((p, i) => `<button type="button" data-pre="${i}">${esc(p[0])}</button>`).join('')}</div>` : ''}`;
     } else if (f.type === 'cat') {
-      const pool = others(), cnt = {}; pool.forEach((r) => { const v = String(f.get(r)); cnt[v] = (cnt[v] || 0) + 1; });
+      const pool = cfg.rows ? others() : null, cnt = {}; if (pool) f.options.forEach(([v]) => { cnt[String(v)] = f.match ? pool.filter((r) => f.match(r, String(v))).length : 0; }); if (pool && !f.match) pool.forEach((r) => { const v = String(f.get(r)); cnt[v] = (cnt[v] || 0) + 1; });
       const sel = new Set(cur ? cur.vals : []);
       body = `${f.options.length > 7 ? '<input data-find data-first type="search" placeholder="Find a value" aria-label="Find a value">' : ''}
         <div class="cf-all"><button type="button" data-all>Select all</button><button type="button" data-none>Clear</button></div>
-        <div class="cf-list">${f.options.map(([v, n]) => `<label><input type="checkbox" value="${esc(v)}" ${sel.has(String(v)) ? 'checked' : ''}> <span>${esc(n)}</span><i>${(cnt[String(v)] || 0).toLocaleString('en-IN')}</i></label>`).join('')}</div>`;
+        <div class="cf-list">${f.options.map(([v, n]) => `<label><input type="checkbox" value="${esc(v)}" ${sel.has(String(v)) ? 'checked' : ''}> <span>${esc(n)}</span>${pool ? `<i>${(cnt[String(v)] || 0).toLocaleString('en-IN')}</i>` : ''}</label>`).join('')}</div>`;
     } else if (f.type === 'text') {
       const op = cur ? cur.op : 'contains';
       body = `<select data-op aria-label="Match">${TXT_OPS.map(([k, l]) => `<option value="${k}" ${k === op ? 'selected' : ''}>${l}</option>`).join('')}</select>
@@ -175,7 +177,7 @@
       const raw = read(), empty = f.type === 'cat' ? !raw.vals.length : f.type === 'text' ? !raw.v.trim() : !(op === 'missing' || op === 'available') && !String(raw.a).trim();
       const res = empty ? { cond: null } : core.build(f, raw), err = q('.cf-err'), ap = q('[data-apply]');
       err.hidden = !res.error; err.textContent = res.error || ''; ap.disabled = !!res.error;
-      if (!res.error) { const n = (res.cond ? others().filter((r) => core.test(f, res.cond, r)) : others()).length; ap.textContent = 'Show ' + n.toLocaleString('en-IN') + ' ' + (cfg.noun || 'rows'); }
+      if (!res.error && cfg.rows) { const n = (res.cond ? others().filter((r) => core.test(f, res.cond, r)) : others()).length; ap.textContent = 'Show ' + n.toLocaleString('en-IN') + ' ' + (cfg.noun || 'rows'); }
       return res;
     };
     el.addEventListener('input', sync); el.addEventListener('change', sync);

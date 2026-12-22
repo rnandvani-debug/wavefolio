@@ -819,3 +819,28 @@ th.n .cf-thi { justify-content: flex-end; }
 .cf-f button[data-edit] span { color: var(--muted); text-align: right; } .cf-f.on button[data-edit] { border-color: var(--accent); } .cf-f.on button[data-edit] span { color: var(--accent); }
 .cf-f button[data-rm] { min-width: 40px; background: none; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); cursor: pointer; }
 @media (pointer: coarse) { .cf-fun { min-width: 40px; min-height: 40px; } .cf-chip button { min-height: 40px; } .cf-pre button, .cf-all button, .cf-foot button { min-height: 44px; } }
+
+.fbar2 { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 0 0 12px; }
+.fbar2 .fb-open { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; }
+@media (pointer: coarse) { .fbar2 .fb-open { min-height: 44px; } }
+
+/* ---------- section 12: phone navigation, narrow boxes, long names ---------- */
+.navbtn { display: none; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; cursor: pointer; }
+.navbtn b { font-weight: 600; color: var(--accent); } .navbtn span { color: var(--muted); }
+.navbtn:focus-visible, .nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 760px) {
+  .navbtn { display: inline-flex; order: 3; width: 100%; justify-content: flex-start; }
+  .top .nav { display: none; }
+  .top.nav-open .nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 10px; order: 4; width: 100%; overflow: visible; padding: 4px 0 6px; }
+  .top.nav-open .nav a { min-height: 44px; display: flex; align-items: center; padding: 0 10px; border-radius: 8px; white-space: normal; border-bottom: 0; }
+  .top.nav-open .nav a.on { background: var(--panel2); border-bottom: 0; }
+  .statusbar #mkt { flex: 1 1 100%; }
+}
+.vc-cards { grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr)); }
+.vc-cards > * { min-width: 0; }
+.srcs { grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); }
+.srcs > *, .srcs p, .srcs a { min-width: 0; overflow-wrap: anywhere; }
+.pf-g { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pf-g > div { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 380px) { .pf-g { grid-template-columns: minmax(0, 1fr); } }
+.scard .sc-nm { white-space: normal; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
