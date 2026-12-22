@@ -754,19 +754,22 @@
     ver: ['Research status', [['', 'Any'], ['CONF', 'Confirmed bullish'], ['BULL', 'Any bullish'], ['BEAR', 'Bearish'], ['NONE', 'No tracked setup']], (u, v) => { const c = u.v && u.v.c; return v === 'BULL' ? c === 'CONF' || c === 'DEV' : v === 'NONE' ? !WFS.TRACK[c] : c === v; }],
     q: ['Fundamentals score', [['', 'Any'], ['50', '50 or more'], ['70', '70 or more']], (u, v) => ok(u.q) && u.q >= +v],
   };
-  const fpass = (st, keys, it, extra = {}) => keys.every((k) => { const v = st.f && st.f[k]; if (!v) return true; return !!it && !!(extra[k] || UF[k])[2](it, v); });
+  // A filter value is '' (any), one value, or a list of values (any of them: OR inside one field, AND across fields).
+  const fvals = (v) => (Array.isArray(v) ? v : v ? [v] : []);
+  const fpass = (st, keys, it, extra = {}) => keys.every((k) => { const vs = fvals(st.f && st.f[k]); if (!vs.length) return true; return !!it && vs.some((v) => !!(extra[k] || UF[k])[2](it, v)); });
+  // Filter bar for card-first pages: a "Filters (n)" button that opens the searchable drawer, and removable chips.
   function fbar(st, keys, onChange, extra = {}, before) {
     st.f = st.f || {};
-    const defs = keys.map((k) => [k, extra[k] || UF[k]]), n = () => keys.filter((k) => st.f[k]).length;
+    const fields = {}, state = {};
+    keys.forEach((k) => { const d = extra[k] || UF[k], opts = (typeof d[1] === 'function' ? d[1]() : d[1]).filter(([v]) => v !== ''); fields[k] = { label: d[0], type: 'cat', group: UF[k] && !extra[k] ? 'Stock' : 'This page', options: opts, get: () => '', match: () => true }; });
+    const load = () => { Object.keys(state).forEach((k) => delete state[k]); keys.forEach((k) => { const vs = fvals(st.f[k]).map(String); if (vs.length) state[k] = { vals: vs }; }); };
+    const cfg = { fields, state, sort: null, noun: 'results', onSort: () => {}, onChange: () => { keys.forEach((k) => { const vs = state[k] ? state[k].vals : []; st.f[k] = vs.length > 1 ? vs.slice() : vs[0] || ''; }); paint(); onChange(); } };
     const old = $('#fb'); if (old) old.remove();
-    const box = document.createElement('details'); box.className = 'fbox'; box.id = 'fb'; box.open = st.fopen != null ? st.fopen : (n() > 0 || window.innerWidth >= 900);
-    box.innerHTML = `<summary><b>Filters</b> <span class="fb-n"></span></summary><div class="fgrid">${defs.map(([k, d]) => `<label>${esc(d[0])}<select data-fk="${k}">${(typeof d[1] === 'function' ? d[1]() : d[1]).map(([v, t]) => `<option value="${esc(v)}" ${String(st.f[k] || '') === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`).join('')}<button class="btn sm fb-clr" type="button">Clear filters</button></div>`;
-    const lab = () => { const c = n(); box.querySelector('.fb-n').textContent = c ? `${c} active` : 'none active'; box.querySelector('.fb-clr').disabled = !c; };
-    box.addEventListener('toggle', () => { st.fopen = box.open; });
-    box.querySelectorAll('select').forEach((el) => el.addEventListener('change', () => { st.f[el.dataset.fk] = el.value; lab(); onChange(); }));
-    box.querySelector('.fb-clr').addEventListener('click', () => { keys.forEach((k) => { st.f[k] = ''; }); box.querySelectorAll('select').forEach((el) => { el.value = ''; }); lab(); onChange(); });
+    const box = document.createElement('div'); box.className = 'fbar2'; box.id = 'fb';
+    const paint = () => { load(); const n = Object.keys(state).length; box.innerHTML = `<button class="btn sm fb-open" type="button" data-drawer aria-haspopup="dialog">${CF.ICON.funnel} Filters (${n})</button>${CF.chips(cfg)}`; };
+    CF.bind(box, cfg);
     if (before) before.before(box); else { const hb = $('.hbar', app) || app.firstElementChild; hb.after(box); }
-    lab();
+    paint();
   }
 
   // ---------- Top setups: the strongest current research setups, ranked by a score whose parts are all shown ----------
@@ -788,7 +791,7 @@
       vcp: ['VCP base', [['', 'Any'], ['y', 'Also has a VCP base in Stage 2']], (o) => !!(o.u.vc && o.u.tt && o.u.tt.a)],
     };
     const UK = ['grp', 'coh', 'liq', 'q'], XK = ['st', 'cf', 'mth', 'tf', 'rr', 'lv', 'vcp'];
-    const pass = (o) => o.x.side === topSt.dir && (topSt.f.lv === 'all' || o.x.lv) && fpass(topSt, UK, o.u) && fpass(topSt, XK.filter((k) => k !== 'lv'), o, X);
+    const pass = (o) => o.x.side === topSt.dir && (fvals(topSt.f.lv).includes('all') || o.x.lv) && fpass(topSt, UK, o.u) && fpass(topSt, XK.filter((k) => k !== 'lv'), o, X);
     const evid = (u) => { if (!topL) return ''; const i = EM.cohort(u.mc); if (i < 0) return ''; const t = topL[i];
       return `<div class="tp-ev small dim">Past signals in the ${EM.COHORTS[i][2]} band: ${t.res >= 20 ? `<b>${pct(t.acc, 0)}</b> reached target 1 before invalidation (${t.T} of ${t.res}, ${t.label})` : `not quoted, only ${t.res} resolved (${t.label})`}</div>`; };
     const draw = () => {

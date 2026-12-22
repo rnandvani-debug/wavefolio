@@ -819,3 +819,7 @@ th.n .cf-thi { justify-content: flex-end; }
 .cf-f button[data-edit] span { color: var(--muted); text-align: right; } .cf-f.on button[data-edit] { border-color: var(--accent); } .cf-f.on button[data-edit] span { color: var(--accent); }
 .cf-f button[data-rm] { min-width: 40px; background: none; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); cursor: pointer; }
 @media (pointer: coarse) { .cf-fun { min-width: 40px; min-height: 40px; } .cf-chip button { min-height: 40px; } .cf-pre button, .cf-all button, .cf-foot button { min-height: 44px; } }
+
+.fbar2 { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 0 0 12px; }
+.fbar2 .fb-open { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; }
+@media (pointer: coarse) { .fbar2 .fb-open { min-height: 44px; } }
