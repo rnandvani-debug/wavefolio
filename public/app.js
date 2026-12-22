@@ -123,6 +123,14 @@
   sugg.addEventListener('mousedown', (e) => { const li = e.target.closest('li[data-k]'); if (li) { e.preventDefault(); go(items[+li.dataset.k].s); } });
   q.addEventListener('blur', () => setTimeout(() => (sugg.hidden = true), 120));
   document.addEventListener('keydown', (e) => { if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); q.focus(); } });
+  // colour theme: value of a CSS variable for chart libraries that need a literal colour
+  function TH(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim() || '#8b9ab8'; }
+  (function themeInit() {
+    const sel = $('#theme'); if (!sel || !window.WFTheme) return;
+    sel.value = WFTheme.get();
+    sel.addEventListener('change', () => { WFTheme.set(sel.value); try { route(); } catch { /* first paint */ } });
+    WFTheme.onSystem(() => { try { route(); } catch { /* ignore */ } });
+  })();
   const prefTf = $('#pref-tf');
   if (prefTf) { prefTf.value = prefs.tf; prefTf.addEventListener('change', () => { prefs.tf = prefTf.value; store.set('prefs', prefs); }); }
 
@@ -158,8 +166,9 @@
   function fitTables() {
     for (const w of $$('.tablewrap')) {
       if (!w.offsetWidth) continue;
-      w.classList.remove('stk');
+      w.classList.remove('stk', 'keep');
       if (w.scrollWidth <= w.clientWidth + 2) continue;
+      if (w.dataset.keep && window.innerWidth >= 1000) { w.classList.add('keep'); continue; }
       const heads = [...w.querySelectorAll('thead th')].map((th) => th.textContent.trim());
       w.querySelectorAll('tbody tr').forEach((tr) => [...tr.children].forEach((td, i) => { if (heads[i] != null && td.colSpan === 1) td.dataset.l = heads[i]; }));
       w.classList.add('stk');
@@ -326,7 +335,7 @@
           </div></details>
         <label class="hsort" title="Sort order">Sort<select id="sortsel">${[['rank', 'Research status'], ['mc', 'Market cap'], ['chg', 'Day change'], ['q', 'Quality score'], ['pe', 'PE (low first)'], ['rr', 'Risk / reward'], ['trd', 'Nearest to trigger'], ['pos', '52-week position'], ['s', 'Name']].map(([v, t]) => `<option value="${v}" ${scr.sort === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <span class="sp"></span>
-        <div class="seg icons" role="group" aria-label="View"><button data-view="cards" class="${scr.view === 'cards' ? 'on' : ''}" title="Card view" aria-label="Card view">${IC.cards}</button><button data-view="table" class="${scr.view === 'table' ? 'on' : ''}" title="Table view" aria-label="Table view">${IC.table}</button></div>
+        <div class="seg icons" role="group" aria-label="View"><button data-view="cards" class="${scr.view === 'cards' ? 'on' : ''}" aria-pressed="${scr.view === 'cards'}" title="Card view" aria-label="Card view">${IC.cards}</button><button data-view="table" class="${scr.view === 'table' ? 'on' : ''}" aria-pressed="${scr.view === 'table'}" title="Table view" aria-label="Table view">${IC.table}</button></div>
         <details class="dd right" id="dd-cols" ${scr.view === 'table' ? '' : 'hidden'}><summary class="hbtn ico" title="Choose table columns" aria-label="Columns">${IC.cols}</summary>
           <div class="ddp"><div class="ddh">Table columns</div><div class="colpick">${COLS.filter((c) => !c.fixed).map((c) => `<label><input type="checkbox" data-col="${c.k}" ${cols.includes(c.k) ? 'checked' : ''}> ${c.t}</label>`).join('')}</div></div></details>
         <button class="hbtn ico" id="csv" title="Download this list as CSV" aria-label="Download CSV">${IC.dl}</button>
@@ -348,13 +357,13 @@
       </div>
       <div class="chips" id="chips"></div>
       <div class="cards" id="cards"></div>
-      <div class="tablewrap" id="twrap"><table class="scr"><thead><tr id="thead"></tr></thead><tbody id="rows"></tbody></table></div>
+      <div class="tablewrap" id="twrap" data-keep="1"><table class="scr"><thead><tr id="thead"></tr></thead><tbody id="rows"></tbody></table></div>
       <div class="tbar foot2"><span id="count" class="muted"></span><span class="sp"></span>
         <button class="btn sm" id="prev">‹ Prev</button><span id="pg" class="muted"></span><button class="btn sm" id="next">Next ›</button></div>
       ${hasWave ? '' : '<div class="note">Research status and monthly counts for the whole list are calculated during the site build. They will fill in when the next build finishes.</div>'}`;
     $$('details.dd').forEach((d) => d.addEventListener('toggle', () => { if (d.open) $$('details.dd').forEach((o) => { if (o !== d) o.open = false; }); }));
     $$('[data-tf]').forEach((b) => b.addEventListener('click', () => { scr.f.tf = b.dataset.tf; $$('[data-tf]').forEach((x) => x.classList.toggle('on', x === b)); scr.page = 0; drawRows(wlOnly); }));
-    $$('[data-view]').forEach((b) => b.addEventListener('click', () => { scr.view = b.dataset.view; store.set('view', scr.view); $$('[data-view]').forEach((x) => x.classList.toggle('on', x === b)); $('#dd-cols').hidden = scr.view !== 'table'; drawRows(wlOnly); }));
+    $$('[data-view]').forEach((b) => b.addEventListener('click', () => { scr.view = b.dataset.view; store.set('view', scr.view); $$('[data-view]').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); }); $('#dd-cols').hidden = scr.view !== 'table'; drawRows(wlOnly); }));
     $('#sortsel').addEventListener('change', (e) => { scr.sort = e.target.value; scr.asc = ['s', 'pe', 'trd'].includes(scr.sort); scr.page = 0; drawRows(wlOnly); });
     const redraw = () => { scr.page = 0; drawRows(wlOnly); };
     $$('[data-f]').forEach((el) => el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', () => { scr.f[el.dataset.f] = el.type === 'checkbox' ? el.checked : el.value; redraw(); }));
@@ -372,7 +381,7 @@
   function cell(c, x) {
     const w = selW(x);
     switch (c.k) {
-      case 's': return `<td class="fx"><button class="star ${watch.has(x.s) ? 'on' : ''}" data-star="${esc(x.s)}" title="Add to or remove from watchlist" aria-label="Watchlist">${watch.has(x.s) ? '★' : '☆'}</button><span class="sym">${esc(x.s)}</span><span class="nm">${esc((x.n || '').slice(0, 30))}</span></td>`;
+      case 's': return `<td class="fx"><button class="star ${watch.has(x.s) ? 'on' : ''}" data-star="${esc(x.s)}" title="${watch.has(x.s) ? 'Remove from watchlist' : 'Add to watchlist'}" aria-pressed="${watch.has(x.s)}" aria-label="${watch.has(x.s) ? 'Remove ' + esc(x.s) + ' from watchlist' : 'Add ' + esc(x.s) + ' to watchlist'}"><span aria-hidden="true">${watch.has(x.s) ? '★' : '☆'}</span></button><span class="sym">${esc(x.s)}</span><span class="nm">${esc((x.n || '').slice(0, 30))}</span></td>`;
       case 'p': return `<td class="n"${LP(x.s)}>${fmt(x.p)}</td>`;
       case 'chg': return `<td class="n ${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}"${LC(x.s)}>${spct(x.chg, 2)}</td>`;
       case 'mc': return `<td class="n">${num(x.mc, 0)}</td>`;
@@ -403,14 +412,14 @@
     $$('#thead th').forEach((th) => { const f = () => { const k = th.dataset.k; if (scr.sort === k) scr.asc = !scr.asc; else { scr.sort = k; scr.asc = ['s', 'pe', 'pb', 'de', 'trd', 'invd', 'pn'].includes(k); } drawRows(wlOnly); }; th.addEventListener('click', f); th.addEventListener('keydown', (e) => { if (e.key === 'Enter') f(); }); });
     body.innerHTML = rows.slice(scr.page * scr.per, (scr.page + 1) * scr.per).map((x) => `<tr data-s="${esc(x.s)}" tabindex="0">${cols.map((c) => cell(c, x)).join('')}</tr>`).join('')
       || `<tr><td colspan="${cols.length}" class="muted" style="padding:22px">${wlOnly && !watch.size ? 'Your watchlist is empty. Star a stock in the screener or on its page.' : 'No stocks match these filters.'}</td></tr>`;
-    $$('tr[data-s]', body).forEach((tr) => { tr.addEventListener('click', (e) => { if (e.target.closest('[data-star]')) return; go(tr.dataset.s); }); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(tr.dataset.s); }); });
+    $$('tr[data-s]', body).forEach((tr) => { tr.addEventListener('click', (e) => { if (e.target.closest('[data-star]')) return; go(tr.dataset.s); }); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.target.closest('[data-star]')) go(tr.dataset.s); }); });
     $$('[data-star]', body).forEach((b) => b.addEventListener('click', () => { const s = b.dataset.star; watch.has(s) ? watch.delete(s) : watch.add(s); saveWatch(); drawRows(wlOnly); }));
     const cardsEl = $('#cards'), isCards = scr.view === 'cards';
     cardsEl.hidden = !isCards; $('#twrap').hidden = isCards;
     if (isCards) {
       cardsEl.innerHTML = rows.slice(scr.page * scr.per, (scr.page + 1) * scr.per).map(card).join('')
         || `<div class="muted" style="padding:22px">${wlOnly && !watch.size ? 'Your watchlist is empty. Star a stock to add it.' : 'No stocks match these filters.'}</div>`;
-      $$('.scard', cardsEl).forEach((c) => { c.addEventListener('click', (e) => { if (e.target.closest('[data-star]')) return; go(c.dataset.s); }); c.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(c.dataset.s); }); });
+      $$('.scard', cardsEl).forEach((c) => { c.addEventListener('click', (e) => { if (e.target.closest('[data-star]')) return; go(c.dataset.s); }); c.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.target.closest('[data-star]')) go(c.dataset.s); }); });
       $$('[data-star]', cardsEl).forEach((b) => b.addEventListener('click', () => { const s = b.dataset.star; watch.has(s) ? watch.delete(s) : watch.add(s); saveWatch(); drawRows(wlOnly); }));
     }
     drawChips(wlOnly);
@@ -428,7 +437,7 @@
     const m = (l, v) => `<div><span>${l}</span><b>${v}</b></div>`;
     return `<div class="scard v-${x.v ? x.v.t : 'neutral'}" data-s="${esc(x.s)}" tabindex="0" role="link" aria-label="Open ${esc(x.s)}">
       <div class="sc-top"><div class="sc-id"><span class="sym">${esc(x.idx ? x.n : x.s)}</span><span class="sc-nm">${esc(x.idx ? kindLabel(x) : x.n || '')}</span></div>
-        <button class="star ${watch.has(x.s) ? 'on' : ''}" data-star="${esc(x.s)}" title="Add to or remove from watchlist" aria-label="Watchlist">${watch.has(x.s) ? '★' : '☆'}</button></div>
+        <button class="star ${watch.has(x.s) ? 'on' : ''}" data-star="${esc(x.s)}" title="${watch.has(x.s) ? 'Remove from watchlist' : 'Add to watchlist'}" aria-pressed="${watch.has(x.s)}" aria-label="${watch.has(x.s) ? 'Remove ' + esc(x.s) + ' from watchlist' : 'Add ' + esc(x.s) + ' to watchlist'}"><span aria-hidden="true">${watch.has(x.s) ? '★' : '☆'}</span></button></div>
       <div class="sc-px"><b>${curOf(x)}<bdi${LP(x.s)}>${fmt(x.p)}</bdi></b>${ok(x.chg) ? `<span${LC(x.s)} class="${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}">${spct(x.chg, 2)}</span>` : ''}<span class="sp"></span>${x.v ? toneBadge(x.v.l, x.v.t) : ''}</div>
       <div class="sc-w">${[['D', 'wd'], ['W', 'ww'], ['M', 'wm']].map(([l, k]) => `<span class="${scr.f.tf === k ? 'cur' : ''}"><em>${l}</em>${waveBadge(x[k])}</span>`).join('')}</div>
       <div class="sc-pat">${w ? esc(w.pn || w.l) + (w.wl ? ` · now: <b>${esc(w.wl)}</b>` : '') : '<span class="dim">No count on this chart</span>'}</div>
@@ -586,8 +595,8 @@
     const from = Math.max(0, (base ? base.topI : n - 200) - 70), T = b.map((x) => Math.floor(x.t / 1000)), dstr = (i) => dayOf(b[i].t);
     const sma = (k, i) => { if (i + 1 < k) return null; let m = 0; for (let j = i - k + 1; j <= i; j++) m += b[j].c; return m / k; };
     head.innerHTML = `${ttl}<div class="vcp-v">${toneBadge(vv[0], vv[1])}${good ? ` <span class="tag tag-calc" title="Base length in weeks, deepest and last pullback in %, number of pullbacks">${esc(v.footprint)}</span>` : ''}${tt.all ? ' <span class="tag tag-fact">Stage 2: 8 of 8 checks</span>' : ` <span class="tag tag-warn">Not Stage 2: ${tt.pass} of ${tt.of} checks</span>`}</div><p class="muted small" style="margin:6px 0 8px">${esc(vv[2])}</p>`;
-    const LW = window.LightweightCharts, ch = LW.createChart(host, { autoSize: true, layout: { background: { color: 'transparent' }, textColor: '#8b9ab8', fontSize: 11 },
-      grid: { vertLines: { color: 'rgba(36,49,77,.45)' }, horzLines: { color: 'rgba(36,49,77,.45)' } }, rightPriceScale: { borderColor: '#24314d', scaleMargins: { top: 0.08, bottom: 0.26 } }, timeScale: { borderColor: '#24314d', rightOffset: 6 },
+    const LW = window.LightweightCharts, ch = LW.createChart(host, { autoSize: true, layout: { background: { color: 'transparent' }, textColor: TH('--muted'), fontSize: 11 },
+      grid: { vertLines: { color: TH('--grid') }, horzLines: { color: TH('--grid') } }, rightPriceScale: { borderColor: TH('--line'), scaleMargins: { top: 0.08, bottom: 0.26 } }, timeScale: { borderColor: TH('--line'), rightOffset: 6 },
       crosshair: { mode: 0 }, localization: { priceFormatter: (x) => fmt(x) }, handleScroll: { vertTouchDrag: false } });
     vcpChart = ch;
     const cs = ch.addCandlestickSeries({ upColor: '#22c55e', downColor: '#ef4444', borderVisible: false, wickUpColor: '#22c55e', wickDownColor: '#ef4444', priceLineVisible: false });
@@ -606,7 +615,7 @@
     C.forEach((c, k) => { if (c.loI === c.hiI) return; const a = Math.min(c.hiI, c.loI), z = Math.max(c.hiI, c.loI);
       ln('#a78bfa', 2).setData([{ time: T[a], value: a === c.hiI ? c.hi : c.lo }, { time: T[z], value: z === c.hiI ? c.hi : c.lo }]);
       marks.push({ time: T[c.loI], position: 'belowBar', color: '#a78bfa', shape: 'arrowUp', text: `${k + 1}: −${(c.depth * 100).toFixed(0)}%` }); });
-    if (base) marks.push({ time: T[base.topI], position: 'aboveBar', color: '#e2e8f0', shape: 'arrowDown', text: 'Base starts' });
+    if (base) marks.push({ time: T[base.topI], position: 'aboveBar', color: TH('--ink'), shape: 'arrowDown', text: 'Base starts' });
     if (good && v.boI >= 0) marks.push({ time: T[v.boI], position: 'aboveBar', color: '#22c55e', shape: 'arrowDown', text: 'Breakout' });
     marks.sort((x, y) => x.time - y.time); if (marks.length) cs.setMarkers(marks);
     if (good) { cs.createPriceLine({ price: v.pivot, color: '#22c55e', lineWidth: 2, lineStyle: 2, axisLabelVisible: true, title: 'Pivot' }); cs.createPriceLine({ price: v.stop, color: '#ef4444', lineWidth: 2, lineStyle: 2, axisLabelVisible: true, title: 'Last low' }); }
@@ -780,7 +789,7 @@
           <div class="tp-lv">${[['Price', `<bdi${LP(u.s)}>${fmt(u.p)}</bdi>`, ''], [s1 ? 'Invalidation' : 'Invalidation (above)', x.lv ? fmt(x.inv) : '—', x.lv ? spct((x.inv - u.p) / u.p) : 'no valid level'], ['Target 1', x.lv ? fmt(x.t1) : '—', x.lv ? spct((x.t1 - u.p) / u.p) : ''], ['Reward to risk', ok(x.rr) ? num(x.rr, 1) : '—', '']].map(([l, v, d]) => `<div><span>${l}</span><b>${v}</b>${d ? `<i class="small dim">${d}</i>` : ''}</div>`).join('')}</div>
           <div class="tp-parts">${WFS.PARTS.filter(([k]) => x.c[k] != null).map(([k, l, m]) => `<div title="${esc(l)}: ${x.c[k]} of ${m}"><span>${l}</span><div class="hb"><i class="q${x.c[k] / m >= 0.75 ? 4 : x.c[k] / m >= 0.5 ? 3 : x.c[k] / m >= 0.25 ? 2 : 1}" style="width:${Math.round(x.c[k] / m * 100)}%"></i></div><b>${x.c[k]}/${m}</b></div>`).join('')}</div>
           ${x.w.pn ? `<div class="small muted">${esc(x.w.pn)}${x.w.wl ? ' · now in ' + esc(x.w.wl) : ''}${x.w.cs ? ' · ' + esc(x.w.cs) : ''}</div>` : ''}${evid(u)}</div>`; }).join('') || '<div class="note">No setup matches these filters. Loosen them, or check again after the next 3:45 PM refresh.</div>';
-      $$('#tp-list .tpc').forEach((c) => { c.addEventListener('click', () => go(c.dataset.s)); c.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(c.dataset.s); }); });
+      $$('#tp-list .tpc').forEach((c) => { c.addEventListener('click', () => go(c.dataset.s)); c.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.target.closest('[data-star]')) go(c.dataset.s); }); });
       $$('[data-td]').forEach((b) => b.classList.toggle('on', +b.dataset.td === topSt.dir)); $$('[data-tn]').forEach((b) => b.classList.toggle('on', +b.dataset.tn === topSt.n));
       if (typeof fitTables === 'function') try { fitTables(); } catch { /* layout helper */ }
     };
@@ -949,7 +958,7 @@
     const IXK = ['g', 'dir', 'cf', 'mth'];
     const drawI = () => {
       $('#idx-body').innerHTML = groups.map(([g, a]) => [g, a.filter((x) => fpass(idxSt, IXK, x, IX))]).filter(([, a]) => a.length).map(([g, a]) => `<h2 class="idx-h">${g === 'Broad' ? 'Broad market' : g === 'Sector' ? 'Sectors' : /prices$/.test(g) ? g + ' (global futures, US dollars)' : /ETFs$/.test(g) ? g + ' (NSE, rupees)' : g}</h2><div class="cards">${a.map(card).join('')}</div>`).join('') || '<div class="note">Nothing matches these filters.</div>';
-      $$('#idx-body .scard').forEach((c) => { c.addEventListener('click', (e) => { if (e.target.closest('[data-star]')) return; go(c.dataset.s); }); c.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(c.dataset.s); }); });
+      $$('#idx-body .scard').forEach((c) => { c.addEventListener('click', (e) => { if (e.target.closest('[data-star]')) return; go(c.dataset.s); }); c.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.target.closest('[data-star]')) go(c.dataset.s); }); });
       $$('#idx-body [data-star]').forEach((b) => b.addEventListener('click', () => { const s = b.dataset.star; watch.has(s) ? watch.delete(s) : watch.add(s); saveWatch(); drawI(); }));
     };
     app.innerHTML = `
@@ -1174,7 +1183,7 @@
           <div class="legend">
             <span><i style="background:#22d3ee"></i>Selected count</span><span><i style="background:#64748b"></i>Swings</span>
             <span><i style="background:#fbbf24"></i>Confirmation line / trigger</span><span><i style="background:#f87171"></i>Invalidation</span>
-            <span><i style="background:#4ade80"></i>Targets</span>${EMAS.map(([n, c]) => `<span><i style="background:${c};height:3px"></i><b style="color:${c}">EMA ${n}</b></span>`).join('')}
+            <span><i style="background:#4ade80"></i>Targets</span>${EMAS.map(([n, c0]) => { const c = emaCol(c0); return `<span><i style="background:${c};height:3px"></i><b style="color:${c}">EMA ${n}</b></span>`; }).join('')}
           </div>
           <p class="dim small" style="margin:8px 0 0">Wave count: generated by algorithm (${esc(NW.VERSION)}). Not analyst-reviewed. Not available: RSI, trend channels and manual re-labelling of the count.</p>
         </div>
@@ -1488,6 +1497,7 @@
     return d.getTime() / 1000;
   }
   const EMAS = [[21, '#f472b6'], [50, '#a78bfa'], [100, '#fb923c'], [200, '#e2e8f0']];
+  const emaCol = (c) => (c === '#e2e8f0' ? TH('--ink') : c); // the 200-period line follows the theme's ink colour
   // Exponential moving average, seeded with the simple average of the first n closes.
   const ema = (bars, n) => { const out = [], k = 2 / (n + 1); let s = 0, e = null; for (let i = 0; i < bars.length; i++) { if (i < n) { s += bars[i].c; e = i === n - 1 ? s / n : null; } else e = bars[i].c * k + e * (1 - k); out.push(e); } return out; };
   const sma = (bars, n) => { const out = []; let s = 0; for (let i = 0; i < bars.length; i++) { s += bars[i].c; if (i >= n) s -= bars[i - n].c; out.push(i >= n - 1 ? s / n : null); } return out; };
@@ -1497,9 +1507,9 @@
     let range = null;
     if (activeChart) { if (keepRange) range = activeChart.timeScale().getVisibleLogicalRange(); activeChart.remove(); }
     const ch = LW.createChart(el, {
-      autoSize: true, layout: { background: { color: 'transparent' }, textColor: '#8b9ab8', fontSize: 11 },
-      grid: { vertLines: { color: 'rgba(36,49,77,.45)' }, horzLines: { color: 'rgba(36,49,77,.45)' } },
-      rightPriceScale: { borderColor: '#24314d', mode: useLog ? 1 : 0, scaleMargins: { top: 0.08, bottom: ov.vol ? 0.2 : 0.06 } }, timeScale: { borderColor: '#24314d', rightOffset: 8 },
+      autoSize: true, layout: { background: { color: 'transparent' }, textColor: TH('--muted'), fontSize: 11 },
+      grid: { vertLines: { color: TH('--grid') }, horzLines: { color: TH('--grid') } },
+      rightPriceScale: { borderColor: TH('--line'), mode: useLog ? 1 : 0, scaleMargins: { top: 0.08, bottom: ov.vol ? 0.2 : 0.06 } }, timeScale: { borderColor: TH('--line'), rightOffset: 8 },
       crosshair: { mode: 0 }, localization: { priceFormatter: (v) => fmt(v) },
     });
     activeChart = ch;
@@ -1514,7 +1524,7 @@
     }
     const emas = [];
     if (ov.ma) {
-      for (const [n, color] of EMAS) {
+      for (const [n, color0] of EMAS) { const color = emaCol(color0);
         const e = ema(bars, n); emas.push([n, color, e]);
         if (bars.length < n) continue;
         // the tag on the price axis names each line, so they can be told apart without the legend
@@ -1762,7 +1772,7 @@
         <td class="n">${ok(x.t1) ? fmt(x.t1) : '<span class="dim">none</span>'}</td><td class="n">${ok(x.inv) ? fmt(x.inv) : '<span class="dim">none</span>'}</td>
         <td>${x.o === 'T' ? `<span class="pos">Target 1 reached first</span> <span class="dim small">${esc(x.r.od || '')}</span>` : x.o === 'I' ? `<span class="neg">Invalidation hit first</span> <span class="dim small">${esc(x.r.od || '')}</span>` : x.o === 'N' ? '<span class="muted">No follow-through</span>' : x.o === 'Z' ? '<span class="dim">No levels</span>' : '<span class="muted">Pending</span>'}</td></tr>`).join('')}
       </tbody></table></div>${rows.length > show.length ? `<p style="margin:8px 0 0"><button class="btn sm" data-x="all">Show all ${rows.length.toLocaleString('en-IN')} signals</button></p>` : ''}` : '<p class="muted" style="margin:0">No signal has been logged in this group yet.</p>'}`;
-    box.querySelectorAll('tbody tr[data-s]').forEach((tr) => { tr.addEventListener('click', () => go(tr.dataset.s)); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(tr.dataset.s); }); });
+    box.querySelectorAll('tbody tr[data-s]').forEach((tr) => { tr.addEventListener('click', () => go(tr.dataset.s)); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.target.closest('[data-star]')) go(tr.dataset.s); }); });
     box.querySelectorAll('th[data-k]').forEach((th) => { const f = () => { const c = th.dataset.k === 'k' ? 's' : th.dataset.k; if (cohSt.sort === c) cohSt.asc = !cohSt.asc; else { cohSt.sort = c; cohSt.asc = c === 's'; } cohDetail(card, ci); }; th.addEventListener('click', f); th.addEventListener('keydown', (e) => { if (e.key === 'Enter') f(); }); });
     const q = (x) => box.querySelector(`[data-x="${x}"]`);
     if (q('all')) q('all').addEventListener('click', () => { cohSt.all = true; cohDetail(card, ci); });
@@ -1838,18 +1848,48 @@
     const cell = (st) => (!st.n ? '<b class="dim">Pending</b><span>No signal is old enough yet</span>'
       : st.n < MINN ? `<b class="dim" style="font-size:14px">Insufficient sample</b><span>only ${st.n} signal${st.n > 1 ? 's' : ''}: not statistically meaningful</span>`
       : `<b class="${st.win >= 0.5 ? 'pos' : 'neg'}">${pct(st.win, 0)}</b><span>share with a gain · n = ${st.n.toLocaleString('en-IN')}</span><span>expectancy ${spct(st.avg)} · median ${spct(st.med)}</span><span>avg win ${spct(st.aw)} · avg loss ${spct(st.al)}${ok(st.pf) ? ' · profit factor ' + num(st.pf, 2) : ''}</span>`);
-    const ucap = (r) => r.mc ?? (uniMap.get(r.s) || {}).mc, uadv = (r) => r.adv ?? (uniMap.get(r.s) || {}).adv;
-    const PX = { k: ['Research status at signal', [['', 'Any']].concat(Object.entries(PK).map(([k, [n]]) => [k, n])), (r, v) => r.k === v],
-      out: ['Outcome', [['', 'Any'], ['T', 'Target 1 reached first'], ['I', 'Invalidation hit first'], ['P', 'Still pending'], ['Z', 'No levels']], (r, v) => (v === 'P' ? !r.o && r.t1 != null : v === 'Z' ? r.t1 == null : r.o === v)],
-      dir: ['Direction', [['', 'Any'], ['1', 'Bullish'], ['-1', 'Bearish']], (r, v) => r.sd === +v],
-      tf: ['Driving chart', [['', 'Any'], ['D', 'Daily'], ['W', 'Weekly'], ['M', 'Monthly']], (r, v) => r.tf === v],
-      cfs: ['Confidence at signal', [['', 'Any'], ['H', 'High'], ['M', 'Medium'], ['L', 'Low'], ['x', 'Not recorded']], (r, v) => (v === 'x' ? !r.cf : r.cf === v)],
-      scs: ['Score at signal', [['', 'Any'], ['75', '75 or more'], ['55', '55 or more'], ['lo', 'Under 55']], (r, v) => ok(r.sc) && (v === 'lo' ? r.sc < 55 : r.sc >= +v)],
-      act: ['Setup', [['', 'Any'], ['a', 'Still active'], ['e', 'Ended']], (r, v) => (v === 'e') === !!r.x],
-      age: ['Signal date', [['', 'Any'], ['5', 'Last 5 sessions'], ['21', 'Last 21 sessions']], (r, v) => (r.n ?? 0) <= +v],
-      grp: UF.grp.slice(0, 2).concat([(r, v) => !!EM.group(ucap(r), uadv(r))[v]]), coh: UF.coh.slice(0, 2).concat([(r, v) => EM.cohort(ucap(r)) === +v]),
-      liq: UF.liq.slice(0, 2).concat([(r, v) => UF.liq[2]({ adv: uadv(r) }, v)]) };
-    const PFK = ['k', 'out', 'dir', 'tf', 'cfs', 'scs', 'act', 'age', 'grp', 'coh', 'liq'], CFN = { H: 'High', M: 'Medium', L: 'Low' };
+    const CFN = { H: 'High', M: 'Medium', L: 'Low' };
+    const pc = (v) => (ok(v) ? +(v * 100).toFixed(8) : null); // percent as a number; 8 decimals removes binary noise so 10% is exactly 10
+    const SIGNED = 'Signed by signal direction: after a bearish signal a fall in price is a gain. Enter 10 to mean 10%. A return that is still pending never matches a number.';
+    const retF = (key, label, sess) => ({ label, type: 'num', unit: '%', group: 'Returns', eg: '10', missing: 'Pending', get: (r) => pc(r[key]), help: (sess ? sess + ' after the signal date. ' : '') + SIGNED });
+    const F = {
+      s: { label: 'Stock', type: 'text', group: 'Signal', get: (r) => r.s, alt: (r) => (uniMap.get(r.s) || {}).n, eg: 'TCS' },
+      dir: { label: 'Signal direction', type: 'cat', group: 'Signal', options: [['1', 'Bullish'], ['-1', 'Bearish']], get: (r) => r.sd, help: 'Bullish covers both “developing” and “confirmed” setups. Use the Setup field to separate them.' },
+      k: { label: 'Setup', type: 'cat', group: 'Signal', options: Object.entries(PK).map(([k, [n]]) => [k, n]), get: (r) => r.k },
+      d: { label: 'Signal date', type: 'date', group: 'Signal', get: (r) => r.d, sessions: (r) => r.n ?? 0 },
+      tf: { label: 'Driving chart', type: 'cat', group: 'Signal', options: [['D', 'Daily'], ['W', 'Weekly'], ['M', 'Monthly'], ['', 'Not recorded']], get: (r) => r.tf || '' },
+      mcs: { label: 'MCap at signal', type: 'num', unit: '₹ Cr', group: 'Size', eg: '5,000', defOp: 'ge', missing: 'Not recorded', get: (r) => (ok(r.mc) ? r.mc : null), help: 'Market cap stored on the signal day, in ₹ crore. Older signals did not store it; they are “Not recorded” and are never filled in from today’s value.', presets: [['5,000 and above', { op: 'ge', a: 5000 }], ['1,000 to under 5,000', { op: 'between', a: 1000, b: 4999.99 }], ['Under 1,000', { op: 'lt', a: 1000 }], ['Not recorded', { op: 'missing' }]] },
+      mcn: { label: 'Current MCap', type: 'num', unit: '₹ Cr', group: 'Size', eg: '5,000', defOp: 'ge', missing: 'Unavailable', get: (r) => { const m = (uniMap.get(r.s) || {}).mc; return ok(m) ? m : null; }, help: 'Today’s market cap, not the value on the signal day.' },
+      r1: retF('r1', '1 day return', '1 trading session'), r5: retF('r5', '1 week return', '5 trading sessions'), r21: retF('r21', '1 month return', '21 trading sessions'), rl: retF('rl', 'Since signal', ''),
+      raw: { label: 'Raw price change', type: 'num', unit: '%', group: 'Returns', eg: '-12', missing: 'Pending', get: (r) => (ok(r.rl) ? pc(r.rl * (r.sd || 1)) : null), help: 'Plain change in the share price since the signal, not adjusted for direction. A fall from 100 to 88 is −12 here and +12 in “Since signal” for a bearish signal.' },
+      n: { label: 'Sessions elapsed', type: 'num', group: 'Signal', eg: '21', get: (r) => r.n ?? 0 },
+      p: { label: 'Entry price', type: 'num', unit: '₹', group: 'Prices', eg: '500', get: (r) => (ok(r.p) ? r.p : null) },
+      pn: { label: 'Latest price', type: 'num', unit: '₹', group: 'Prices', eg: '500', missing: 'Unavailable', get: (r) => { const v = (uniMap.get(r.s) || {}).p; return ok(v) ? v : null; } },
+      sc: { label: 'Score at signal', type: 'num', group: 'At signal', eg: '75', defOp: 'ge', missing: 'Not recorded', get: (r) => (ok(r.sc) ? r.sc : null) },
+      cf: { label: 'Confidence at signal', type: 'cat', group: 'At signal', options: [['H', 'High'], ['M', 'Medium'], ['L', 'Low'], ['x', 'Not recorded']], get: (r) => r.cf || 'x' },
+      out: { label: 'Outcome', type: 'cat', group: 'Result', options: [['T', 'Target 1 reached first'], ['I', 'Invalidation hit first'], ['P', 'Open (neither yet)'], ['Z', 'No levels']], get: (r) => (r.o === 'T' || r.o === 'I' ? r.o : r.t1 == null ? 'Z' : 'P') },
+      life: { label: 'Lifecycle', type: 'cat', group: 'Result', options: [['a', 'Setup still active'], ['e', 'Setup ended']], get: (r) => (r.x ? 'e' : 'a') },
+    };
+    const COLS = [['s', 'Stock'], ['dir', 'Direction'], ['k', 'Setup'], ['d', 'Signal date'], ['mcs', 'MCap at signal', 1], ['mcn', 'Current MCap', 1], ['p', 'Entry price', 1], ['pn', 'Latest price', 1], ['r1', '1 day', 1], ['r5', '1 week', 1], ['r21', '1 month', 1], ['rl', 'Since signal', 1], ['raw', 'Raw change', 1], ['n', 'Sessions', 1], ['tf', 'Chart'], ['sc', 'Score', 1], ['cf', 'Confidence'], ['out', 'Outcome'], ['life', 'Lifecycle']];
+    const DEF_COLS = ['s', 'dir', 'd', 'mcs', 'r21', 'rl', 'out'];
+    if (!perf.cf) { perf.cf = {}; perf.csort = null; perf.cols = (store.get('pfCols') || DEF_COLS).filter((k) => F[k]); if (!perf.cols.includes('s')) perf.cols.unshift('s'); }
+    const cfg = { fields: F, state: perf.cf, sort: perf.csort, noun: 'signals', rows: () => base(), onChange: () => { perf.page = 0; draw(); }, onSort: () => { perf.csort = cfg.sort; draw(); } };
+    const rcell = (v) => (v == null ? '<span class="dim">pending</span>' : `<span class="${v > 0 ? 'pos' : v < 0 ? 'neg' : ''}">${(v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(Math.abs(Math.abs(v) - Math.round(Math.abs(v))) < 0.05 && Math.abs(v) !== Math.round(Math.abs(v)) ? 2 : 1)}%</span>`);
+    const NR = '<span class="dim">Not recorded</span>';
+    const CELL = {
+      s: (r) => `<span class="sym">${esc(r.s)}</span><span class="nm" title="${esc((uniMap.get(r.s) || {}).n || '')}">${esc(((uniMap.get(r.s) || {}).n || '').slice(0, 26))}</span>`,
+      dir: (r) => (r.sd === 1 ? '<span class="pos">▲ Bullish</span>' : '<span class="neg">▼ Bearish</span>'),
+      k: (r) => `${toneBadge(PK[r.k][0], PK[r.k][1])}${r.i ? ' <span class="dim small" title="Already in this state when tracking began, so the real start of the setup is earlier">start cohort</span>' : ''}${r.rc ? ' <span class="dim small" title="The earlier count was invalidated, so the waves were re-counted and logged again with new levels">re-count</span>' : ''}`,
+      d: (r) => `<span class="muted">${esc(r.d)}</span>`, tf: (r) => ({ D: 'Daily', W: 'Weekly', M: 'Monthly' }[r.tf] || NR),
+      mcs: (r) => (ok(r.mc) ? Math.round(r.mc).toLocaleString('en-IN') : NR), mcn: (r) => { const m = F.mcn.get(r); return m == null ? '<span class="dim">Unavailable</span>' : Math.round(m).toLocaleString('en-IN'); },
+      p: (r) => fmt(r.p), pn: (r) => (F.pn.get(r) == null ? '<span class="dim">Unavailable</span>' : fmt(F.pn.get(r))),
+      r1: (r) => rcell(F.r1.get(r)), r5: (r) => rcell(F.r5.get(r)), r21: (r) => rcell(F.r21.get(r)), rl: (r) => rcell(F.rl.get(r)), raw: (r) => rcell(F.raw.get(r)),
+      n: (r) => String(r.n ?? 0),
+      sc: (r) => (ok(r.sc) ? `<span class="qs q${r.sc >= 75 ? 4 : r.sc >= 55 ? 3 : r.sc >= 35 ? 2 : 1}" title="Setup score on the signal day${r.scp ? ': ' + WFS.PARTS.filter(([k]) => r.scp[k] != null).map(([k, l, m]) => `${l} ${r.scp[k]}/${m}`).join(', ') : ''}">${r.sc}</span>` : NR),
+      cf: (r) => (r.cf ? CFN[r.cf] : NR),
+      out: (r) => (r.o === 'T' ? `<span class="pos">✓ Target 1 hit</span> <span class="dim small">${esc(r.od)}</span>` : r.o === 'I' ? `<span class="neg">✕ Invalidated</span> <span class="dim small">${esc(r.od)}</span>` : r.t1 == null ? '<span class="dim">No levels</span>' : '<span class="muted">Open</span>'),
+      life: (r) => `<span class="muted small">${r.x ? 'Ended ' + esc(r.x) : 'Still active'}</span>`,
+    };
     const draw = () => {
       const all = base();
       $('#pf-sum').innerHTML = Object.entries(PK).map(([k, [name, tone]]) => {
@@ -1860,36 +1900,33 @@
           <div class="pf-o small muted">Reached target 1 first: <b class="pos">${t}</b> · Hit invalidation first: <b class="neg">${iv}</b> · Neither yet: <b>${rows.filter((r) => !r.o && r.t1 != null).length}</b>${t + iv ? ` · Target-first rate <b>${pct(t / (t + iv), 0)}</b>` : ''}</div>
         </div>`;
       }).join('');
-      const t = perf.txt.trim().toUpperCase();
-      let rows = all.filter((r) => (!perf.k || r.k === perf.k) && (!t || r.s.includes(t)) && fpass(perf, PFK, r, PX));
-      const dir = perf.asc ? 1 : -1, key = perf.sort;
-      if (key === 'pn') rows.forEach((r) => { r.pn = (uniMap.get(r.s) || {}).p ?? null; });
-      rows.sort((a, b) => { const va = a[key], vb = b[key]; if (va == null && vb == null) return 0; if (va == null) return 1; if (vb == null) return -1; return (typeof va === 'string' ? va.localeCompare(vb) : va - vb) * dir || a.s.localeCompare(b.s); });
+      const rows = CF.core.apply(all, F, perf.cf);
+      cfg.sort = perf.csort;
+      if (cfg.sort && F[cfg.sort.key]) { const g = F[cfg.sort.key].get, dir = cfg.sort.asc ? 1 : -1; rows.sort((a, b) => { const va = g(a), vb = g(b), na = va == null || va === '', nb = vb == null || vb === ''; if (na && nb) return 0; if (na) return 1; if (nb) return -1; return (typeof va === 'string' ? va.localeCompare(vb) : va - vb) * dir || a.s.localeCompare(b.s); }); }
+      else rows.sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : a.s.localeCompare(b.s)));
       const pages = Math.max(1, Math.ceil(rows.length / perf.per)); perf.page = Math.min(perf.page, pages - 1);
-      const rc = (v) => `<td class="n ${v > 0 ? 'pos' : v < 0 ? 'neg' : ''}">${ok(v) ? spct(v) : '<span class="dim">pending</span>'}</td>`;
-      $('#pf-rows').innerHTML = rows.slice(perf.page * perf.per, (perf.page + 1) * perf.per).map((r) => `<tr data-s="${esc(r.s)}" tabindex="0">
-        <td class="fx"><span class="sym">${esc(r.s)}</span><span class="nm">${esc(((uniMap.get(r.s) || {}).n || '').slice(0, 26))}</span></td>
-        <td>${toneBadge(PK[r.k][0], PK[r.k][1])}${r.i ? ' <span class="dim small" title="Already in this state when tracking began, so the real start of the setup is earlier">start cohort</span>' : ''}${r.rc ? ' <span class="dim small" title="The earlier count for this stock was invalidated, so the waves were re-counted and logged again with new levels">re-count</span>' : ''}</td>
-        <td class="muted">${esc(r.d)}</td><td class="n">${fmt(r.p)}</td><td class="n"${LP(r.s)}>${ok((uniMap.get(r.s) || {}).p) ? fmt(uniMap.get(r.s).p) : '<span class="dim">—</span>'}</td>${rc(r.r1)}${rc(r.r5)}${rc(r.r21)}${rc(r.rl)}
-        <td class="n muted">${r.n ?? 0}</td>
-        <td>${ok(r.sc) ? `<span class="qs q${r.sc >= 75 ? 4 : r.sc >= 55 ? 3 : r.sc >= 35 ? 2 : 1}" title="Setup score on the signal day${r.scp ? ': ' + WFS.PARTS.filter(([k]) => r.scp[k] != null).map(([k, l, m]) => `${l} ${r.scp[k]}/${m}`).join(', ') : ''}">${r.sc}</span> ` : ''}${r.cf ? `<span class="small">${CFN[r.cf]} confidence</span>` : ok(r.sc) ? '' : '<span class="dim small">Not recorded</span>'}</td>
-        <td>${r.o === 'T' ? `<span class="pos">Target 1 hit</span> <span class="dim small">${esc(r.od)}</span>` : r.o === 'I' ? `<span class="neg">Invalidated</span> <span class="dim small">${esc(r.od)}</span>` : r.t1 == null ? '<span class="dim">No levels</span>' : '<span class="muted">Open</span>'}</td>
-        <td class="muted small">${r.x ? 'Setup ended ' + esc(r.x) : 'Still active'}</td></tr>`).join('') || '<tr><td colspan="13" class="muted" style="padding:22px">No signals match.</td></tr>';
+      const vis = COLS.filter(([k]) => perf.cols.includes(k)), from = perf.page * perf.per, shown = rows.slice(from, from + perf.per);
+      $('#pf-head').innerHTML = vis.map(([k, t, n], i) => CF.th(cfg, k, t, { num: n, fx: i === 0 })).join('');
+      const active = Object.keys(perf.cf), hid = active.filter((k) => !perf.cols.includes(k));
+      $('#pf-rows').innerHTML = shown.map((r) => `<tr data-s="${esc(r.s)}" tabindex="0">${vis.map(([k, t, n], i) => `<td class="${n ? 'n' : ''} ${i === 0 ? 'fx' : ''}"${k === 'pn' ? LP(r.s) : ''}>${CELL[k](r)}</td>`).join('')}</tr>`).join('')
+        || `<tr><td colspan="${vis.length}" class="muted" style="padding:22px">No signals match ${active.length ? 'these filters together. Remove one of them in the row above, or use “Clear filters”.' : 'yet.'}</td></tr>`;
       $$('#pf-rows tr[data-s]').forEach((tr) => { tr.addEventListener('click', () => go(tr.dataset.s)); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(tr.dataset.s); }); });
-      $$('#pf-head th').forEach((th) => th.classList.toggle('sorted', th.dataset.k === perf.sort));
-      $('#pf-count').textContent = `${rows.length.toLocaleString('en-IN')} signals`;
+      $('#pf-chips').innerHTML = CF.chips(cfg) + (hid.length ? `<span class="dim small">${hid.length} filter${hid.length > 1 ? 's are' : ' is'} on a hidden column: ${hid.map((k) => esc(F[k].label)).join(', ')}</span>` : '');
+      $('#pf-fbtn').innerHTML = `${CF.ICON.funnel} Filters (${active.length})`;
+      const sel = active.some((k) => ['out', 'r1', 'r5', 'r21', 'rl', 'raw'].includes(k));
+      $('#pf-count').innerHTML = `<b>${rows.length.toLocaleString('en-IN')}</b> matching signals${rows.length ? `, showing ${(from + 1).toLocaleString('en-IN')} to ${(from + shown.length).toLocaleString('en-IN')}` : ''} · ${all.length.toLocaleString('en-IN')} in the log${perf.newOnly ? ' (new signals only)' : ''}`;
+      $('#pf-bias').hidden = !sel;
       $('#pf-pg').textContent = `Page ${perf.page + 1} of ${pages}`; $('#pf-prev').disabled = perf.page === 0; $('#pf-next').disabled = perf.page >= pages - 1;
       perf._rows = rows;
     };
-    const cols = [['s', 'Stock'], ['k', 'Setup'], ['d', 'Signal date'], ['p', 'Entry price'], ['pn', 'Price now'], ['r1', '1 day'], ['r5', '1 week'], ['r21', '1 month'], ['rl', 'Since signal'], ['n', 'Days'], ['sc', 'Score and confidence at signal'], ['o', 'Outcome'], ['x', 'Status']];
     app.innerHTML = `
       <div class="hbar"><h1>Live performance</h1>
-        <input class="hfind" id="pf-txt" type="text" placeholder="Filter by symbol…" value="${esc(perf.txt)}" aria-label="Filter by symbol">
-        <label class="hsort">Setup<select id="pf-k"><option value="">All setups</option>${Object.entries(PK).map(([k, [n]]) => `<option value="${k}" ${perf.k === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+        <button class="hbtn" id="pf-jump" type="button">Jump to signal log ↓</button>
         <label class="hsort chk" title="Leave out the ${nInit} stocks that were already in a setup on the day tracking began"><input type="checkbox" id="pf-new" ${perf.newOnly ? 'checked' : ''}> New signals only</label>
-        <span class="sp"></span><button class="hbtn" id="pf-csv" title="Download the signal log as CSV">Download CSV</button></div>
+        <span class="sp"></span></div>
       <p class="muted small" style="margin:0 0 12px">Tracking began <b>${esc(L.started)}</b>. Prices up to the close of <b>${esc(L.asOf || '—')}</b>. A signal is logged on the day a stock’s research status first becomes one of the three below, at that day’s closing price. Returns are signed by direction: a bearish signal counts as a gain when the price falls. The percentage shown is the share of signals with a gain at that point, always with its sample size. ${nInit ? `${nInit.toLocaleString('en-IN')} stocks were already in a setup on the first day (marked “start cohort”); their setups began earlier, so judge the method mainly on new signals.` : ''} When price breaks a signal’s invalidation level, the waves are re-counted: the stock’s status changes, or if it stays the same it is logged again with the new levels (marked “re-count”).</p>
       ${L.sig.filter((r) => ok(r.r21)).length < MINN ? '<div class="note warn"><b>Insufficient sample size — performance is not statistically meaningful.</b> Fewer than ' + MINN + ' signals have a full month of history. Read the numbers below as a log, not as proof that the method works.</div>' : ''}
+      <h2 class="cohh">Summary <small class="muted" style="font-weight:400">all logged signals; not changed by the Signal log filters below</small></h2>
       <div class="pfsum" id="pf-sum"></div>
       <div id="pf-coh"></div>
       <details class="note" style="margin-bottom:12px"><summary><b>Method and known biases</b> (read before trusting any number here)</summary>
@@ -1906,22 +1943,33 @@
         <li><b>Not measured yet:</b> results by sector, by market regime and by timeframe, maximum drawdown, time in trade.</li></ul></details>
       <h2 class="cohh" id="pf-log">Signal log</h2>
       <p class="muted small" style="margin:0 0 8px">“Score and confidence at signal” is the 0 to 100 setup score and the wave-count confidence as they stood on the day the signal was logged. They are stored once and never recalculated. Recording began with the 22 Dec 2026 refresh, so earlier signals show “Not recorded”; they are not back-filled, because today’s count may differ from the one that produced the signal. The score parts are explained on the <a href="#/top">Top setups</a> page.</p>
-      <div class="tbar" id="pf-tbar"><span id="pf-count" class="muted"></span><span class="sp"></span><button class="btn sm" id="pf-prev">‹ Prev</button><span id="pf-pg" class="muted"></span><button class="btn sm" id="pf-next">Next ›</button></div>
-      <div class="tablewrap"><table class="scr"><thead><tr id="pf-head">${cols.map(([k, t], i) => `<th data-k="${k}" class="${i >= 3 && i <= 9 ? 'n' : ''} ${i === 0 ? 'fx' : ''}" tabindex="0">${t}</th>`).join('')}</tr></thead><tbody id="pf-rows"></tbody></table></div>
+      <div class="tbar cf-bar" id="pf-tbar"><button class="btn sm" id="pf-fbtn" type="button" data-drawer aria-haspopup="dialog"></button>
+        <details class="cf-cols" id="pf-colbox"><summary class="btn sm">Columns</summary><div class="cf-colp">${COLS.map(([k, t]) => `<label><input type="checkbox" value="${k}" ${perf.cols.includes(k) ? 'checked' : ''} ${k === 's' ? 'disabled' : ''}> ${esc(F[k].label)}</label>`).join('')}<button class="btn sm" type="button" id="pf-coldef">Restore default columns</button></div></details>
+        <button class="btn sm" id="pf-csv" type="button" title="Download every matching signal as CSV, with the filters used">Download CSV</button>
+        <span class="sp"></span><span id="pf-count" class="muted small"></span><button class="btn sm" id="pf-prev" aria-label="Previous page">‹ Prev</button><span id="pf-pg" class="muted small"></span><button class="btn sm" id="pf-next" aria-label="Next page">Next ›</button></div>
+      <div id="pf-chips" class="cf-chiprow"></div>
+      <div class="note warn" id="pf-bias" hidden><b>Matching signals only.</b> You are filtering by result, so this list is a selected group. It is not the method’s overall accuracy; that is in the Summary above, which always covers every logged signal.</div>
+      <div class="tablewrap" id="pf-wrap" data-keep="1"><table class="scr cf-t"><thead><tr id="pf-head"></tr></thead><tbody id="pf-rows"></tbody></table></div>
       <div class="note">This is a record of what happened after each signal, not a forecast and not investment advice. 1 week means 5 trading days and 1 month means 21 trading days after the signal date, using daily closing prices. Costs, slippage and position sizing are not included. Outcome compares the first touch of target 1 or the invalidation level using daily highs and lows; if both are touched on the same day it is counted as invalidated. A signal stops updating about three months after it was logged.</div>`;
     perfCohorts(L);
-    fbar(perf, PFK, () => { perf.page = 0; draw(); }, PX, $('#pf-tbar'));
-    $('#pf-txt').addEventListener('input', (e) => { perf.txt = e.target.value; perf.page = 0; draw(); });
-    $('#pf-k').addEventListener('change', (e) => { perf.k = e.target.value; perf.page = 0; draw(); });
+    CF.bind($('#pf-tbar'), cfg); CF.bind($('#pf-chips'), cfg); CF.bind($('#pf-wrap'), cfg);
+    $('#pf-jump').addEventListener('click', () => { $('#pf-log').scrollIntoView({ behavior: 'smooth', block: 'start' }); $('#pf-fbtn').focus({ preventScroll: true }); });
     $('#pf-new').addEventListener('change', (e) => { perf.newOnly = e.target.checked; perf.page = 0; draw(); });
     $('#pf-prev').addEventListener('click', () => { if (perf.page > 0) { perf.page--; draw(); } });
     $('#pf-next').addEventListener('click', () => { perf.page++; draw(); });
-    $$('#pf-head th').forEach((th) => { const f = () => { const k = th.dataset.k; if (perf.sort === k) perf.asc = !perf.asc; else { perf.sort = k; perf.asc = k === 's'; } draw(); }; th.addEventListener('click', f); th.addEventListener('keydown', (e) => { if (e.key === 'Enter') f(); }); });
+    const setCols = (c) => { perf.cols = COLS.map(([k]) => k).filter((k) => c.includes(k) || k === 's'); store.set('pfCols', perf.cols); $$('#pf-colbox input').forEach((i) => { i.checked = perf.cols.includes(i.value); }); draw(); };
+    $('#pf-colbox').addEventListener('change', () => setCols($$('#pf-colbox input:checked').map((i) => i.value)));
+    $('#pf-coldef').addEventListener('click', () => setCols(DEF_COLS));
     $('#pf-csv').addEventListener('click', () => {
-      const p = (v) => (ok(v) ? (v * 100).toFixed(2) : '');
-      const head = ['Symbol', 'Setup', 'Direction', 'Signal date', 'Price at signal', 'Return 1 day %', 'Return 1 week %', 'Return 1 month %', 'Return since signal %', 'Trading days', 'Invalidation', 'Target 1', 'Outcome', 'Outcome date', 'Setup ended', 'Start cohort', 'Score at signal', 'Confidence at signal'];
-      const lines = (perf._rows || []).map((r) => [r.s, PK[r.k][0], r.sd === 1 ? 'Bullish' : 'Bearish', r.d, r.p, p(r.r1), p(r.r5), p(r.r21), p(r.rl), r.n, r.inv, r.t1, r.o === 'T' ? 'Target 1 hit' : r.o === 'I' ? 'Invalidated' : '', r.od, r.x, r.i ? 'yes' : '', r.sc, CFN[r.cf] || ''].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
-      const blob = new Blob([head.join(',') + '\n' + lines.join('\n')], { type: 'text/csv' }), a = document.createElement('a');
+      const qv = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`, num = (v) => (v == null ? '' : v);
+      const active = Object.keys(perf.cf).map((k) => CF.core.describe(F[k], perf.cf[k]));
+      const meta = [['WaveFolio signal log'], ['Prices to the close of', L.asOf || ''], ['Scope', perf.newOnly ? 'New signals only' : 'All logged signals'], ['Filters (all must hold)', active.length ? active.join(' AND ') : 'None'], ['Rows', (perf._rows || []).length],
+        ['Units', 'Returns in percent, signed by signal direction (a fall after a bearish signal is positive). Raw change is the plain price change. Market cap in INR crore. Blank = pending, not recorded or unavailable; never zero.'], []];
+      const head = ['Symbol', 'Direction', 'Setup', 'Signal date', 'Driving chart', 'MCap at signal (INR Cr)', 'Current MCap (INR Cr)', 'Entry price', 'Latest price', 'Return 1 day % (1 session)', 'Return 1 week % (5 sessions)', 'Return 1 month % (21 sessions)', 'Since signal %', 'Raw price change %', 'Sessions elapsed', 'Invalidation', 'Target 1', 'Outcome', 'Outcome date', 'Setup ended', 'Start cohort', 'Score at signal', 'Confidence at signal'];
+      const lines = (perf._rows || []).map((r) => [r.s, r.sd === 1 ? 'Bullish' : 'Bearish', PK[r.k][0], r.d, { D: 'Daily', W: 'Weekly', M: 'Monthly' }[r.tf] || '', num(F.mcs.get(r)), num(F.mcn.get(r)), r.p, num(F.pn.get(r)), num(F.r1.get(r)), num(F.r5.get(r)), num(F.r21.get(r)), num(F.rl.get(r)), num(F.raw.get(r)), r.n ?? 0, r.inv, r.t1, r.o === 'T' ? 'Target 1 hit' : r.o === 'I' ? 'Invalidated' : r.t1 == null ? 'No levels' : 'Open', r.od, r.x, r.i ? 'yes' : '', r.sc, CFN[r.cf] || ''].map(qv).join(','));
+      const csv = meta.map((m) => m.map(qv).join(',')).join('\n') + '\n' + head.map(qv).join(',') + '\n' + lines.join('\n');
+      perf._csv = csv;
+      const blob = new Blob(['\ufeff' + csv], { type: 'text/csv' }), a = document.createElement('a');
       a.href = URL.createObjectURL(blob); a.download = `wavefolio-signals-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     });
     draw();
