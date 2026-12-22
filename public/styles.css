@@ -844,3 +844,16 @@ th.n .cf-thi { justify-content: flex-end; }
 .pf-g > div { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 380px) { .pf-g { grid-template-columns: minmax(0, 1fr); } }
 .scard .sc-nm { white-space: normal; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+
+/* EMA Radar: controls grouped under visible headings; the rest of the filters live in the shared drawer */
+.em-grps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 10px; }
+.em-grp { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px 10px; margin: 0; min-width: 0; display: grid; gap: 8px; align-content: start; }
+.em-grp legend { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 0 6px; }
+.em-grp .em-fl { text-transform: none; letter-spacing: 0; font-size: 12.5px; margin-left: 0; min-width: 76px; }
+.em-grp select { width: 100%; }
+.em-or { font-size: 12px; color: var(--accent); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; font-weight: 600; }
+.em-hint { margin: 0; }
+.em-tb { margin-top: 2px; } .em-tb .fb-open { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; }
+.em-f .hbtn:disabled { opacity: .45; cursor: not-allowed; }
+.em-f .cf-chips { margin: 0; }
+@media (pointer: coarse) { .em-tb .fb-open, .em-f .chip, .em-f .hbtn, .em-f select { min-height: 44px; } }

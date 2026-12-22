@@ -702,8 +702,18 @@
   const emaLoad = () => emaData ? Promise.resolve(emaData) : fetch('data/ema.json').then((r) => (r.ok ? r.json() : null)).catch(() => null).then((j) => (emaData = j && j.rows && Object.keys(j.rows).length ? j : { rows: {}, missing: true }));
   const emaSigLoad = () => emaSig ? Promise.resolve(emaSig) : fetch('data/ema-signals.json').then((r) => (r.ok ? r.json() : null)).catch(() => null).then((j) => (emaSig = j && Array.isArray(j.sig) ? j : { sig: [], started: null }));
   const emaOf = (s) => { const a = emaData && emaData.rows[s]; if (!a) return null; const o = {}; EM.TFS.forEach((tf, i) => { o[tf] = EM.PERIODS.map((n, k) => EM.unpack(a[i][k], n, tf)); }); return o; };
-  const EMA_DEF = { tfs: ['1wk'], ns: [100], pct: EM.DEF.pct, atr: EM.DEF.atr, nearOnly: true, grp: 'any', pos: 'any', slope: 'any', vol: false, wdir: 'any', wave: 'any', coh: 'any', liq: 'any', minAdv: '', minQ: '', minT: '', sort: 'comp', top: 10, txt: '' };
-  let emaSt = Object.assign({}, EMA_DEF, store.get('emaSt', {}));
+  const EMA_DEF = { tfs: ['1wk'], ns: [100], pct: EM.DEF.pct, atr: EM.DEF.atr, nearOnly: true, sort: 'comp', top: 10, txt: '', scan: '' };
+  // Settings and scans saved before the shared filter drawer used one key per filter. They are converted here, so nothing saved is lost.
+  function emaNorm(st) {
+    const o = Object.assign({}, st || {}), cf = JSON.parse(JSON.stringify(o.cf || {})), put = (k, c) => { if (!cf[k]) cf[k] = c; }, set = (v) => v != null && v !== '' && v !== 'any', n = (v) => v !== '' && v != null && isFinite(+v);
+    if (set(o.grp)) put('st', { vals: [String(o.grp)] }); if (set(o.pos)) put('pos', { vals: [String(o.pos)] }); if (set(o.slope)) put('slope', { vals: [String(o.slope)] });
+    if (set(o.wdir)) put('wdir', { vals: [String(o.wdir)] }); if (set(o.wave)) put('wave', { vals: [String(o.wave)] }); if (set(o.coh)) put('coh', { vals: [String(o.coh)] });
+    if (set(o.liq) && n(o.liq)) put('liq', { vals: ['0', '1', '2'].slice(0, +o.liq + 1) });
+    if (o.vol) put('vr', { op: 'ge', a: 1.3 }); if (n(o.minAdv)) put('adv', { op: 'ge', a: +o.minAdv }); if (n(o.minQ)) put('q', { op: 'ge', a: +o.minQ }); if (n(o.minT)) put('touches', { op: 'ge', a: +o.minT });
+    ['grp', 'pos', 'slope', 'wdir', 'wave', 'coh', 'liq', 'vol', 'minAdv', 'minQ', 'minT', '_rows', 'cf'].forEach((k) => delete o[k]);
+    const r = Object.assign({}, EMA_DEF, o); r.tfs = (r.tfs || ['1wk']).slice(); r.ns = (r.ns || [100]).slice(); r.cf = cf; return r;
+  }
+  let emaSt = emaNorm(store.get('emaSt', {}));
   const EMA_GRP = { any: null, support: ['AA', 'TA'], bounce: ['BO'], reclaim: ['RB', 'RU'], resist: ['AB', 'TB', 'BR'], breakdown: ['BK'], consol: ['CO'], conflict: ['SC'], aboveFar: ['FA'], belowFar: ['FB'] };
   const EMA_GRPN = { any: 'Any state', support: 'Testing or approaching from above', bounce: 'Bounced from EMA', reclaim: 'Reclaimed EMA', resist: 'Testing or rejecting from below', breakdown: 'Breaking below EMA', consol: 'Consolidating around EMA', conflict: 'EMA slope conflict', aboveFar: 'Above EMA, not near', belowFar: 'Below EMA, not near' };
   const EMA_PRESETS = [
@@ -858,38 +868,28 @@
     if (emaData.missing) { app.innerHTML = `<div class="about"><h1>EMA Radar</h1><div class="note warn"><b>Unavailable for now.</b> The EMA figures are calculated at the daily refresh (3:45 PM IST) and have not been built yet.</div></div>`; return; }
     const stocks = (universe.stocks || []).filter((u) => emaData.rows[u.s] && ok(u.p));
     const waves = [...new Set(stocks.flatMap((u) => [u.wd, u.ww, u.wm].map((w) => w && w.c).filter(Boolean)))].sort();
-    const save = () => store.set('emaSt', emaSt);
+    const save = () => store.set('emaSt', Object.assign({}, emaSt, { _rows: undefined, _what: undefined, _n: undefined }));
     const draw = () => {
-      const o = { pct: +emaSt.pct || EM.DEF.pct, atr: +emaSt.atr || EM.DEF.atr }, t = emaSt.txt.trim().toUpperCase(), items = [];
+      const o = { pct: +emaSt.pct || EM.DEF.pct, atr: +emaSt.atr || EM.DEF.atr }, t = emaSt.txt.trim().toUpperCase(), all = [], hc = new Map();
+      const hist = (x, u) => { const k = x.tf + '|' + x.n + '|' + EM.cohort(u.mc); if (!hc.has(k)) hc.set(k, histScore(x, u)); return hc.get(k); };
       for (const u of stocks) {
         if (t && !(u.s.includes(t) || (u.n || '').toUpperCase().includes(t))) continue;
-        if (emaSt.coh !== 'any' && EM.cohort(u.mc) !== +emaSt.coh) continue;
-        const lq = EM.liq(u.adv); if (emaSt.liq !== 'any' && !(lq.i >= 0 && lq.i <= +emaSt.liq)) continue;
-        if (emaSt.minAdv !== '' && !(u.adv >= +emaSt.minAdv)) continue;
-        if (emaSt.minQ !== '' && !(u.q >= +emaSt.minQ)) continue;
-        const em = emaOf(u.s), conf = EM.confluence(em, o);
+        const em = emaOf(u.s), conf = EM.confluence(em, o), lq = EM.liq(u.adv);
         for (const tf of emaSt.tfs) for (const x of em[tf]) {
           if (!emaSt.ns.includes(x.n) || !x.ok) continue;
-          const near = Math.abs(x.dist) <= o.pct || x.atrd <= o.atr; if (emaSt.nearOnly && !near) continue;
-          const g = EMA_GRP[emaSt.grp]; if (g && !g.includes(x.st)) continue;
-          if (emaSt.pos === 'above' && !(x.dist > 0)) continue; if (emaSt.pos === 'below' && !(x.dist < 0)) continue;
-          if (emaSt.pos === 'touching' && !['TA', 'TB', 'CO'].includes(x.st)) continue; if (emaSt.pos === 'crossing' && !['RB', 'RU', 'BK', 'CO'].includes(x.st)) continue;
-          if (emaSt.slope !== 'any' && slopeW(x) !== emaSt.slope) continue;
-          if (emaSt.vol && !(x.vr >= 1.3)) continue;
-          const w = u[TFKEY[tf]], wd = waveDir(w);
-          if (emaSt.wdir === 'bullish' && wd !== 1) continue; if (emaSt.wdir === 'bearish' && wd !== -1) continue; if (emaSt.wdir === 'neutral' && wd !== 0) continue;
-          if (emaSt.wave !== 'any' && !(w && w.c === emaSt.wave)) continue;
-          if (emaSt.minT !== '' && !(x.touches >= +emaSt.minT)) continue;
-          const sc = emaScore(x, u, conf, histScore(x, u));
-          items.push({ u, x, w, conf, sc, cls: emaClass(x, u), lq, hold: x.held + x.gave ? x.held / (x.held + x.gave) : null });
+          if (emaSt.nearOnly && !(Math.abs(x.dist) <= o.pct || x.atrd <= o.atr)) continue; // the zone is one explicit rule: inside the % limit OR inside the ATR limit
+          const it = { u, x, w: u[TFKEY[tf]], conf, lq, hold: x.held + x.gave ? x.held / (x.held + x.gave) : null }; let sc, cls;
+          Object.defineProperty(it, 'sc', { get: () => sc || (sc = emaScore(x, u, conf, hist(x, u))) }); Object.defineProperty(it, 'cls', { get: () => cls || (cls = emaClass(x, u)) });
+          all.push(it);
         }
       }
+      pool = all; const items = CF.core.apply(all, EF, emaSt.cf); // every filter is applied before ranking and before the "Show top" cut
       const S = { comp: (a, b) => (b.sc.liq >= 45) - (a.sc.liq >= 45) || b.sc.total - a.sc.total, dist: (a, b) => Math.abs(a.x.dist) - Math.abs(b.x.dist), atrd: (a, b) => a.x.atrd - b.x.atrd, slope: (a, b) => b.x.slopeA - a.x.slopeA, vol: (a, b) => (b.x.vr || 0) - (a.x.vr || 0),
         conf: (a, b) => b.conf.score - a.conf.score || b.conf.n - a.conf.n, wave: (a, b) => (b.sc.wave ?? -1) - (a.sc.wave ?? -1), fund: (a, b) => (b.u.q ?? -1) - (a.u.q ?? -1), liq: (a, b) => (b.u.adv || 0) - (a.u.adv || 0),
         hold: (a, b) => (b.hold ?? -1) - (a.hold ?? -1) || b.x.touches - a.x.touches, rr: (a, b) => ((b.w && b.w.rr) || -1) - ((a.w && a.w.rr) || -1) };
       items.sort((a, b) => S[emaSt.sort](a, b) || a.x.atrd - b.x.atrd || a.u.s.localeCompare(b.u.s));
       const top = items.slice(0, +emaSt.top); emaSt._rows = top;
-      const what = `${emaSt.tfs.map((t2) => EM.TFN[t2]).join(' + ')} · EMA ${emaSt.ns.join(', ')}`;
+      const what = `${emaSt.tfs.map((t2) => EM.TFN[t2]).join(' + ')} · EMA ${emaSt.ns.join(', ')}`; emaSt._what = what; emaSt._n = items.length;
       // transparent summary of what is on screen
       const nAl = top.filter((i) => waveDir(i.w) === 1).length, nF = top.filter((i) => i.u.q >= 70).length, nL = top.filter((i) => i.lq.i < 0 || i.lq.i >= 2).length, maxA = top.length ? Math.max(...top.map((i) => i.x.atrd)) : null;
       const tk = { '1d': 'D', '1wk': 'W', '1mo': 'M' }, led = (emaSig.sig || []).filter((r) => emaSt.tfs.map((x) => tk[x]).includes(r.tf) && emaSt.ns.includes(r.n));
@@ -918,38 +918,75 @@
           </div>
           <div class="em-a"><a class="btn" href="#/s/${encodeURIComponent(u.s)}">Open stock workspace</a></div></details>`; }).join('') || '<div class="muted" style="padding:18px 4px">No stock matches. Widen the distance zone or remove a filter.</div>';
     };
-    const chip = (grp, v, lab, on) => `<button class="chip ${on ? 'on' : ''}" data-g="${grp}" data-v="${v}">${lab}</button>`;
+    const chip = (grp, v, lab, on) => `<button type="button" class="chip ${on ? 'on' : ''}" data-g="${grp}" data-v="${v}" aria-pressed="${on ? 'true' : 'false'}">${lab}</button>`;
     const sel = (id, opts, cur) => `<select id="${id}">${opts.map(([v, t2]) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(t2)}</option>`).join('')}</select>`;
     const scans = () => store.get('emaScans', []);
+    const SORTS = [['comp', 'Composite research priority'], ['dist', 'Distance from EMA'], ['atrd', 'ATR-normalised distance'], ['slope', 'EMA slope'], ['vol', 'Volume confirmation'], ['conf', 'Multi-timeframe confluence'], ['wave', 'NeoWave alignment'], ['fund', 'Fundamental score'], ['liq', 'Liquidity'], ['hold', 'Earlier touches that held'], ['rr', 'Risk/reward of the wave count']];
+    const POS = { above: (x) => x.dist > 0, below: (x) => x.dist < 0, touching: (x) => ['TA', 'TB', 'CO'].includes(x.st), crossing: (x) => ['RB', 'RU', 'BK', 'CO'].includes(x.st) };
+    const WD = { 1: 'bullish', '-1': 'bearish', 0: 'neutral' };
+    // One list of fields for the drawer, the chips, the count and the CSV. Missing values never pass a numeric test.
+    const EF = {
+      st: { label: 'EMA state', type: 'cat', group: 'Moving average', options: Object.entries(EMA_GRPN).filter(([k]) => k !== 'any'), get: () => '', match: (r, v) => (EMA_GRP[v] || []).includes(r.x.st) },
+      pos: { label: 'Price against the EMA', type: 'cat', group: 'Moving average', options: [['above', 'Above'], ['below', 'Below'], ['touching', 'Touching'], ['crossing', 'Crossing']], get: () => '', match: (r, v) => !!POS[v] && POS[v](r.x) },
+      slope: { label: 'EMA slope', type: 'cat', group: 'Moving average', options: [['rising', 'Rising'], ['flat', 'Flat'], ['falling', 'Falling']], get: (r) => slopeW(r.x) },
+      dist: { label: 'Distance from EMA', type: 'num', unit: '%', group: 'Moving average', eg: '-2', get: (r) => r.x.dist },
+      atrd: { label: 'ATR distance', type: 'num', unit: 'ATR', group: 'Moving average', eg: '0.5', get: (r) => r.x.atrd },
+      vr: { label: 'Volume vs 20-candle average', type: 'num', unit: '×', group: 'Moving average', eg: '1.3', get: (r) => r.x.vr },
+      touches: { label: 'Earlier touches', type: 'num', group: 'Moving average', eg: '3', get: (r) => r.x.touches },
+      hold: { label: 'Earlier touches that held', type: 'num', unit: '%', group: 'Moving average', eg: '60', missing: 'no resolved touch', get: (r) => (r.hold == null ? null : +(r.hold * 100).toFixed(6)) },
+      wdir: { label: 'NeoWave direction', type: 'cat', group: 'Wave count', options: [['bullish', 'Bullish'], ['bearish', 'Bearish'], ['neutral', 'Neutral or none']], get: (r) => WD[waveDir(r.w)] },
+      wave: { label: 'Wave stage', type: 'cat', group: 'Wave count', options: waves.map((w) => [w, w]), get: (r) => (r.w && r.w.c) || '' },
+      coh: { label: 'Market-cap band', type: 'cat', group: 'Stock', options: EM.COHORTS.map((c, i) => [String(i), c[2]]), get: (r) => String(EM.cohort(r.u.mc)) },
+      mc: { label: 'Market cap', type: 'num', unit: '₹ Cr', group: 'Stock', eg: '5000', get: (r) => r.u.mc },
+      liq: { label: 'Liquidity', type: 'cat', group: 'Stock', options: [['0', 'High'], ['1', 'Medium'], ['2', 'Low'], ['3', 'Very low'], ['-1', 'Unknown']], get: (r) => String(r.lq.i) },
+      adv: { label: 'Traded value per day', type: 'num', unit: '₹ Cr', group: 'Stock', eg: '5', get: (r) => r.u.adv },
+      q: { label: 'Fundamentals score', type: 'num', group: 'Stock', eg: '70', get: (r) => r.u.q },
+      cls: { label: 'Classification', type: 'cat', group: 'Research read', options: ['EMA + NeoWave alignment', 'EMA + fundamentals alignment', 'EMA bounce developing', 'EMA support watch', 'EMA resistance watch', 'EMA breakdown risk', 'Technical opportunity but weak fundamentals', 'Strong fundamentals but unconfirmed technical setup', 'Research-only due to liquidity', 'Insufficient evidence'].map((x) => [x, x]), get: (r) => r.cls[0] },
+      pri: { label: 'Research priority', type: 'cat', group: 'Research read', options: [['High', 'High'], ['Medium', 'Medium'], ['Low', 'Low']], get: (r) => r.sc.pri.split(' (')[0] },
+    };
+    let pool = [];
+    const cfg = { fields: EF, state: emaSt.cf, sort: null, noun: 'matches', rows: () => pool, onSort: () => {}, onChange: () => { emaSt.scan = ''; save(); ui(); draw(); } };
+    const activeTxt = () => Object.keys(emaSt.cf).filter((k) => EF[k]).map((k) => CF.core.describe(EF[k], emaSt.cf[k]));
     const ui = () => {
+      Object.keys(emaSt.cf).forEach((k) => { if (!EF[k]) delete emaSt.cf[k]; }); cfg.state = emaSt.cf;
+      const mine = scans(), nF = Object.keys(emaSt.cf).length;
       $('#em-f').innerHTML = `
-        <div class="em-fr"><span class="em-fl">Timeframe</span>${EM.TFS.map((tf) => chip('tf', tf, EM.TFN[tf], emaSt.tfs.includes(tf))).join('')}<span class="em-fl">EMA</span>${EM.PERIODS.map((n) => chip('n', n, n, emaSt.ns.includes(n))).join('')}
-          <span class="em-fl">Show</span>${[5, 10, 25, 50].map((n) => chip('top', n, 'Top ' + n, +emaSt.top === n)).join('')}</div>
-        <div class="em-fr"><label>Within <input id="em-pct" type="number" step="0.1" min="0.1" value="${emaSt.pct}"> %</label><label>or <input id="em-atr" type="number" step="0.05" min="0.05" value="${emaSt.atr}"> ATR</label>
-          <label class="ck"><input id="em-near" type="checkbox" ${emaSt.nearOnly ? 'checked' : ''}> only stocks inside this zone</label><label class="ck"><input id="em-vol" type="checkbox" ${emaSt.vol ? 'checked' : ''}> volume 1.3× or more</label></div>
-        <div class="em-fr"><label>State ${sel('em-grp', Object.entries(EMA_GRPN), emaSt.grp)}</label><label>Price ${sel('em-pos', [['any', 'Any position'], ['above', 'Above'], ['below', 'Below'], ['touching', 'Touching'], ['crossing', 'Crossing']], emaSt.pos)}</label>
-          <label>Slope ${sel('em-slope', [['any', 'Any slope'], ['rising', 'Rising'], ['flat', 'Flat'], ['falling', 'Falling']], emaSt.slope)}</label><label>NeoWave ${sel('em-wdir', [['any', 'Any direction'], ['bullish', 'Bullish'], ['bearish', 'Bearish'], ['neutral', 'Neutral']], emaSt.wdir)}</label>
-          <label>Wave ${sel('em-wave', [['any', 'Any wave']].concat(waves.map((w) => [w, w])), emaSt.wave)}</label></div>
-        <div class="em-fr"><label>Market cap ${sel('em-coh', [['any', 'All cohorts']].concat(EM.COHORTS.map((c, i) => [i, c[2]])), emaSt.coh)}</label><label>Liquidity ${sel('em-liq', [['any', 'Any liquidity'], [0, 'High only'], [1, 'Medium or better'], [2, 'Low or better']], emaSt.liq)}</label>
-          <label>Min traded ₹Cr/day <input id="em-adv" type="number" min="0" step="0.5" value="${emaSt.minAdv}"></label><label>Min fundamentals <input id="em-q" type="number" min="0" max="100" value="${emaSt.minQ}"></label><label>Min earlier touches <input id="em-t" type="number" min="0" value="${emaSt.minT}"></label></div>
-        <div class="em-fr"><label>Sort ${sel('em-sort', [['comp', 'Composite research priority'], ['dist', 'Distance from EMA'], ['atrd', 'ATR-normalised distance'], ['slope', 'EMA slope'], ['vol', 'Volume confirmation'], ['conf', 'Multi-timeframe confluence'], ['wave', 'NeoWave alignment'], ['fund', 'Fundamental score'], ['liq', 'Liquidity'], ['hold', 'Earlier touches that held'], ['rr', 'Risk/reward of the wave count']], emaSt.sort)}</label>
-          <input class="hfind" id="em-txt" type="text" placeholder="Filter by name or symbol…" value="${esc(emaSt.txt)}" aria-label="Filter"><button class="hbtn" id="em-save">Save scan</button><button class="hbtn" id="em-reset">Reset</button><button class="hbtn" id="em-csv">Export CSV</button></div>
-        <div class="em-fr em-pre"><span class="em-fl">Scans</span>${EMA_PRESETS.map(([n], i) => `<button class="chip" data-pre="${i}">${esc(n)}</button>`).join('')}${scans().map((s2, i) => `<button class="chip" data-my="${i}">★ ${esc(s2.name)}</button><button class="chip x" data-del="${i}" title="Delete this saved scan" aria-label="Delete saved scan">×</button>`).join('')}</div>`;
-      $$('#em-f .chip[data-g]').forEach((b) => b.addEventListener('click', () => { const g = b.dataset.g, v = b.dataset.v;
-        if (g === 'top') emaSt.top = +v; else { const key = g === 'tf' ? 'tfs' : 'ns', val = g === 'tf' ? v : +v, a = emaSt[key]; const i = a.indexOf(val); if (i >= 0) { if (a.length > 1) a.splice(i, 1); } else a.push(val); }
-        save(); ui(); draw(); }));
-      const bind = (id, key, f = (v) => v, ev = 'change') => $(id).addEventListener(ev, (e) => { emaSt[key] = e.target.type === 'checkbox' ? e.target.checked : f(e.target.value); save(); draw(); });
-      bind('#em-pct', 'pct', (v) => Math.max(0.1, +v || EM.DEF.pct), 'input'); bind('#em-atr', 'atr', (v) => Math.max(0.05, +v || EM.DEF.atr), 'input'); bind('#em-near', 'nearOnly'); bind('#em-vol', 'vol');
-      bind('#em-grp', 'grp'); bind('#em-pos', 'pos'); bind('#em-slope', 'slope'); bind('#em-wdir', 'wdir'); bind('#em-wave', 'wave'); bind('#em-coh', 'coh'); bind('#em-liq', 'liq'); bind('#em-adv', 'minAdv', (v) => v, 'input'); bind('#em-q', 'minQ', (v) => v, 'input'); bind('#em-t', 'minT', (v) => v, 'input'); bind('#em-sort', 'sort'); bind('#em-txt', 'txt', (v) => v, 'input');
-      $$('#em-f [data-pre]').forEach((b) => b.addEventListener('click', () => { emaSt = Object.assign({}, EMA_DEF, JSON.parse(JSON.stringify(EMA_PRESETS[+b.dataset.pre][1]))); save(); ui(); draw(); }));
-      $$('#em-f [data-my]').forEach((b) => b.addEventListener('click', () => { emaSt = Object.assign({}, EMA_DEF, JSON.parse(JSON.stringify(scans()[+b.dataset.my].st))); save(); ui(); draw(); }));
-      $$('#em-f [data-del]').forEach((b) => b.addEventListener('click', () => { const a = scans(); a.splice(+b.dataset.del, 1); store.set('emaScans', a); ui(); }));
-      $('#em-reset').addEventListener('click', () => { emaSt = JSON.parse(JSON.stringify(EMA_DEF)); save(); ui(); draw(); });
-      $('#em-save').addEventListener('click', () => { const name = `${emaSt.tfs.map((t2) => EM.TFN[t2][0]).join('')} EMA ${emaSt.ns.join('/')}${emaSt.grp !== 'any' ? ' · ' + EMA_GRPN[emaSt.grp] : ''}`.slice(0, 48); const a = scans().filter((s2) => s2.name !== name); const st = Object.assign({}, emaSt); delete st._rows; a.push({ name, st }); store.set('emaScans', a.slice(-12)); ui(); });
+        <div class="em-grps">
+          <fieldset class="em-grp"><legend>Which average</legend>
+            <div class="em-fr" role="group" aria-label="Timeframe"><span class="em-fl">Timeframe</span>${EM.TFS.map((tf) => chip('tf', tf, EM.TFN[tf], emaSt.tfs.includes(tf))).join('')}</div>
+            <div class="em-fr" role="group" aria-label="EMA period"><span class="em-fl">EMA period</span>${EM.PERIODS.map((n) => chip('n', n, n, emaSt.ns.includes(n))).join('')}</div></fieldset>
+          <fieldset class="em-grp"><legend>How close to it</legend>
+            <div class="em-fr"><label>Within <input id="em-pct" type="number" step="0.1" min="0.1" value="${emaSt.pct}"> %</label><b class="em-or">or</b><label>within <input id="em-atr" type="number" step="0.05" min="0.05" value="${emaSt.atr}"> ATR</label></div>
+            <div class="em-fr"><label class="ck"><input id="em-near" type="checkbox" ${emaSt.nearOnly ? 'checked' : ''}> Only stocks inside this zone</label></div>
+            <p class="dim small em-hint">Either limit is enough: 2% is close for a volatile stock and far for a quiet one.</p></fieldset>
+          <fieldset class="em-grp"><legend>Scan</legend>
+            <div class="em-fr"><select id="em-scan" aria-label="Choose a scan"><option value="">Custom (current settings)</option><optgroup label="Built-in scans">${EMA_PRESETS.map(([n], i) => `<option value="p${i}" ${emaSt.scan === 'p' + i ? 'selected' : ''}>${esc(n)}</option>`).join('')}</optgroup>${mine.length ? `<optgroup label="My saved scans">${mine.map((s2) => `<option value="m:${esc(s2.name)}" ${emaSt.scan === 'm:' + s2.name ? 'selected' : ''}>${esc(s2.name)}</option>`).join('')}</optgroup>` : ''}</select></div>
+            <div class="em-fr"><button type="button" class="hbtn" id="em-save">Save current as a scan</button><button type="button" class="hbtn" id="em-del" ${emaSt.scan.startsWith('m:') ? '' : 'disabled'}>Delete saved scan</button></div></fieldset>
+        </div>
+        <div class="em-fr em-tb"><input class="hfind" id="em-txt" type="search" placeholder="Name or symbol" value="${esc(emaSt.txt)}" aria-label="Find a stock in the results">
+          <button type="button" class="btn sm fb-open" id="em-fbtn" data-drawer aria-haspopup="dialog">${CF.ICON.funnel} Filters (${nF})</button>
+          <label>Sort ${sel('em-sort', SORTS, emaSt.sort)}</label><label>Show ${sel('em-top', [5, 10, 25, 50].map((n) => [n, 'Top ' + n]), emaSt.top)}</label>
+          <button type="button" class="hbtn" id="em-csv">Export CSV</button><button type="button" class="hbtn" id="em-reset" title="Back to the starting scan: weekly EMA 100, default zone, no filters">Restore defaults</button></div>
+        ${CF.chips(cfg)}`;
+      $$('#em-f .chip[data-g]').forEach((b) => b.addEventListener('click', () => { const g = b.dataset.g, v = b.dataset.v, key = g === 'tf' ? 'tfs' : 'ns', val = g === 'tf' ? v : +v, a = emaSt[key], i = a.indexOf(val);
+        if (i >= 0) { if (a.length > 1) a.splice(i, 1); } else a.push(val);
+        emaSt.scan = ''; save(); ui(); draw(); }));
+      const bind = (id, key, f = (v) => v, ev = 'change', keepScan) => $(id).addEventListener(ev, (e) => { emaSt[key] = e.target.type === 'checkbox' ? e.target.checked : f(e.target.value); if (!keepScan && emaSt.scan) { emaSt.scan = ''; $('#em-scan').value = ''; $('#em-del').disabled = true; } save(); draw(); });
+      bind('#em-pct', 'pct', (v) => Math.max(0.1, +v || EM.DEF.pct), 'input'); bind('#em-atr', 'atr', (v) => Math.max(0.05, +v || EM.DEF.atr), 'input'); bind('#em-near', 'nearOnly');
+      bind('#em-sort', 'sort'); bind('#em-top', 'top', (v) => +v, 'change', true); bind('#em-txt', 'txt', (v) => v, 'input', true);
+      $('#em-scan').addEventListener('change', (e) => { const v = e.target.value; if (!v) { emaSt.scan = ''; save(); ui(); return; }
+        const src = v[0] === 'p' ? EMA_PRESETS[+v.slice(1)][1] : (scans().find((s2) => 'm:' + s2.name === v) || {}).st; if (!src) return;
+        emaSt = emaNorm(JSON.parse(JSON.stringify(src))); emaSt.scan = v; emaSt.txt = ''; save(); ui(); draw(); });
+      $('#em-del').addEventListener('click', () => { if (!emaSt.scan.startsWith('m:')) return; store.set('emaScans', scans().filter((s2) => 'm:' + s2.name !== emaSt.scan)); emaSt.scan = ''; save(); ui(); });
+      $('#em-reset').addEventListener('click', () => { emaSt = emaNorm({}); save(); ui(); draw(); });
+      $('#em-save').addEventListener('click', () => { const f = activeTxt(), name = `${emaSt.tfs.map((t2) => EM.TFN[t2][0]).join('')} EMA ${emaSt.ns.join('/')}${f.length ? ' · ' + f[0] + (f.length > 1 ? ' +' + (f.length - 1) : '') : ''}`.slice(0, 60);
+        const a = scans().filter((s2) => s2.name !== name), st = JSON.parse(JSON.stringify(Object.assign({}, emaSt, { _rows: undefined, _what: undefined, _n: undefined, scan: '', txt: '' }))); a.push({ name, st }); store.set('emaScans', a.slice(-12)); emaSt.scan = 'm:' + name; save(); ui(); });
       $('#em-csv').addEventListener('click', () => {
         const head = ['Rank', 'Symbol', 'Name', 'Close', 'Timeframe', 'EMA period', 'EMA value', 'Distance %', 'ATR distance', 'Slope', 'State', 'Classification', 'Candles since touch', 'Earlier touches', 'Held', 'Gave way', 'Volume ratio', 'Wave', 'Wave direction', 'Fundamentals score', 'Market cap Rs Cr', 'Cohort', 'Traded value Rs Cr/day', 'Liquidity', 'Confluence', 'Priority', 'Composite', 'Data date'];
-        const lines = (emaSt._rows || []).map((it, k) => { const { u, x, w } = it, ci = EM.cohort(u.mc); return [k + 1, u.s, u.n, u.p, EM.TFN[x.tf], x.n, x.ema, x.dist, x.atrd, slopeW(x), EM.STATES[x.st][0], it.cls[0], x.since, x.touches, x.held, x.gave, x.vr, w && w.wl, w && w.dr, u.q, u.mc, ci >= 0 ? EM.COHORTS[ci][2] : '', u.adv, it.lq.label, it.conf.label, it.sc.pri, it.sc.total, emaData.asOf].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','); });
-        const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([[head.map((h) => `"${h}"`).join(','), ...lines].join('\n')], { type: 'text/csv' })); a.download = `wavefolio-ema-radar-${emaData.asOf || ''}.csv`; a.click(); });
+        const qv = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`, f = activeTxt();
+        const meta = [['WaveFolio EMA Radar'], ['Closing candles of', emaData.asOf || ''], ['Averages', emaSt._what || ''], ['Zone', emaSt.nearOnly ? `Within ${emaSt.pct}% OR within ${emaSt.atr} ATR of the average` : 'Distance zone off'], ['Filters (all must hold)', f.length ? f.join(' AND ') : 'None'], ['Search text', emaSt.txt || ''], ['Sorted by', (SORTS.find((x) => x[0] === emaSt.sort) || [])[1] || ''], ['Rows', `${(emaSt._rows || []).length} shown of ${emaSt._n || 0} matching`], ['Note', 'Being near an average is a place to look, not a signal. Research tool only. Not investment advice.'], []];
+        const lines = (emaSt._rows || []).map((it, k) => { const { u, x, w } = it, ci = EM.cohort(u.mc); return [k + 1, u.s, u.n, u.p, EM.TFN[x.tf], x.n, x.ema, x.dist, x.atrd, slopeW(x), EM.STATES[x.st][0], it.cls[0], x.since, x.touches, x.held, x.gave, x.vr, w && w.wl, w && w.dr, u.q, u.mc, ci >= 0 ? EM.COHORTS[ci][2] : '', u.adv, it.lq.label, it.conf.label, it.sc.pri, it.sc.total, emaData.asOf].map(qv).join(','); });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([[...meta.map((m) => m.map(qv).join(',')), head.map(qv).join(','), ...lines].join('\n')], { type: 'text/csv' })); a.download = `wavefolio-ema-radar-${emaData.asOf || ''}.csv`; a.click(); });
     };
     app.innerHTML = `
       <div class="hbar"><h1>EMA Radar</h1><span class="sp"></span></div>
@@ -966,7 +1003,7 @@
         <p><b>Research priority</b> is the weighted average of the visible components. A stock with Low or Very low liquidity is always ranked Low, however close it is. “Historical cohort reliability” stays n/a until that average and market-cap cohort has 20 resolved setups.</p>
         <p><b>Not available</b> (no verified source connected): sector, industry, valuation percentile, promoter pledge, surveillance status, free-float market cap. They are left out of the filters and not estimated.</p></details>
       <div class="note">Research tool only. Not investment advice. No return or profit is guaranteed. Always verify data and use your own judgment.</div>`;
-    ui(); draw();
+    CF.bind($('#em-f'), cfg); ui(); draw();
   }
 
   const idxStI = { f: {} }, idxStC = { f: {} };
