@@ -729,3 +729,6 @@ tr.cohr { cursor: pointer; } tr.cohr:hover td, tr.cohr:focus-visible td { backgr
 .vcp-v { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .vcp-key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; color: var(--muted, #8a93a6); } .vcp-key i { display: inline-block; width: 12px; height: 3px; margin-right: 5px; vertical-align: middle; border-radius: 2px; }
 .vcp-nums { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 12px; } .vcp-nums div { display: flex; flex-direction: column; min-width: 0; } .vcp-nums span { font-size: 11px; color: var(--muted, #8a93a6); } .vcp-nums i { font-style: normal; }
+
+/* wave inspector */
+.wi td, .wi th { white-space: normal; } tr.wi-r { cursor: pointer; } tr.wi-r:hover td, tr.wi-r.on td { background: rgba(56,189,248,.10); } tr.wi-s td:first-child { border-left: 3px solid var(--watch, #fbbf24); }
