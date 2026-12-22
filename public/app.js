@@ -123,6 +123,16 @@
   sugg.addEventListener('mousedown', (e) => { const li = e.target.closest('li[data-k]'); if (li) { e.preventDefault(); go(items[+li.dataset.k].s); } });
   q.addEventListener('blur', () => setTimeout(() => (sugg.hidden = true), 120));
   document.addEventListener('keydown', (e) => { if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); q.focus(); } });
+  // phone navigation: one Menu button that lists every destination (no sideways-scrolling strip)
+  function navOpen(v) { const b = $('#navbtn'), t = $('.top'); if (!b || !t) return; t.classList.toggle('nav-open', v); b.setAttribute('aria-expanded', String(v)); }
+  (function navInit() {
+    const b = $('#navbtn'); if (!b) return;
+    b.addEventListener('click', () => navOpen(b.getAttribute('aria-expanded') !== 'true'));
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && b.getAttribute('aria-expanded') === 'true') { navOpen(false); b.focus(); } });
+    $$('.nav a').forEach((x) => x.addEventListener('click', () => navOpen(false)));
+    const q = $('#q'), fit = () => { if (q) q.placeholder = window.innerWidth <= 520 ? 'Search stock' : 'Search NSE stock: TCS, Reliance, NSE:INFY   ( / )'; };
+    fit(); window.addEventListener('resize', fit);
+  })();
   // colour theme: value of a CSS variable for chart libraries that need a literal colour
   function TH(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim() || '#8b9ab8'; }
   (function themeInit() {
@@ -144,6 +154,7 @@
     window.scrollTo({ top: 0, behavior: 'instant' });
     app.classList.remove('enter'); void app.offsetWidth; app.classList.add('enter');
     $$('.nav a').forEach((a) => a.classList.toggle('on', a.getAttribute('href') === '#/' + h.split('/')[0] || (h === '' && a.getAttribute('href') === '#/')));
+    { const on = $('.nav a.on'), nc = $('#navcur'); if (nc) nc.textContent = on ? on.textContent : ''; $$('.nav a').forEach((x) => { if (x.classList.contains('on')) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current'); }); navOpen(false); }
     if (h.startsWith('s/')) return stockPage(cleanSym(decodeURIComponent(h.slice(2))));
     document.title = 'WaveFolio: NEoWave + fundamentals for NSE stocks';
     if (h === 'indices') return indicesPage();
@@ -394,7 +405,7 @@
   function cell(c, x) {
     const w = selW(x);
     switch (c.k) {
-      case 's': return `<td class="fx"><button class="star ${watch.has(x.s) ? 'on' : ''}" data-star="${esc(x.s)}" title="${watch.has(x.s) ? 'Remove from watchlist' : 'Add to watchlist'}" aria-pressed="${watch.has(x.s)}" aria-label="${watch.has(x.s) ? 'Remove ' + esc(x.s) + ' from watchlist' : 'Add ' + esc(x.s) + ' to watchlist'}"><span aria-hidden="true">${watch.has(x.s) ? '★' : '☆'}</span></button><span class="sym">${esc(x.s)}</span><span class="nm">${esc((x.n || '').slice(0, 30))}</span></td>`;
+      case 's': return `<td class="fx"><button class="star ${watch.has(x.s) ? 'on' : ''}" data-star="${esc(x.s)}" title="${watch.has(x.s) ? 'Remove from watchlist' : 'Add to watchlist'}" aria-pressed="${watch.has(x.s)}" aria-label="${watch.has(x.s) ? 'Remove ' + esc(x.s) + ' from watchlist' : 'Add ' + esc(x.s) + ' to watchlist'}"><span aria-hidden="true">${watch.has(x.s) ? '★' : '☆'}</span></button><span class="sym">${esc(x.s)}</span><span class="nm" title="${esc(x.n || '')}">${esc((x.n || '').slice(0, 30))}</span></td>`;
       case 'p': return `<td class="n"${LP(x.s)}>${fmt(x.p)}</td>`;
       case 'chg': return `<td class="n ${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}"${LC(x.s)}>${spct(x.chg, 2)}</td>`;
       case 'mc': return `<td class="n">${num(x.mc, 0)}</td>`;
@@ -490,7 +501,7 @@
         <td class="n" title="${ok(x.pos) ? '52-week range ' + fmt(x.l52) + ' to ' + fmt(x.h52) : ''}">${ok(x.pos) ? pct(x.pos, 0) : '—'}</td><td class="n">${ok(x.pe) ? num(x.pe) : '—'}</td><td class="n">${ok(x.mc) ? num(x.mc, 0) : '—'}</td>
         <td>${x.v ? toneBadge(x.v.l, x.v.t) : '<span class="dim">—</span>'}</td></tr>`).join('') || `<tr><td colspan="${cols.length}" class="muted" style="padding:22px">No match.</td></tr>`;
       $('#fno-cards').innerHTML = rows.map((x) => `<div class="fno-c" data-s="${esc(x.key || '')}" tabindex="0">
-        <div class="fno-t"><div><span class="sym">${esc(x.s)}</span><span class="nm">${esc((x.n || '').slice(0, 30))}</span></div><div class="fno-p">${ok(x.p) ? `₹<bdi${LP(x.key !== undefined ? x.key : x.s)}>${fmt(x.p)}</bdi>` : NA}${ok(x.chg) ? ` <small${LC(x.key !== undefined ? x.key : x.s)} class="${x.chg >= 0 ? 'pos' : 'neg'}">${spct(x.chg, 2)}</small>` : ''}</div></div>
+        <div class="fno-t"><div><span class="sym">${esc(x.s)}</span><span class="nm" title="${esc(x.n || '')}">${esc((x.n || '').slice(0, 30))}</span></div><div class="fno-p">${ok(x.p) ? `₹<bdi${LP(x.key !== undefined ? x.key : x.s)}>${fmt(x.p)}</bdi>` : NA}${ok(x.chg) ? ` <small${LC(x.key !== undefined ? x.key : x.s)} class="${x.chg >= 0 ? 'pos' : 'neg'}">${spct(x.chg, 2)}</small>` : ''}</div></div>
         <div class="fno-g"><div><em>Lot (${esc(m0)})</em><b>${num(x.lot, 0)}</b></div><div><em>Capital, 1 lot</em><b${LK(x.key, x.lot, 1)}>${ok(x.cap) ? '₹' + lakh(x.cap) : '—'}</b></div>${m1 ? `<div><em>Lot (${esc(m1)})</em><b class="${x.lchg != null ? 'chgd' : ''}">${ok(x.lot1) ? num(x.lot1, 0) : '—'}</b></div><div><em>Capital, ${esc(m1)}</em><b class="${x.lchg != null ? 'chgd' : ''}">${ok(x.cap1) ? '₹' + lakh(x.cap1) : '—'}</b></div>` : ''}</div>
         ${x.v ? `<div style="margin-top:6px">${toneBadge(x.v.l, x.v.t)}</div>` : ''}</div>`).join('') || '<div class="muted">No match.</div>';
       $$('#fno-rows tr[data-s], #fno-cards .fno-c').forEach((el) => { const f = () => { if (el.dataset.s) go(el.dataset.s); }; el.addEventListener('click', f); el.addEventListener('keydown', (e) => { if (e.key === 'Enter') f(); }); });
@@ -560,7 +571,7 @@
       const shown = rows.slice(0, 240);
       $('#vc-cards').innerHTML = shown.map((x) => { const v = x.vc;
         return `<div class="fno-c vc-c" data-s="${esc(x.s)}" tabindex="0">
-        <div class="fno-t"><div><span class="sym">${esc(x.s)}</span><span class="nm">${esc((x.n || '').slice(0, 30))}</span></div><div class="fno-p">${ok(x.p) ? `₹<bdi${LP(x.key !== undefined ? x.key : x.s)}>${fmt(x.p)}</bdi>` : NA}${ok(x.chg) ? ` <small${LC(x.key !== undefined ? x.key : x.s)} class="${x.chg >= 0 ? 'pos' : 'neg'}">${spct(x.chg, 2)}</small>` : ''}</div></div>
+        <div class="fno-t"><div><span class="sym">${esc(x.s)}</span><span class="nm" title="${esc(x.n || '')}">${esc((x.n || '').slice(0, 30))}</span></div><div class="fno-p">${ok(x.p) ? `₹<bdi${LP(x.key !== undefined ? x.key : x.s)}>${fmt(x.p)}</bdi>` : NA}${ok(x.chg) ? ` <small${LC(x.key !== undefined ? x.key : x.s)} class="${x.chg >= 0 ? 'pos' : 'neg'}">${spct(x.chg, 2)}</small>` : ''}</div></div>
         <div class="vc-b">${v ? toneBadge(vcState[v.st] || v.st, !x.tt.a ? 'neutral' : v.st === 'PIV' || v.st === 'BO' ? 'bull' : v.st === 'EXT' || v.st === 'BOW' ? 'watch' : 'neutral') : toneBadge('No base yet', 'neutral')}${x.tt.a ? '<span class="tag tag-calc">Stage 2</span>' : '<span class="tag tag-fact">Not Stage 2</span>'}${v ? vcFlags(v.fl) : ''}</div>
         <div class="fno-g">
           <div><em>Trend template</em><b>${x.tt.p} of ${x.tt.o}</b></div><div><em>Strength rank</em><b>${ok(x.rs) ? x.rs : '—'}</b></div>
@@ -2213,7 +2224,7 @@
       const fsc = (x) => (x.fsn ? `${x.fs}/${x.fsn}` : '—');
       const trc = (r) => (r.tr ? `<span class="trc" title="${TRAITS.map(([t], i) => (r.tr[i] === true ? '✓ ' : r.tr[i] === false ? '✗ ' : '? ') + t).join('\n')}">${r.tc}/8</span>` : '—');
       $('#fd-rows').innerHTML = rows.map((r, i) => { const x = r.x; return `<tr data-s="${esc(x.s)}" tabindex="0">
-        <td class="n dim">${L.sort ? fnd.page * fnd.per + i + 1 : r.rank}</td><td class="fx"><span class="sym">${esc(x.s)}</span><span class="nm">${esc((x.n || '').slice(0, 30))}</span>${x.fin ? ' <span class="tag tag-fact">Lender</span>' : ''}</td>
+        <td class="n dim">${L.sort ? fnd.page * fnd.per + i + 1 : r.rank}</td><td class="fx"><span class="sym">${esc(x.s)}</span><span class="nm" title="${esc(x.n || '')}">${esc((x.n || '').slice(0, 30))}</span>${x.fin ? ' <span class="tag tag-fact">Lender</span>' : ''}</td>
         <td class="n"><span class="qs q${sq(r.score)}">${Math.round(r.score)}</span></td><td>${pbars(r)}</td>
         <td class="n">${pct(ret(x))}</td><td class="n">${pct(g5(x))}</td><td class="n">${pct(p5(x))}</td><td class="n">${x.fin ? '—' : num(x.de, 2)}</td><td class="n">${x.fin ? '—' : pct(x.fy)}</td><td class="n">${num(x.pe)}</td><td class="n">${fsc(x)}</td><td class="n">${trc(r)}</td><td class="n">${num(x.mc, 0)}</td></tr>`; }).join('') || '<tr><td colspan="13" class="muted" style="text-align:center;padding:30px">No company matches. Loosen the filters.</td></tr>';
       const mm = (l, v) => `<div><span>${l}</span><b>${v}</b></div>`;
