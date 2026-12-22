@@ -99,6 +99,30 @@ export async function getQuotes(list = TICKER) {
   return { quotes: rows.filter(Boolean), fetchedAt: Date.now(), source: 'Yahoo Finance quote feed (can lag the exchange)' };
 }
 
+// Recent quotes for any list of site symbols, in one call to Yahoo's batch quote endpoint. Used to refresh the price and day
+// change on list pages during market hours. Falls back to the per-symbol chart feed if the batch endpoint refuses.
+export async function getLive(syms) {
+  const map = new Map(syms.map((s) => [ySymbol(s), s])), out = {};
+  let via = 'batch';
+  try {
+    const { cookie, crumb } = await yCrumb();
+    const r = await fetch(`https://query2.finance.yahoo.com/v7/finance/quote?symbols=${encodeURIComponent([...map.keys()].join(','))}&fields=regularMarketPrice,regularMarketPreviousClose,regularMarketTime,regularMarketDayHigh,regularMarketDayLow&crumb=${encodeURIComponent(crumb)}`, { headers: { 'User-Agent': BROWSER_UA, Cookie: cookie } });
+    if (!r.ok) throw new Error('quote ' + r.status);
+    for (const q of (await r.json())?.quoteResponse?.result || []) {
+      const s = map.get(q.symbol); if (!s || !(q.regularMarketPrice > 0)) continue;
+      const pc = q.regularMarketPreviousClose ?? null;
+      out[s] = { p: q.regularMarketPrice, pc, chg: pc ? q.regularMarketPrice / pc - 1 : null, t: q.regularMarketTime ? q.regularMarketTime * 1000 : null, h: q.regularMarketDayHigh ?? null, l: q.regularMarketDayLow ?? null };
+    }
+    if (!Object.keys(out).length) throw new Error('empty');
+  } catch {
+    crumbCache = null; via = 'chart';
+    const list = [...map.entries()].slice(0, 30); // the fallback costs one request per symbol, so it is capped
+    const g = await getQuotes(list.map(([ys]) => [ys, '']));
+    for (const q of g.quotes) { const s = map.get(q.s) || map.get(q.s + '.NS'); if (s) out[s] = { p: q.p, pc: q.pc, chg: q.chg, t: q.t }; }
+  }
+  return { q: out, fetchedAt: Date.now(), via, source: 'Yahoo Finance quote feed (can lag the exchange)' };
+}
+
 const TYPES = ['annualEBIT', 'annualTotalAssets', 'annualCurrentLiabilities', 'annualStockholdersEquity', 'annualNetIncome',
   'trailingNetIncome', 'annualOrdinarySharesNumber', 'annualTotalDebt', 'annualOperatingRevenue', 'annualTotalRevenue',
   'annualOperatingCashFlow', 'annualPretaxIncome', 'annualInterestExpense', 'annualCashAndCashEquivalents', 'annualFreeCashFlow',

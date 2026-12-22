@@ -1,4 +1,4 @@
-import { getChart, getFundamentals, getQuotes, getProfile, getNews, inSession, qualityScore, scorecard } from '../shared/yahoo.mjs';
+import { getChart, getFundamentals, getQuotes, getProfile, getNews, inSession, qualityScore, scorecard, getLive } from '../shared/yahoo.mjs';
 
 const json = (body, status = 200, maxAge = 900, swr = 3600) => new Response(JSON.stringify(body), {
   status,
@@ -16,6 +16,10 @@ export default async (req) => {
   const route = url.pathname.replace(/^\/api\/?/, '');
   const s = (url.searchParams.get('s') || '').toUpperCase();
   try {
+    if (route === 'live') { // recent quotes for the symbols a list page is showing
+      const list = [...new Set((url.searchParams.get('s') || '').toUpperCase().split(',').filter((x) => SYM.test(x)))].slice(0, 60);
+      if (!list.length) return json({ error: 'No symbols' }, 400);
+      const live = inSession(); return json({ ...(await getLive(list)), session: live }, 200, live ? 20 : 300, live ? 20 : 300); }
     if (route === 'quotes') { const live = inSession(); return json({ ...(await getQuotes()), session: live }, 200, live ? 20 : 300, live ? 20 : 300); }
     if (route === 'profile') { if (!SYM.test(s)) return json({ error: 'Bad symbol' }, 400); return json(await getProfile(s), 200, 7 * 86400); }
     if (route === 'news') { if (!SYM.test(s)) return json({ error: 'Bad symbol' }, 400); const n = (url.searchParams.get('n') || '').slice(0, 80); return json(await getNews(s, n), 200, 1800, 1800); }

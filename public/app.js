@@ -61,7 +61,7 @@
   }
   function headerStatus() {
     const el = $('#mkt'); if (!el) return; const ms = marketState();
-    el.innerHTML = `<span class="dotc ${ms.open ? 'on' : ''}"></span>${ms.text}<span class="dim"><span class="sb-long"> · charts and wave counts use settled closes, refreshed 3:45 PM IST on trading days · list data ${universe.built ? dt(universe.built, true) : 'starter'}</span></span>`;
+    el.innerHTML = `<span class="dotc ${ms.open ? 'on' : ''}"></span>${ms.text}<span class="dim"><span class="sb-long"> · charts and wave counts use settled closes, refreshed 3:45 PM IST on trading days · list data ${universe.built ? dt(universe.built, true) : 'starter'}</span><span id="lvst"></span></span>`; liveApply();
   }
   function freshness(c) {
     if (!c || !c.lastBar) return { k: 'Unavailable', cls: 'neutral' };
@@ -373,8 +373,8 @@
     const w = selW(x);
     switch (c.k) {
       case 's': return `<td class="fx"><button class="star ${watch.has(x.s) ? 'on' : ''}" data-star="${esc(x.s)}" title="Add to or remove from watchlist" aria-label="Watchlist">${watch.has(x.s) ? '★' : '☆'}</button><span class="sym">${esc(x.s)}</span><span class="nm">${esc((x.n || '').slice(0, 30))}</span></td>`;
-      case 'p': return `<td class="n">${fmt(x.p)}</td>`;
-      case 'chg': return `<td class="n ${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}">${spct(x.chg, 2)}</td>`;
+      case 'p': return `<td class="n"${LP(x.s)}>${fmt(x.p)}</td>`;
+      case 'chg': return `<td class="n ${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}"${LC(x.s)}>${spct(x.chg, 2)}</td>`;
       case 'mc': return `<td class="n">${num(x.mc, 0)}</td>`;
       case 'pe': return `<td class="n">${num(x.pe)}</td>`;
       case 'pb': return `<td class="n">${num(x.pb)}</td>`;
@@ -421,7 +421,7 @@
   function card(x) {
     if (x.po) return `<div class="scard v-neutral" data-s="${esc(x.s)}" tabindex="0" role="link" aria-label="Open ${esc(x.n)}">
       <div class="sc-top"><div class="sc-id"><span class="sym">${esc(x.n)}</span><span class="sc-nm">${esc(kindLabel(x))}</span></div></div>
-      <div class="sc-px"><b>${curOf(x)}${fmt(x.p)}</b>${ok(x.chg) ? `<span class="${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}">${spct(x.chg, 2)}</span>` : ''}</div>
+      <div class="sc-px"><b>${curOf(x)}<bdi${LP(x.s)}>${fmt(x.p)}</bdi></b>${ok(x.chg) ? `<span${LC(x.s)} class="${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}">${spct(x.chg, 2)}</span>` : ''}</div>
       <div class="sc-note"><span class="na">Wave count unavailable.</span> The price feed gives this ${x.k ? "fund" : "index"} a value but no price history.</div>
     </div>`;
     const w = selW(x), p52 = pos52(x), t = trd(x), iv = invd(x);
@@ -429,7 +429,7 @@
     return `<div class="scard v-${x.v ? x.v.t : 'neutral'}" data-s="${esc(x.s)}" tabindex="0" role="link" aria-label="Open ${esc(x.s)}">
       <div class="sc-top"><div class="sc-id"><span class="sym">${esc(x.idx ? x.n : x.s)}</span><span class="sc-nm">${esc(x.idx ? kindLabel(x) : x.n || '')}</span></div>
         <button class="star ${watch.has(x.s) ? 'on' : ''}" data-star="${esc(x.s)}" title="Add to or remove from watchlist" aria-label="Watchlist">${watch.has(x.s) ? '★' : '☆'}</button></div>
-      <div class="sc-px"><b>${curOf(x)}${fmt(x.p)}</b>${ok(x.chg) ? `<span class="${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}">${spct(x.chg, 2)}</span>` : ''}<span class="sp"></span>${x.v ? toneBadge(x.v.l, x.v.t) : ''}</div>
+      <div class="sc-px"><b>${curOf(x)}<bdi${LP(x.s)}>${fmt(x.p)}</bdi></b>${ok(x.chg) ? `<span${LC(x.s)} class="${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}">${spct(x.chg, 2)}</span>` : ''}<span class="sp"></span>${x.v ? toneBadge(x.v.l, x.v.t) : ''}</div>
       <div class="sc-w">${[['D', 'wd'], ['W', 'ww'], ['M', 'wm']].map(([l, k]) => `<span class="${scr.f.tf === k ? 'cur' : ''}"><em>${l}</em>${waveBadge(x[k])}</span>`).join('')}</div>
       <div class="sc-pat">${w ? esc(w.pn || w.l) + (w.wl ? ` · now: <b>${esc(w.wl)}</b>` : '') : '<span class="dim">No count on this chart</span>'}</div>
       ${p52 == null ? '' : `<div class="sc-52" title="Position in the 52-week range: ${Math.round(p52 * 100)}%"><i style="left:${Math.max(0, Math.min(100, p52 * 100)).toFixed(0)}%"></i></div>`}
@@ -463,13 +463,13 @@
       rows.sort((a, b) => { const va = a[k], vb = b[k]; if (va == null && vb == null) return a.s.localeCompare(b.s); if (va == null) return 1; if (vb == null) return -1; return (typeof va === 'string' ? va.localeCompare(vb) : va - vb) * dir || a.s.localeCompare(b.s); });
       const lotCell = (x) => (ok(x.lot1) ? `${num(x.lot1, 0)}${x.lchg != null ? `<span class="${x.lchg > 0 ? 'neg' : 'pos'} small lotwas" title="Lot size changes from the ${esc(m1)} contract">${x.lchg > 0 ? '▲' : '▼'} was ${num(x.lot, 0)}</span>` : ''}` : '—');
       $('#fno-rows').innerHTML = rows.map((x, i) => `<tr data-s="${esc(x.key || '')}" tabindex="0"><td class="fx"><span class="sym">${esc(x.s)}</span><span class="nm">${esc((x.n || '').slice(0, 28))}${x.isIdx ? ' · index' : ''}</span></td>
-        <td class="n">${num(x.lot, 0)}</td><td class="n">${ok(x.p) ? fmt(x.p) : NA}</td><td class="n ${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}">${ok(x.chg) ? spct(x.chg, 2) : '—'}</td><td class="n"><b>${ok(x.cap) ? num(x.cap, 0) : '—'}</b></td>
+        <td class="n">${num(x.lot, 0)}</td><td class="n"${LP(x.key)}>${ok(x.p) ? fmt(x.p) : NA}</td><td class="n ${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}"${LC(x.key)}>${ok(x.chg) ? spct(x.chg, 2) : '—'}</td><td class="n"><b${LK(x.key, x.lot)}>${ok(x.cap) ? num(x.cap, 0) : '—'}</b></td>
         ${m1 ? `<td class="n">${lotCell(x)}</td><td class="n ${x.lchg != null ? 'chgd' : ''}">${ok(x.cap1) ? num(x.cap1, 0) : '—'}</td>` : ''}
         <td class="n" title="${ok(x.pos) ? '52-week range ' + fmt(x.l52) + ' to ' + fmt(x.h52) : ''}">${ok(x.pos) ? pct(x.pos, 0) : '—'}</td><td class="n">${ok(x.pe) ? num(x.pe) : '—'}</td><td class="n">${ok(x.mc) ? num(x.mc, 0) : '—'}</td>
         <td>${x.v ? toneBadge(x.v.l, x.v.t) : '<span class="dim">—</span>'}</td></tr>`).join('') || `<tr><td colspan="${cols.length}" class="muted" style="padding:22px">No match.</td></tr>`;
       $('#fno-cards').innerHTML = rows.map((x) => `<div class="fno-c" data-s="${esc(x.key || '')}" tabindex="0">
-        <div class="fno-t"><div><span class="sym">${esc(x.s)}</span><span class="nm">${esc((x.n || '').slice(0, 30))}</span></div><div class="fno-p">${ok(x.p) ? '₹' + fmt(x.p) : NA}${ok(x.chg) ? ` <small class="${x.chg >= 0 ? 'pos' : 'neg'}">${spct(x.chg, 2)}</small>` : ''}</div></div>
-        <div class="fno-g"><div><em>Lot (${esc(m0)})</em><b>${num(x.lot, 0)}</b></div><div><em>Capital, 1 lot</em><b>${ok(x.cap) ? '₹' + lakh(x.cap) : '—'}</b></div>${m1 ? `<div><em>Lot (${esc(m1)})</em><b class="${x.lchg != null ? 'chgd' : ''}">${ok(x.lot1) ? num(x.lot1, 0) : '—'}</b></div><div><em>Capital, ${esc(m1)}</em><b class="${x.lchg != null ? 'chgd' : ''}">${ok(x.cap1) ? '₹' + lakh(x.cap1) : '—'}</b></div>` : ''}</div>
+        <div class="fno-t"><div><span class="sym">${esc(x.s)}</span><span class="nm">${esc((x.n || '').slice(0, 30))}</span></div><div class="fno-p">${ok(x.p) ? `₹<bdi${LP(x.key !== undefined ? x.key : x.s)}>${fmt(x.p)}</bdi>` : NA}${ok(x.chg) ? ` <small${LC(x.key !== undefined ? x.key : x.s)} class="${x.chg >= 0 ? 'pos' : 'neg'}">${spct(x.chg, 2)}</small>` : ''}</div></div>
+        <div class="fno-g"><div><em>Lot (${esc(m0)})</em><b>${num(x.lot, 0)}</b></div><div><em>Capital, 1 lot</em><b${LK(x.key, x.lot, 1)}>${ok(x.cap) ? '₹' + lakh(x.cap) : '—'}</b></div>${m1 ? `<div><em>Lot (${esc(m1)})</em><b class="${x.lchg != null ? 'chgd' : ''}">${ok(x.lot1) ? num(x.lot1, 0) : '—'}</b></div><div><em>Capital, ${esc(m1)}</em><b class="${x.lchg != null ? 'chgd' : ''}">${ok(x.cap1) ? '₹' + lakh(x.cap1) : '—'}</b></div>` : ''}</div>
         ${x.v ? `<div style="margin-top:6px">${toneBadge(x.v.l, x.v.t)}</div>` : ''}</div>`).join('') || '<div class="muted">No match.</div>';
       $$('#fno-rows tr[data-s], #fno-cards .fno-c').forEach((el) => { const f = () => { if (el.dataset.s) go(el.dataset.s); }; el.addEventListener('click', f); el.addEventListener('keydown', (e) => { if (e.key === 'Enter') f(); }); });
       $$('#fno-head th').forEach((th) => { th.classList.toggle('sorted', th.dataset.k === k); th.setAttribute('aria-sort', th.dataset.k === k ? (fnoSt.asc ? 'ascending' : 'descending') : 'none'); });
@@ -538,7 +538,7 @@
       const shown = rows.slice(0, 240);
       $('#vc-cards').innerHTML = shown.map((x) => { const v = x.vc;
         return `<div class="fno-c vc-c" data-s="${esc(x.s)}" tabindex="0">
-        <div class="fno-t"><div><span class="sym">${esc(x.s)}</span><span class="nm">${esc((x.n || '').slice(0, 30))}</span></div><div class="fno-p">${ok(x.p) ? '₹' + fmt(x.p) : NA}${ok(x.chg) ? ` <small class="${x.chg >= 0 ? 'pos' : 'neg'}">${spct(x.chg, 2)}</small>` : ''}</div></div>
+        <div class="fno-t"><div><span class="sym">${esc(x.s)}</span><span class="nm">${esc((x.n || '').slice(0, 30))}</span></div><div class="fno-p">${ok(x.p) ? `₹<bdi${LP(x.key !== undefined ? x.key : x.s)}>${fmt(x.p)}</bdi>` : NA}${ok(x.chg) ? ` <small${LC(x.key !== undefined ? x.key : x.s)} class="${x.chg >= 0 ? 'pos' : 'neg'}">${spct(x.chg, 2)}</small>` : ''}</div></div>
         <div class="vc-b">${v ? toneBadge(vcState[v.st] || v.st, !x.tt.a ? 'neutral' : v.st === 'PIV' || v.st === 'BO' ? 'bull' : v.st === 'EXT' || v.st === 'BOW' ? 'watch' : 'neutral') : toneBadge('No base yet', 'neutral')}${x.tt.a ? '<span class="tag tag-calc">Stage 2</span>' : '<span class="tag tag-fact">Not Stage 2</span>'}${v ? vcFlags(v.fl) : ''}</div>
         <div class="fno-g">
           <div><em>Trend template</em><b>${x.tt.p} of ${x.tt.o}</b></div><div><em>Strength rank</em><b>${ok(x.rs) ? x.rs : '—'}</b></div>
@@ -547,7 +547,7 @@
           <div><em>Volume, 10d vs 50d</em><b>${ok(v.dry) ? Math.round(v.dry * 100) + '%' : '—'}${ok(v.bv) ? ` <small class="dim">breakout ${num(v.bv, 1)}×</small>` : ''}</b></div><div><em>Quality</em><b>${v.q} of 5</b></div>` : ''}
         </div></div>`; }).join('') || '<div class="muted" style="padding:18px 4px">No stock fits this view today.</div>';
       if (rows.length > shown.length) $('#vc-cards').insertAdjacentHTML('beforeend', `<div class="muted small" style="padding:10px 4px">Showing the first ${shown.length} of ${rows.length}. Use the filter box to narrow the list.</div>`);
-      $$('#vc-cards .vc-c').forEach((el) => { const f = () => go(el.dataset.s); el.addEventListener('click', f); el.addEventListener('keydown', (e) => { if (e.key === 'Enter') f(); }); });
+      $$('#vc-cards .vc-c').forEach((el) => { const f = () => { wsWant = 'vcp'; go(el.dataset.s); }; el.addEventListener('click', f); el.addEventListener('keydown', (e) => { if (e.key === 'Enter') f(); }); });
     };
     app.innerHTML = `
       <div class="hbar"><h1>VCP</h1>
@@ -573,9 +573,56 @@
     draw();
   }
   const vcFlags = (fl) => [['U', 'Under 200-day'], ['T', 'Fast right side'], ['L', 'Loose'], ['X', 'Weaker than market'], ['S', 'Squat'], ['V', 'Below 20-day'], ['F', 'Flat base']].filter(([k]) => (fl || '').includes(k)).map(([k, t]) => `<span class="tag ${k === 'F' ? 'tag-fact' : 'tag-warn'}">${t}</span>`).join('');
+  let wsWant = null, vcpChart = null; // section to open on the next stock page (set when a stock is opened from the VCP tab)
+  // The VCP section of a stock page: daily candles with the base, each pullback and its depth, the pivot, the last low,
+  // the 50/150/200-day averages and volume. Pure VCP reading; the wave count is not used here.
+  function drawVcpChart() {
+    const host = $('#vcpch'), head = $('#vcphead'), leg = $('#vcpleg'); if (!host || !window.LightweightCharts) return;
+    if (vcpChart) { try { vcpChart.remove(); } catch { /* already gone */ } vcpChart = null; }
+    const L = renderVCP.last, ttl = '<h3>Volatility contraction pattern <span class="dim small">(Mark Minervini’s method, daily candles, settled closes)</span></h3>';
+    if (!L || !L.tt) { head.innerHTML = `${ttl}<div class="na">Unavailable: the method needs at least 222 daily candles.</div>`; host.hidden = true; leg.innerHTML = ''; return; }
+    host.hidden = false;
+    const { b, v, tt, vv } = L, n = b.length, base = v && v.base ? v.base : null, C = base ? base.contractions || [] : [], good = !!(v && v.ok);
+    const from = Math.max(0, (base ? base.topI : n - 200) - 70), T = b.map((x) => Math.floor(x.t / 1000)), dstr = (i) => dayOf(b[i].t);
+    const sma = (k, i) => { if (i + 1 < k) return null; let m = 0; for (let j = i - k + 1; j <= i; j++) m += b[j].c; return m / k; };
+    head.innerHTML = `${ttl}<div class="vcp-v">${toneBadge(vv[0], vv[1])}${good ? ` <span class="tag tag-calc" title="Base length in weeks, deepest and last pullback in %, number of pullbacks">${esc(v.footprint)}</span>` : ''}${tt.all ? ' <span class="tag tag-fact">Stage 2: 8 of 8 checks</span>' : ` <span class="tag tag-warn">Not Stage 2: ${tt.pass} of ${tt.of} checks</span>`}</div><p class="muted small" style="margin:6px 0 8px">${esc(vv[2])}</p>`;
+    const LW = window.LightweightCharts, ch = LW.createChart(host, { autoSize: true, layout: { background: { color: 'transparent' }, textColor: '#8b9ab8', fontSize: 11 },
+      grid: { vertLines: { color: 'rgba(36,49,77,.45)' }, horzLines: { color: 'rgba(36,49,77,.45)' } }, rightPriceScale: { borderColor: '#24314d', scaleMargins: { top: 0.08, bottom: 0.26 } }, timeScale: { borderColor: '#24314d', rightOffset: 6 },
+      crosshair: { mode: 0 }, localization: { priceFormatter: (x) => fmt(x) }, handleScroll: { vertTouchDrag: false } });
+    vcpChart = ch;
+    const cs = ch.addCandlestickSeries({ upColor: '#22c55e', downColor: '#ef4444', borderVisible: false, wickUpColor: '#22c55e', wickDownColor: '#ef4444', priceLineVisible: false });
+    cs.setData(b.slice(from).map((x, k) => ({ time: T[from + k], open: x.o, high: x.h, low: x.l, close: x.c })));
+    const ln = (color, w, style = 0) => ch.addLineSeries({ color, lineWidth: w, lineStyle: style, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+    for (const [k, col] of [[50, '#38bdf8'], [150, '#f59e0b'], [200, '#f87171']]) { const d = []; for (let i = from; i < n; i++) { const m = sma(k, i); if (m != null) d.push({ time: T[i], value: m }); } if (d.length) ln(col, 1).setData(d); }
+    if (b.some((x) => x.v > 0)) {
+      const vs = ch.addHistogramSeries({ priceScaleId: 'vol', priceFormat: { type: 'volume' }, priceLineVisible: false, lastValueVisible: false });
+      ch.priceScale('vol').applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
+      const inLast = (i) => C.length && i >= C[C.length - 1].hiI;
+      vs.setData(b.slice(from).map((x, k) => ({ time: T[from + k], value: x.v || 0, color: inLast(from + k) ? 'rgba(167,139,250,.75)' : x.c >= x.o ? 'rgba(34,197,94,.35)' : 'rgba(239,68,68,.35)' })));
+      const va = ch.addLineSeries({ priceScaleId: 'vol', color: '#94a3b8', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }), d = [];
+      for (let i = from; i < n; i++) { if (i + 1 < 50) continue; let m = 0; for (let j = i - 49; j <= i; j++) m += b[j].v || 0; d.push({ time: T[i], value: m / 50 }); } va.setData(d);
+    }
+    const marks = [];
+    C.forEach((c, k) => { if (c.loI === c.hiI) return; const a = Math.min(c.hiI, c.loI), z = Math.max(c.hiI, c.loI);
+      ln('#a78bfa', 2).setData([{ time: T[a], value: a === c.hiI ? c.hi : c.lo }, { time: T[z], value: z === c.hiI ? c.hi : c.lo }]);
+      marks.push({ time: T[c.loI], position: 'belowBar', color: '#a78bfa', shape: 'arrowUp', text: `${k + 1}: −${(c.depth * 100).toFixed(0)}%` }); });
+    if (base) marks.push({ time: T[base.topI], position: 'aboveBar', color: '#e2e8f0', shape: 'arrowDown', text: 'Base starts' });
+    if (good && v.boI >= 0) marks.push({ time: T[v.boI], position: 'aboveBar', color: '#22c55e', shape: 'arrowDown', text: 'Breakout' });
+    marks.sort((x, y) => x.time - y.time); if (marks.length) cs.setMarkers(marks);
+    if (good) { cs.createPriceLine({ price: v.pivot, color: '#22c55e', lineWidth: 2, lineStyle: 2, axisLabelVisible: true, title: 'Pivot' }); cs.createPriceLine({ price: v.stop, color: '#ef4444', lineWidth: 2, lineStyle: 2, axisLabelVisible: true, title: 'Last low' }); }
+    ch.timeScale().fitContent();
+    const pc = (x, d = 0) => (ok(x) ? (x * 100).toFixed(d) + '%' : '—');
+    leg.innerHTML = `<div class="vcp-key small"><span><i style="background:#a78bfa"></i>Pullbacks, numbered, with depth</span><span><i style="background:#22c55e"></i>Pivot</span><span><i style="background:#ef4444"></i>Last low</span><span><i style="background:#38bdf8"></i>50-day</span><span><i style="background:#f59e0b"></i>150-day</span><span><i style="background:#f87171"></i>200-day average</span><span><i style="background:#94a3b8"></i>50-day average volume</span><span><i style="background:rgba(167,139,250,.75)"></i>Volume in the final range</span></div>
+      ${good ? `<div class="vcp-nums">${[['Pivot', fmt(v.pivot), 'The top of the last, tightest pullback'], ['Last low', fmt(v.stop), 'The pattern fails below it'], ['Pivot to last low', pc(v.risk, 1), v.risk > 0.08 ? 'Wider than the method’s roughly 8% limit' : 'Within the method’s roughly 8% limit'], ['Price vs pivot', spct(v.dist), esc(v.label)], ['Volume, last 10 days', ok(v.dry) ? pc(v.dry) + ' of 50-day' : '—', ok(v.dry) ? (v.dry <= 0.8 ? 'Dried up' : 'Not dried up') : 'No volume data'], ['Volume, final range', ok(v.volLast) ? pc(v.volLast) + ' of base' : '—', ok(v.volLast) ? (v.volLast <= 0.85 ? 'Quiet' : 'Not quiet yet') : '']].map(([l, x, d]) => `<div><span>${l}</span><b>${x}</b><i class="small dim">${d}</i></div>`).join('')}</div>` : ''}
+      ${C.length ? `<div class="tablewrap flat" style="margin-top:10px"><table class="scr coh"><thead><tr><th>Pullback</th><th>From</th><th>To</th><th class="n">High</th><th class="n">Low</th><th class="n">Depth</th><th class="n">Against the one before</th></tr></thead><tbody>${C.map((c, k) => `<tr><td>${k + 1}${c.tight ? ' <span class="dim small">tight range</span>' : ''}</td><td class="muted">${dstr(c.hiI)}</td><td class="muted">${dstr(c.loI)}</td><td class="n">${fmt(c.hi)}</td><td class="n">${fmt(c.lo)}</td><td class="n"><b>${pc(c.depth, 1)}</b></td><td class="n ${k && c.depth <= C[k - 1].depth ? 'pos' : k ? 'neg' : ''}">${k ? (c.depth <= C[k - 1].depth ? 'Smaller' : 'Larger') : '—'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted small" style="margin:8px 0 0">No base was found in the last 65 weeks, so there are no pullbacks to mark. The chart shows price against its 50, 150 and 200-day averages.</p>'}
+      ${v && !v.ok && v.why && v.why.length ? `<div class="note" style="margin-top:10px"><b>Why this is not a valid base:</b> ${esc(v.why.join('; '))}.</div>` : ''}
+      ${good && v.notes && v.notes.length ? `<ul class="ul small" style="margin:10px 0 0">${v.notes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+      <p class="dim small" style="margin:10px 0 0">A pattern read from closing data, not a back-tested signal and not investment advice. The rules are Mark Minervini’s, stated here in WaveFolio’s own words. The wave count is a separate method and is not used in this section.</p>`;
+    try { fitTables(); } catch { /* layout helper */ }
+  }
   let vcpNow = null; // pivot and last low of the stock on screen, drawn on the daily chart
   function renderVCP(sym, A, u) {
-    vcpNow = null; const el = $('#vcpc'); if (!el || !VC) return;
+    vcpNow = null; renderVCP.last = null; const el = $('#vcpc'); if (!el || !VC) return;
     const c0 = A.charts[0] || {}, b = c0.error ? [] : c0.bars || [];
     const tt = VC.trendTemplate(b, ok(u.rs) ? u.rs : null);
     const head = '<h3>Trend template and contraction base <span class="dim small">(Minervini method, daily candles)</span></h3>';
@@ -612,6 +659,7 @@
         <div><h4>Contraction base</h4>${base}</div></div>
       <p class="dim small" style="margin:10px 0 0">${VCP_NOTE} Volume figures depend on Yahoo Finance’s NSE volume, which leaves out BSE trades. <a href="#/vcp">All stocks on the VCP page</a></p>
       ${['ALIGN', 'LATE', 'CONF', 'VCP', 'TREND', 'EARLY'].includes(fit.code) ? `<p class="dim small vc-side"><b>Separate note, wave count:</b> ${esc(fit.text)} This comparison is WaveFolio’s own and does not change either result.</p>` : ''}`;
+    renderVCP.last = { b, v, tt, vv, sym }; if (view.tab === 'vcp') drawVcpChart();
     if (!renderVCP.ix && !renderVCP.tried) { renderVCP.tried = 1; fetch('/api/chart?s=' + encodeURIComponent('^NSEI') + '&i=1d').then((r) => r.json()).then((j) => { if (j && j.bars && j.bars.length > 200) { renderVCP.ix = j.bars; if ($('#vcpc') && cleanSym(decodeURIComponent(location.hash.replace(/^#\/?s\//, ''))) === sym) { const keep = vcpNow; renderVCP(sym, A, u); vcpNow = vcpNow || keep; } } }).catch(() => {}); }
   }
 
@@ -729,7 +777,7 @@
         return `<div class="card tpc" data-s="${esc(u.s)}" tabindex="0" role="link" aria-label="Open ${esc(u.s)}">
           <div class="tp-top"><span class="tp-rk">${i + 1}</span><div class="tp-id"><span class="sym">${esc(u.s)}</span><span class="sc-nm">${esc(u.n || '')}</span></div><div class="tp-sc" title="Setup score, 0 to 100"><b class="qs q${x.t >= 75 ? 4 : x.t >= 55 ? 3 : x.t >= 35 ? 2 : 1}">${x.t}</b><span class="dim small">score</span></div></div>
           <div class="tp-b">${toneBadge(u.v.l, u.v.t)} ${waveBadge(x.w)} <span class="tag tag-fact">${WFS.TFN[x.tf]} chart</span> <span class="tag ${x.cf === 'L' ? 'tag-warn' : 'tag-fact'}">${CFN[x.cf] || 'Unknown'} confidence</span> ${cohBadge(u)} ${liqBadge(u)}${u.vc && u.tt && u.tt.a ? ' <span class="tag tag-calc">VCP base</span>' : ''}</div>
-          <div class="tp-lv">${[['Price', fmt(u.p), ''], [s1 ? 'Invalidation' : 'Invalidation (above)', x.lv ? fmt(x.inv) : '—', x.lv ? spct((x.inv - u.p) / u.p) : 'no valid level'], ['Target 1', x.lv ? fmt(x.t1) : '—', x.lv ? spct((x.t1 - u.p) / u.p) : ''], ['Reward to risk', ok(x.rr) ? num(x.rr, 1) : '—', '']].map(([l, v, d]) => `<div><span>${l}</span><b>${v}</b>${d ? `<i class="small dim">${d}</i>` : ''}</div>`).join('')}</div>
+          <div class="tp-lv">${[['Price', `<bdi${LP(u.s)}>${fmt(u.p)}</bdi>`, ''], [s1 ? 'Invalidation' : 'Invalidation (above)', x.lv ? fmt(x.inv) : '—', x.lv ? spct((x.inv - u.p) / u.p) : 'no valid level'], ['Target 1', x.lv ? fmt(x.t1) : '—', x.lv ? spct((x.t1 - u.p) / u.p) : ''], ['Reward to risk', ok(x.rr) ? num(x.rr, 1) : '—', '']].map(([l, v, d]) => `<div><span>${l}</span><b>${v}</b>${d ? `<i class="small dim">${d}</i>` : ''}</div>`).join('')}</div>
           <div class="tp-parts">${WFS.PARTS.filter(([k]) => x.c[k] != null).map(([k, l, m]) => `<div title="${esc(l)}: ${x.c[k]} of ${m}"><span>${l}</span><div class="hb"><i class="q${x.c[k] / m >= 0.75 ? 4 : x.c[k] / m >= 0.5 ? 3 : x.c[k] / m >= 0.25 ? 2 : 1}" style="width:${Math.round(x.c[k] / m * 100)}%"></i></div><b>${x.c[k]}/${m}</b></div>`).join('')}</div>
           ${x.w.pn ? `<div class="small muted">${esc(x.w.pn)}${x.w.wl ? ' · now in ' + esc(x.w.wl) : ''}${x.w.cs ? ' · ' + esc(x.w.cs) : ''}</div>` : ''}${evid(u)}</div>`; }).join('') || '<div class="note">No setup matches these filters. Loosen them, or check again after the next 3:45 PM refresh.</div>';
       $$('#tp-list .tpc').forEach((c) => { c.addEventListener('click', () => go(c.dataset.s)); c.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(c.dataset.s); }); });
@@ -818,7 +866,7 @@
       $('#em-list').innerHTML = top.map((it, k) => { const { u, x, w, sc, conf } = it, st = EM.STATES[x.st];
         return `<details class="em-r"><summary>
           <div class="em-h"><span class="em-k">${k + 1}</span><div class="em-n"><span class="sym">${esc(u.s)}</span><span class="nm">${esc((u.n || '').slice(0, 34))}</span></div>
-            <div class="em-p">₹${fmt(u.p)}${ok(u.chg) ? ` <small class="${u.chg >= 0 ? 'pos' : 'neg'}">${spct(u.chg, 2)}</small>` : ''}</div></div>
+            <div class="em-p">₹<bdi${LP(u.s)}>${fmt(u.p)}</bdi>${ok(u.chg) ? ` <small${LC(u.s)} class="${u.chg >= 0 ? 'pos' : 'neg'}">${spct(u.chg, 2)}</small>` : ''}</div></div>
           <div class="em-b">${toneBadge(st[0].replace('EMA', emaName(x)), st[1])}${toneBadge(it.cls[0], it.cls[1])}${conf.label ? `<span class="tag tag-inf">${esc(conf.label)}</span>` : ''}${cohBadge(u)}${liqBadge(u)}</div>
           <div class="em-g"><div><em>${esc(emaName(x))}</em><b>₹${fmt(x.ema)}</b></div><div><em>Distance</em><b class="${x.dist >= 0 ? 'pos' : 'neg'}">${x.dist >= 0 ? '+' : ''}${num(x.dist, 2)}%</b></div><div><em>ATR distance</em><b>${num(x.atrd, 2)}</b></div>
             <div><em>EMA slope</em><b>${slopeW(x)}</b></div><div><em>Since last touch</em><b>${x.since == null ? '—' : x.since === 0 ? 'touching now' : x.since + ' ' + EM.TFU[x.tf] + (x.since > 1 ? 's' : '')}</b></div>
@@ -969,7 +1017,7 @@
   }
 
   // ---------- stock workspace: sticky sections ----------
-  const WS_TABS = [['ov', 'Overview'], ['tech', 'Technicals'], ['fund', 'Fundamentals'], ['ema', 'EMA Radar'], ['news', 'News & Filings'], ['perf', 'Performance'], ['audit', 'Audit']];
+  const WS_TABS = [['ov', 'Overview'], ['tech', 'Technicals'], ['vcp', 'VCP'], ['fund', 'Fundamentals'], ['ema', 'EMA Radar'], ['news', 'News & Filings'], ['perf', 'Performance'], ['audit', 'Audit']];
   function wsTab(t, sym, A, noScroll) {
     if (!WS_TABS.some(([k]) => k === t)) t = 'ov';
     view.tab = t; store.set('wsTab', t);
@@ -977,6 +1025,7 @@
     $$('#wsnav button').forEach((b) => { const on = b.dataset.t === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); if (on && b.scrollIntoView && !noScroll) b.scrollIntoView({ block: 'nearest', inline: 'center' }); });
     if (t === 'tech') renderTF(sym, view.A || A); // the chart needs its real width, so it is drawn when the section is shown
     if (t === 'perf') renderStockPerf(sym, A);
+    if (t === 'vcp') drawVcpChart();
     try { fitTables(); } catch { /* layout helper */ }
     if (!noScroll) { const n = $('#wsnav'); if (n && n.getBoundingClientRect().top <= (parseFloat(n.style.top) || 0) + 1) n.scrollIntoView({ block: 'start' }); }
   }
@@ -1045,7 +1094,7 @@
     el.innerHTML = `<h3>Signal history · ${esc(sym)}</h3>
       <div class="tablewrap flat"><table class="scr"><thead><tr><th>Group</th><th class="n">Signals</th><th class="n">Target first</th><th class="n">Invalidation first</th><th class="n">Pending</th><th>Accuracy</th></tr></thead><tbody>${line('<b>NeoWave research signals</b>', tw)}${byTf}${line('<b>EMA setups</b>', te)}</tbody></table></div>
       <p class="dim small" style="margin:6px 0 12px">One stock rarely has enough resolved signals for a meaningful percentage, so accuracy is quoted only from 20 resolved. Pending signals are not counted as wins or losses. Wave log since ${esc(j.started || '—')}; EMA log since ${esc((j.ema && j.ema.started) || 'the next refresh')}.</p>
-      <h4>NeoWave signals</h4>${W.length ? `<div class="tablewrap flat"><table class="scr"><thead><tr><th>Date</th><th>Setup</th><th class="n">Price</th><th class="n">1 day</th><th class="n">1 week</th><th class="n">1 month</th><th class="n">Since</th><th>Outcome</th><th>Replay</th></tr></thead><tbody>${W.map((r) => `<tr><td class="muted">${esc(r.d)}</td><td>${esc((PK[r.k] || [r.k])[0])}${r.i ? ' <span class="dim small">start cohort</span>' : ''}</td><td class="n">${fmt(r.p)}</td><td class="n">${ok((uniMap.get(r.s) || {}).p) ? fmt(uniMap.get(r.s).p) : '<span class="dim">—</span>'}</td>${rc(r.r1)}${rc(r.r5)}${rc(r.r21)}${rc(r.rl)}<td>${r.t1 == null ? '<span class="dim">no levels</span>' : out(r)}</td><td><button class="btn sm" data-replay="${esc(r.d)}">Replay</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="na">No research signal has been logged for this stock.</div>'}
+      <h4>NeoWave signals</h4>${W.length ? `<div class="tablewrap flat"><table class="scr"><thead><tr><th>Date</th><th>Setup</th><th class="n">Price</th><th class="n">1 day</th><th class="n">1 week</th><th class="n">1 month</th><th class="n">Since</th><th>Outcome</th><th>Replay</th></tr></thead><tbody>${W.map((r) => `<tr><td class="muted">${esc(r.d)}</td><td>${esc((PK[r.k] || [r.k])[0])}${r.i ? ' <span class="dim small">start cohort</span>' : ''}</td><td class="n">${fmt(r.p)}</td><td class="n"${LP(r.s)}>${ok((uniMap.get(r.s) || {}).p) ? fmt(uniMap.get(r.s).p) : '<span class="dim">—</span>'}</td>${rc(r.r1)}${rc(r.r5)}${rc(r.r21)}${rc(r.rl)}<td>${r.t1 == null ? '<span class="dim">no levels</span>' : out(r)}</td><td><button class="btn sm" data-replay="${esc(r.d)}">Replay</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="na">No research signal has been logged for this stock.</div>'}
       <h4 style="margin-top:14px">EMA setups</h4>${E.length ? `<div class="tablewrap flat"><table class="scr"><thead><tr><th>Date</th><th>Setup</th><th class="n">Price</th><th class="n">ATR dist.</th><th class="n">5 days</th><th class="n">21 days</th><th class="n">63 days</th><th class="n">Worst move against</th><th>Outcome</th><th>Replay</th></tr></thead><tbody>${E.map((r) => `<tr><td class="muted">${esc(r.d)}</td><td>${esc(EM.STATES[r.k][0].replace('EMA', TFL[r.tf] + ' EMA ' + r.n))}</td><td class="n">${fmt(r.p)}</td><td class="n">${num(r.ad, 2)}</td>${rc(r.r5)}${rc(r.r21)}${rc(r.r63)}<td class="n neg">${ok(r.dd) ? pct(r.dd, 1) : '—'}</td><td>${out(r)}</td><td><button class="btn sm" data-replay="${esc(r.d)}">Replay</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="na">No EMA setup has been logged for this stock yet. Logging began with the EMA Radar; setups are written from the following refresh onward.</div>'}
       <p class="dim small" style="margin:10px 0 0">Replay redraws the chart using only candles up to the signal date, with today’s engine version. It shows what the data looked like then; it cannot restore an older engine’s exact count.</p>`;
     $$('#sperf [data-replay]').forEach((b) => b.addEventListener('click', () => startReplay(sym, A, b.dataset.replay)));
@@ -1069,7 +1118,7 @@
     const u = uniMap.get(sym) || { s: sym };
     document.title = `${sym} · WaveFolio`;
     if (u.po) { app.innerHTML = `<div class="about"><div class="shead"><div><h1>${esc(u.n)}</h1><div class="sub">Index${u.g ? ' · ' + esc(u.g) : ''} · <b class="mono">${esc(sym)}</b> · values are index points</div>
-      <div class="price">${fmt(u.p)}${ok(u.chg) ? `<small class="${u.chg >= 0 ? 'pos' : 'neg'}">${spct(u.chg, 2)}</small>` : ''}</div><div class="sub small">Close of ${esc(u.d || '—')} · Source: Yahoo Finance</div></div></div>
+      <div class="price"><bdi${LP(u.s)}>${fmt(u.p)}</bdi>${ok(u.chg) ? `<small${LC(u.s)} class="${u.chg >= 0 ? 'pos' : 'neg'}">${spct(u.chg, 2)}</small>` : ''}</div><div class="sub small">Close of ${esc(u.d || '—')} · Source: Yahoo Finance</div></div></div>
       <div class="note warn"><b>Chart and wave count: ${NA}.</b> Yahoo Finance gives this index a current value but no price history, so there is nothing to count waves on. No chart is drawn rather than an estimated one. <a href="#/indices">Back to all indices</a></div></div>`; return; }
     app.innerHTML = `<div class="loading">Analysing ${esc(sym)} on daily, weekly and monthly charts…</div>`;
     let A;
@@ -1090,7 +1139,8 @@
         <div>
           <h1>${esc(name)}</h1>
           <div class="sub">${kind === 'cmd' ? `Commodity · global futures contract <b class="mono">${esc(sym)}</b> · price in US dollars, not the MCX rupee price` : kind === 'etf' ? `ETF on NSE · <b class="mono">${esc(sym)}</b> · ${esc(u.g || '')} · price in rupees per unit` : isIdx ? `Index${u.g ? ' · ' + esc(u.g) : ''} · <b class="mono">${esc(sym)}</b> · values are index points, not rupees` : `NSE: <b class="mono">${esc(sym)}</b> · <span id="secind">Sector and industry: ${NA}</span>${ok(u.mc) ? ` · Market cap ₹${num(u.mc, 0)} Cr <span class="dim">(list data)</span>` : ''}`}</div>
-          <div class="price">${cur}${fmt(daily.price)}${chg != null ? `<small class="${chg >= 0 ? 'pos' : 'neg'}">${spct(chg, 2)}</small>` : ''}</div>
+          <div class="price">${cur}<bdi${LP(sym)}>${fmt(daily.price)}</bdi><small${LC(sym)} class="${chg != null ? (chg >= 0 ? 'pos' : 'neg') : ''}">${chg != null ? spct(chg, 2) : ''}</small></div>
+          <div class="sub small lvnote"${LT(sym)} hidden></div>
           ${isIdx ? '' : '<div id="why" class="why" hidden></div>'}
           <div class="sub small">${toneBadge(fr.k, fr.cls)} <span class="tag tag-fact">Observed</span> Closing price of ${dt(daily.lastBar)} (end of day, not a live quote) · Source: Yahoo Finance</div>
           ${p52 != null ? `<div class="range52"><div class="bar"><div class="dot" style="left:calc(${(p52 * 100).toFixed(1)}% - 2px)"></div></div><div class="lbl"><span>52w low ${fmt(lo)}</span><span>52w high ${fmt(hi)}</span></div></div>` : ''}
@@ -1134,7 +1184,8 @@
           <div class="card" id="risk"></div>
         </div>
       </div>
-      <div class="card" id="vcpc" style="margin-top:16px" data-sec="tech"></div>
+      <div class="card" id="vcpx" data-sec="vcp"><div id="vcphead"></div><div id="vcpch" class="vcpch"></div><div id="vcpleg"></div></div>
+      <div class="card" id="vcpc" style="margin-top:16px" data-sec="vcp"></div>
       <div class="card" id="rules" style="margin-top:16px" data-sec="tech"></div>
       <div class="card" id="pivots" style="margin-top:16px" data-sec="tech"></div>
       ${isIdx ? '' : `<div class="card" id="about" data-sec="fund"><h3>About the company</h3><div class="muted">Loading…</div></div>`}
@@ -1173,7 +1224,7 @@
     $('#c-png').addEventListener('click', () => { if (!activeChart) return; const cv = activeChart.takeScreenshot(), a = document.createElement('a'); a.href = cv.toDataURL('image/png'); a.download = `${sym}-${view.tf}-wavefolio.png`; a.click(); });
     view.A = null; view.replay = null; const WS = renderWorkspace(sym, A, u, daily, isIdx, kind); renderVCP(sym, A, u); renderTFSummary(sym, A); renderTF(sym, A); renderVerdict(A, null, daily); renderAudit(sym, A, changes);
     $('#wsnav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) wsTab(b.dataset.t, sym, A); });
-    wsTab(store.get('wsTab', 'ov'), sym, A, true);
+    { const want = wsWant, prev = store.get('wsTab', 'ov'); wsWant = null; wsTab(want || prev, sym, A, true); if (want) store.set('wsTab', prev); } // a jump from the VCP tab does not change the remembered section
     if (kind) {
       $('#fund').innerHTML = `<h3>Fundamentals</h3><div class="note">${kind === 'cmd' ? 'This is a commodity price, so there are no company financials. The chart is the front-month futures contract in US dollars; when one contract expires and the next takes over, the price can show a small jump that is not a real move. Indian (MCX) prices also depend on the rupee and import duty.' : 'This is an exchange-traded fund, so there are no company financials. Its price follows the metal or index it holds, less costs. Expense ratio, tracking difference and NAV are ' + NA + ' here: no verified source is connected.'}</div>`;
       const fl = $('#filings'); if (fl) fl.innerHTML = kind === 'cmd' ? `<h3>Official pages</h3><div class="links"><a target="_blank" rel="noopener" href="https://www.mcxindia.com/market-data/market-watch">MCX market watch (rupee prices)</a><a target="_blank" rel="noopener" href="https://www.cmegroup.com/markets/metals.html">CME Group (contract details)</a></div>` : `<h3>Official pages</h3><div class="links"><a target="_blank" rel="noopener" href="https://www.nseindia.com/get-quotes/equity?symbol=${encodeURIComponent(sym)}">NSE quote</a><a target="_blank" rel="noopener" href="https://www.nseindia.com/market-data/exchange-traded-funds-etf">NSE list of ETFs</a></div>`;
@@ -1760,7 +1811,7 @@
       $('#pf-rows').innerHTML = rows.slice(perf.page * perf.per, (perf.page + 1) * perf.per).map((r) => `<tr data-s="${esc(r.s)}" tabindex="0">
         <td class="fx"><span class="sym">${esc(r.s)}</span><span class="nm">${esc(((uniMap.get(r.s) || {}).n || '').slice(0, 26))}</span></td>
         <td>${toneBadge(PK[r.k][0], PK[r.k][1])}${r.i ? ' <span class="dim small" title="Already in this state when tracking began, so the real start of the setup is earlier">start cohort</span>' : ''}${r.rc ? ' <span class="dim small" title="The earlier count for this stock was invalidated, so the waves were re-counted and logged again with new levels">re-count</span>' : ''}</td>
-        <td class="muted">${esc(r.d)}</td><td class="n">${fmt(r.p)}</td><td class="n">${ok((uniMap.get(r.s) || {}).p) ? fmt(uniMap.get(r.s).p) : '<span class="dim">—</span>'}</td>${rc(r.r1)}${rc(r.r5)}${rc(r.r21)}${rc(r.rl)}
+        <td class="muted">${esc(r.d)}</td><td class="n">${fmt(r.p)}</td><td class="n"${LP(r.s)}>${ok((uniMap.get(r.s) || {}).p) ? fmt(uniMap.get(r.s).p) : '<span class="dim">—</span>'}</td>${rc(r.r1)}${rc(r.r5)}${rc(r.r21)}${rc(r.rl)}
         <td class="n muted">${r.n ?? 0}</td>
         <td>${ok(r.sc) ? `<span class="qs q${r.sc >= 75 ? 4 : r.sc >= 55 ? 3 : r.sc >= 35 ? 2 : 1}" title="Setup score on the signal day${r.scp ? ': ' + WFS.PARTS.filter(([k]) => r.scp[k] != null).map(([k, l, m]) => `${l} ${r.scp[k]}/${m}`).join(', ') : ''}">${r.sc}</span> ` : ''}${r.cf ? `<span class="small">${CFN[r.cf]} confidence</span>` : ok(r.sc) ? '' : '<span class="dim small">Not recorded</span>'}</td>
         <td>${r.o === 'T' ? `<span class="pos">Target 1 hit</span> <span class="dim small">${esc(r.od)}</span>` : r.o === 'I' ? `<span class="neg">Invalidated</span> <span class="dim small">${esc(r.od)}</span>` : r.t1 == null ? '<span class="dim">No levels</span>' : '<span class="muted">Open</span>'}</td>
@@ -1854,6 +1905,49 @@
   // ---------- index ticker (top of every page) ----------
   // Follows the quote feed while the market is open. Charts and wave counts are separate and stay on settled closes.
   const tk = { q: [], at: null, session: false, timer: null, built: '' };
+  // ---------- live prices on every list: one batched request for the symbols on screen, every 25 seconds in market hours ----------
+  // Only the price and day-change cells are touched. Wave counts, levels, scores and every calculation stay on the settled close.
+  const LIVE = new Map(), live = { timer: null, at: 0, n: 0, busy: false };
+  const lvKey = (s) => (s == null || s === '' ? '' : ` data-lp="${esc(s)}"`);
+  function LP(s) { return lvKey(s); }
+  function LC(s) { return s == null || s === '' ? '' : ` data-lc="${esc(s)}"`; }
+  function LK(s, lot, lk) { return s == null || s === '' || !ok(lot) ? '' : ` data-lk="${esc(s)}" data-lm="${lot}"${lk ? ' data-ll="1"' : ''}`; }
+  function LT(s) { return ` data-lt="${esc(s)}"`; }
+  const istClock = (t) => new Date(t + 19800e3).toISOString().slice(11, 16);
+  function liveApply() {
+    if (!LIVE.size) return;
+    const set = (el, txt, flash) => { if (el.textContent === txt) return; const up = flash > 0; el.textContent = txt; if (flash) { el.classList.remove('lv-up', 'lv-dn'); void el.offsetWidth; el.classList.add(up ? 'lv-up' : 'lv-dn'); } };
+    $$('[data-lp]').forEach((el) => { const q = LIVE.get(el.dataset.lp); if (!q) return; const old = parseFloat(el.textContent.replace(/,/g, '')); set(el, fmt(q.p), ok(old) ? Math.sign(q.p - old) : 0); el.title = `Recent quote, ${istClock(q.t || live.at)} IST. Not an exchange feed.`; });
+    $$('[data-lc]').forEach((el) => { const q = LIVE.get(el.dataset.lc); if (!q || !ok(q.chg)) return; set(el, spct(q.chg, 2), 0); el.classList.toggle('pos', q.chg > 0); el.classList.toggle('neg', q.chg < 0); });
+    $$('[data-lk]').forEach((el) => { const q = LIVE.get(el.dataset.lk); if (!q) return; const v = q.p * +el.dataset.lm; set(el, el.dataset.ll ? '₹' + (v >= 1e7 ? num(v / 1e7, 2) + ' Cr' : num(v / 1e5, 2) + ' L') : num(v, 0), 0); });
+    $$('[data-lt]').forEach((el) => { const q = LIVE.get(el.dataset.lt); if (!q) return; el.hidden = false; set(el, `Price above: recent quote at ${istClock(q.t || live.at)} IST${ok(q.h) && ok(q.l) ? `, day range ${fmt(q.l)} to ${fmt(q.h)}` : ''}. It follows the Yahoo feed, which can lag the exchange. The chart, wave count and levels below use the last settled close.`, 0); });
+    const st = $('#lvst'); if (st) { const ms = marketState(), age = Date.now() - live.at; st.textContent = ms.open && age < 90000 ? ` · prices: recent quotes, ${istClock(live.at)} IST, refreshed every 25 seconds` : live.at ? ` · prices: last quotes read ${istClock(live.at)} IST` : ''; }
+  }
+  async function livePoll() {
+    if (live.busy) return; live.busy = true;
+    try {
+      const seen = new Set(); $$('[data-lp]').forEach((el) => { if (seen.size < 240) seen.add(el.dataset.lp); });
+      const syms = [...seen].filter(Boolean).sort(); live.n = syms.length;
+      for (let i = 0; i < syms.length; i += 60) {
+        const r = await fetch(API + '/live?s=' + encodeURIComponent(syms.slice(i, i + 60).join(',')), { cache: 'no-store' }); if (!r.ok) continue;
+        const j = await r.json(); if (!j || !j.q) continue;
+        for (const [s, q] of Object.entries(j.q)) LIVE.set(s, q); live.at = j.fetchedAt || Date.now();
+      }
+      liveApply();
+    } catch { /* keep the last values */ } finally { live.busy = false; }
+  }
+  function liveLoop() {
+    clearTimeout(live.timer); if (document.hidden) return;
+    const now = new Date(Date.now() + 19800e3), m = now.getUTCHours() * 60 + now.getUTCMinutes(), wd = now.getUTCDay() >= 1 && now.getUTCDay() <= 5;
+    const active = wd && m >= 555 && m <= 935; // 9:15 AM to 3:35 PM IST
+    livePoll(); live.timer = setTimeout(liveLoop, active ? 25000 : 600000);
+  }
+  let lvT = 0, lvKeys = '';
+  // a page was drawn or re-drawn: show the quotes already held at once, and fetch straight away if new symbols appeared
+  new MutationObserver(() => { clearTimeout(lvT); lvT = setTimeout(() => { liveApply(); const k = [...new Set($$('[data-lp]').slice(0, 480).map((el) => el.dataset.lp))].filter((s) => s && !LIVE.has(s)).join(','); if (k && k !== lvKeys) { lvKeys = k; livePoll(); } }, 250); }).observe(app, { childList: true, subtree: true });
+  document.addEventListener('visibilitychange', liveLoop);
+  uniReady.then(() => setTimeout(liveLoop, 800));
+
   const tkItem = (x) => `<a class="tk-i" href="#/s/${encodeURIComponent(x.s)}" data-tk="${esc(x.s)}"><span class="tk-n">${esc(x.n)}</span><b class="tk-p">${fmt(x.p)}</b><span class="tk-c ${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}">${ok(x.chg) ? (x.chg > 0 ? '▲ ' : x.chg < 0 ? '▼ ' : '') + spct(x.chg, 2) : ''}</span></a>`;
   function tkDraw() {
     const track = $('#tk-track'), bar = $('#ticker'); if (!track || !tk.q.length) return;
