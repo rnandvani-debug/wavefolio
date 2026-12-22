@@ -868,3 +868,14 @@ details.note > summary, .more-f > summary, .fbox > summary { padding: 3px 0; min
 @media (pointer: coarse) { .theme-pick select, select#theme { min-height: 44px; } details.note > summary, .more-f > summary, .fbox > summary { padding: 11px 0; } .linkbtn { min-height: 44px; } .tablewrap.stk td > .star { min-width: 44px; } }
 .wb { position: relative; } /* keeps the screen-reader-only direction text inside its badge, so it cannot widen the page */
 @media (max-width: 359px) { .fc-m { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fc-m span { white-space: normal; } }
+
+/* Navigation grouped by task: find setups, markets, check, track, learn. Addresses are unchanged. */
+.nav .ng { display: flex; gap: 16px; align-items: center; }
+.nav .ng + .ng { padding-left: 16px; border-left: 1px solid var(--line); }
+.nav .ng-h { display: none; }
+@media (max-width: 760px) {
+  .top.nav-open .nav { display: block; }
+  .top.nav-open .nav .ng { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 10px; padding: 0 0 6px; border: 0; }
+  .top.nav-open .nav .ng-h { display: block; grid-column: 1 / -1; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 8px 10px 2px; }
+}
+@media (min-width: 761px) and (max-width: 1240px) { .nav { flex-wrap: wrap; overflow: visible; row-gap: 6px; } }
