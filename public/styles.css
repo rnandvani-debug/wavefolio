@@ -857,3 +857,14 @@ th.n .cf-thi { justify-content: flex-end; }
 .em-f .hbtn:disabled { opacity: .45; cursor: not-allowed; }
 .em-f .cf-chips { margin: 0; }
 @media (pointer: coarse) { .em-tb .fb-open, .em-f .chip, .em-f .hbtn, .em-f select { min-height: 44px; } }
+
+/* Visual audit, 22 Dec: minimum target sizes (24px with a mouse, 44px on touch) and names for decorative glyphs */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.theme-pick select, select#theme { min-height: 28px; }
+.cf-sort { min-width: 24px; min-height: 24px; }
+.linkbtn { min-height: 24px; display: inline-flex; align-items: center; }
+details.note > summary, .more-f > summary, .fbox > summary { padding: 3px 0; min-height: 24px; }
+.tablewrap.stk td > .star { min-width: 32px; }
+@media (pointer: coarse) { .theme-pick select, select#theme { min-height: 44px; } details.note > summary, .more-f > summary, .fbox > summary { padding: 11px 0; } .linkbtn { min-height: 44px; } .tablewrap.stk td > .star { min-width: 44px; } }
+.wb { position: relative; } /* keeps the screen-reader-only direction text inside its badge, so it cannot widen the page */
+@media (max-width: 359px) { .fc-m { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fc-m span { white-space: normal; } }

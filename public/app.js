@@ -199,7 +199,7 @@
     const dr = w.dr || (w.t === 'bear' ? 'bearish' : w.t === 'bull' || w.t === 'buy' ? 'bullish' : 'sideways');
     const title = `${w.pn || w.l} · ${dr}${w.cs ? ' · ' + w.cs : ''}${w.cf ? ' · confidence ' + ({ H: 'high', M: 'medium', L: 'low' }[w.cf]) : ''}`;
     const m = w.c === 'NONE' ? '' : w.m === 'E' ? '<b class="mth mth-e" title="Classic Elliott Wave count: no clean NEoWave count on this chart">EW</b>' : '<b class="mth mth-n" title="NEoWave count: all Neely rules and clean straight wave lines">NW</b>';
-    return `<span class="wb wb-${dr}" title="${esc((w.m === 'E' ? 'Elliott Wave count · ' : w.c === 'NONE' ? '' : 'NEoWave count · ') + title)}"><i>${ICON[dr] || '◆'}</i>${esc(SHORT[w.c] || w.c)}${m}</span>`;
+    return `<span class="wb wb-${dr}" title="${esc((w.m === 'E' ? 'Elliott Wave count · ' : w.c === 'NONE' ? '' : 'NEoWave count · ') + title)}"><i aria-hidden="true">${ICON[dr] || '◆'}</i><span class="sr-only">${esc(dr || 'no direction')} </span>${esc(SHORT[w.c] || w.c)}${m}</span>`;
   }
   const toneBadge = (label, tone, extra = '') => `<span class="badge t-${tone} bg-${tone}">${esc(label)}${extra}</span>`;
   const VRANK = { CONF: 5, DEV: 4, WATCH: 3, NEUT: 2, NODATA: 1, BEAR: 0 };
@@ -1342,7 +1342,7 @@
       if (!p) return `<div class="card tfcard" data-t="${t}"><div class="tfhead"><span class="tfn">${r.name}</span><span class="wb wb-sideways"><i>◆</i>No count</span></div><div class="pat">No rule-valid pattern</div><p class="tftext">No pattern that passes the hard rules ends near the current price, including the charting rule that the straight line between two wave labels must not pass through any candle body. Try the other timeframes: a wave that is not clean here is often clean on a higher one. Most likely a larger complex correction is still forming.</p></div>`;
       const lv = p.check.ok ? p.levels : {}, d = p.direction;
       return `<div class="card tfcard ${t === view.tf ? 'on' : ''}" data-t="${t}" tabindex="0">
-        <div class="tfhead"><span class="tfn">${r.name}</span><span class="wb wb-${d}"><i>${ICON[d]}</i>${d[0].toUpperCase() + d.slice(1)}</span></div>
+        <div class="tfhead"><span class="tfn">${r.name}</span><span class="wb wb-${d}"><i aria-hidden="true">${ICON[d]}</i>${d[0].toUpperCase() + d.slice(1)}</span></div>
         <div class="mthline">${r.method === 'EW' ? '<b class="mth mth-e">Elliott Wave</b> <span class="dim small">No clean NEoWave count here, so classic Elliott rules are used.</span>' : '<b class="mth mth-n">NEoWave</b> <span class="dim small">All Neely rules met, straight wave lines.</span>'}</div>
         <div class="pat">${esc(p.name)}</div>
         <dl class="kvl">
@@ -1492,7 +1492,7 @@
     const up = p && p.dir === 1;
     $('#scenario').innerHTML = `<h3>${r.name} scenario · ${isAlt ? 'alternate ' + view.scen : 'primary count'}</h3>
       ${p ? `
-      <div class="schead"><b>${esc(p.name)}</b>${p.method === 'EW' ? '<b class="mth mth-e" title="Classic Elliott Wave rules">Elliott Wave</b>' : '<b class="mth mth-n" title="All NEoWave rules, straight clean wave lines">NEoWave</b>'}<span class="wb wb-${p.direction}"><i>${ICON[p.direction]}</i>${p.direction}</span>${window.WFLearn ? `<a class="small lhelp" href="#/learn/${window.WFLearn.lessonFor(p.name)}">What is a ${esc(p.name.toLowerCase())}?</a>` : ''}</div>
+      <div class="schead"><b>${esc(p.name)}</b>${p.method === 'EW' ? '<b class="mth mth-e" title="Classic Elliott Wave rules">Elliott Wave</b>' : '<b class="mth mth-n" title="All NEoWave rules, straight clean wave lines">NEoWave</b>'}<span class="wb wb-${p.direction}"><i aria-hidden="true">${ICON[p.direction]}</i>${p.direction}</span>${window.WFLearn ? `<a class="small lhelp" href="#/learn/${window.WFLearn.lessonFor(p.name)}">What is a ${esc(p.name.toLowerCase())}?</a>` : ''}</div>
       <p class="nowbox"><span>Current wave</span>${esc(p.waveLabel)} <em class="dim">· ${esc(p.now || '')}</em></p>
       <dl class="sgrid">
         <div><dt>Bias</dt><dd>${b ? esc(b.label) : (p.dir === 1 ? 'Conditional bullish' : p.dir === -1 ? 'Conditional bearish' : 'Neutral')}</dd></div>
