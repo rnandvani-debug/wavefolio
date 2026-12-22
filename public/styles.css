@@ -773,5 +773,49 @@ tr.cohr { cursor: pointer; } tr.cohr:hover td, tr.cohr:focus-visible td { backgr
 @media (pointer: coarse) { .star { min-width: 44px; min-height: 44px; } }
 /* 03 a chosen table stays a table: it scrolls inside its own box and keeps the stock column in view */
 .tablewrap.keep { overflow-x: auto; }
-.tablewrap.keep table { min-width: max-content; }
 .tablewrap.keep th:first-child, .tablewrap.keep td:first-child { position: sticky; left: 0; background: var(--panel); z-index: 1; box-shadow: 1px 0 0 var(--line); }
+
+/* ---------- column filters (section 11) ---------- */
+.cf-t thead th { position: sticky; top: 0; z-index: 2; background: var(--panel); white-space: nowrap; }
+.cf-thi { display: inline-flex; align-items: center; gap: 2px; }
+th.n .cf-thi { justify-content: flex-end; }
+.cf-sort, .cf-fun { background: none; border: 0; color: inherit; font: inherit; font-weight: 600; cursor: pointer; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px; }
+.cf-sort { padding: 4px 4px; } .cf-sort small { font-weight: 400; color: var(--dim); }
+.cf-fun { min-width: 26px; min-height: 26px; justify-content: center; color: var(--dim); }
+.cf-fun:hover, .cf-sort:hover { background: var(--panel2); color: var(--text); }
+.cf-fun.on { color: var(--accent); background: var(--panel2); }
+.cf-sort:focus-visible, .cf-fun:focus-visible, .cf-pop button:focus-visible, .cf-chip button:focus-visible, .cf-pop input:focus-visible, .cf-pop select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cf-bar { flex-wrap: wrap; row-gap: 6px; align-items: center; }
+.cf-bar .btn { display: inline-flex; align-items: center; gap: 6px; }
+.cf-cols { position: relative; } .cf-cols > summary { list-style: none; cursor: pointer; } .cf-cols > summary::-webkit-details-marker { display: none; }
+.cf-colp { position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; width: 240px; max-height: min(60vh, 420px); overflow: auto; display: grid; gap: 4px; padding: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 30px var(--shadow); }
+.cf-colp label { display: flex; gap: 8px; align-items: center; font-size: 13px; min-height: 28px; }
+.cf-chiprow { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 0 0 8px; min-height: 0; }
+.cf-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cf-chip { display: inline-flex; align-items: center; gap: 4px; padding: 0 2px 0 8px; border: 1px solid var(--accent); border-radius: 999px; color: var(--accent); background: var(--panel); max-width: 100%; }
+.cf-chip button { background: none; border: 0; color: var(--text); font: inherit; font-size: 12.5px; cursor: pointer; min-height: 28px; padding: 0 4px; border-radius: 999px; }
+.cf-chip button[data-chipx] { min-width: 28px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
+.cf-more, .cf-clr { background: none; border: 0; color: var(--accent); font: inherit; font-size: 12.5px; cursor: pointer; min-height: 28px; padding: 0 6px; text-decoration: underline; }
+.cf-pop { position: fixed; z-index: 60; width: 300px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); overflow: auto; display: grid; gap: 8px; padding: 12px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 16px 40px var(--shadow); font-size: 13px; }
+.cf-pop.cf-sheet, .cf-pop.cf-drawer { left: 0 !important; right: 0; top: auto !important; bottom: 0; width: auto; max-width: none; max-height: 82vh; max-height: 82dvh; border-radius: 16px 16px 0 0; }
+@media (min-width: 641px) { .cf-pop.cf-drawer { left: auto !important; right: 0; top: 0 !important; bottom: 0; width: 360px; max-height: none; border-radius: 0; } }
+.cf-back { position: fixed; inset: 0; z-index: 59; background: rgba(0,0,0,.4); }
+.cf-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; } .cf-h small { color: var(--muted); font-weight: 400; }
+.cf-help { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.4; }
+.cf-pop select, .cf-pop input[type="search"], .cf-pop input[inputmode], .cf-pop input[type="date"], .cf-pop textarea { width: 100%; min-width: 0; padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; }
+.cf-vals { display: flex; align-items: center; gap: 6px; } .cf-vals[hidden], .cf-vals [hidden] { display: none; } .cf-vals em { font-style: normal; color: var(--muted); white-space: nowrap; }
+.cf-pre, .cf-all { display: flex; flex-wrap: wrap; gap: 6px; }
+.cf-pre button, .cf-all button, .cf-foot button, .cf-h button { background: var(--panel2); border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 5px 9px; font: inherit; font-size: 12.5px; cursor: pointer; min-height: 30px; }
+.cf-list { display: grid; gap: 2px; max-height: 220px; overflow: auto; }
+.cf-list label { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 4px; border-radius: 6px; cursor: pointer; } .cf-list label:hover { background: var(--panel2); } .cf-list label[hidden] { display: none; }
+.cf-list span { flex: 1; min-width: 0; } .cf-list i { font-style: normal; color: var(--dim); font-variant-numeric: tabular-nums; }
+.cf-err { margin: 0; color: var(--bear); font-size: 12.5px; }
+.cf-foot { display: flex; gap: 6px; align-items: center; position: sticky; bottom: -12px; background: var(--panel); padding: 8px 0 2px; } .cf-foot span { flex: 1; }
+.cf-foot .cf-apply { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 700; } .cf-foot button:disabled { opacity: .5; cursor: default; }
+.cf-foot .cf-clear { background: none; border-color: transparent; color: var(--muted); text-decoration: underline; padding-left: 0; }
+.cf-fields { display: grid; gap: 4px; } .cf-fields h5 { margin: 8px 0 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); }
+.cf-f { display: flex; gap: 4px; } .cf-f[hidden] { display: none; }
+.cf-f button[data-edit] { flex: 1; min-width: 0; display: flex; justify-content: space-between; gap: 10px; text-align: left; background: var(--panel2); border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 8px 10px; font: inherit; cursor: pointer; min-height: 40px; }
+.cf-f button[data-edit] span { color: var(--muted); text-align: right; } .cf-f.on button[data-edit] { border-color: var(--accent); } .cf-f.on button[data-edit] span { color: var(--accent); }
+.cf-f button[data-rm] { min-width: 40px; background: none; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); cursor: pointer; }
+@media (pointer: coarse) { .cf-fun { min-width: 40px; min-height: 40px; } .cf-chip button { min-height: 40px; } .cf-pre button, .cf-all button, .cf-foot button { min-height: 44px; } }

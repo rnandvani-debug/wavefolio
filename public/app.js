@@ -1848,18 +1848,48 @@
     const cell = (st) => (!st.n ? '<b class="dim">Pending</b><span>No signal is old enough yet</span>'
       : st.n < MINN ? `<b class="dim" style="font-size:14px">Insufficient sample</b><span>only ${st.n} signal${st.n > 1 ? 's' : ''}: not statistically meaningful</span>`
       : `<b class="${st.win >= 0.5 ? 'pos' : 'neg'}">${pct(st.win, 0)}</b><span>share with a gain · n = ${st.n.toLocaleString('en-IN')}</span><span>expectancy ${spct(st.avg)} · median ${spct(st.med)}</span><span>avg win ${spct(st.aw)} · avg loss ${spct(st.al)}${ok(st.pf) ? ' · profit factor ' + num(st.pf, 2) : ''}</span>`);
-    const ucap = (r) => r.mc ?? (uniMap.get(r.s) || {}).mc, uadv = (r) => r.adv ?? (uniMap.get(r.s) || {}).adv;
-    const PX = { k: ['Research status at signal', [['', 'Any']].concat(Object.entries(PK).map(([k, [n]]) => [k, n])), (r, v) => r.k === v],
-      out: ['Outcome', [['', 'Any'], ['T', 'Target 1 reached first'], ['I', 'Invalidation hit first'], ['P', 'Still pending'], ['Z', 'No levels']], (r, v) => (v === 'P' ? !r.o && r.t1 != null : v === 'Z' ? r.t1 == null : r.o === v)],
-      dir: ['Direction', [['', 'Any'], ['1', 'Bullish'], ['-1', 'Bearish']], (r, v) => r.sd === +v],
-      tf: ['Driving chart', [['', 'Any'], ['D', 'Daily'], ['W', 'Weekly'], ['M', 'Monthly']], (r, v) => r.tf === v],
-      cfs: ['Confidence at signal', [['', 'Any'], ['H', 'High'], ['M', 'Medium'], ['L', 'Low'], ['x', 'Not recorded']], (r, v) => (v === 'x' ? !r.cf : r.cf === v)],
-      scs: ['Score at signal', [['', 'Any'], ['75', '75 or more'], ['55', '55 or more'], ['lo', 'Under 55']], (r, v) => ok(r.sc) && (v === 'lo' ? r.sc < 55 : r.sc >= +v)],
-      act: ['Setup', [['', 'Any'], ['a', 'Still active'], ['e', 'Ended']], (r, v) => (v === 'e') === !!r.x],
-      age: ['Signal date', [['', 'Any'], ['5', 'Last 5 sessions'], ['21', 'Last 21 sessions']], (r, v) => (r.n ?? 0) <= +v],
-      grp: UF.grp.slice(0, 2).concat([(r, v) => !!EM.group(ucap(r), uadv(r))[v]]), coh: UF.coh.slice(0, 2).concat([(r, v) => EM.cohort(ucap(r)) === +v]),
-      liq: UF.liq.slice(0, 2).concat([(r, v) => UF.liq[2]({ adv: uadv(r) }, v)]) };
-    const PFK = ['k', 'out', 'dir', 'tf', 'cfs', 'scs', 'act', 'age', 'grp', 'coh', 'liq'], CFN = { H: 'High', M: 'Medium', L: 'Low' };
+    const CFN = { H: 'High', M: 'Medium', L: 'Low' };
+    const pc = (v) => (ok(v) ? +(v * 100).toFixed(8) : null); // percent as a number; 8 decimals removes binary noise so 10% is exactly 10
+    const SIGNED = 'Signed by signal direction: after a bearish signal a fall in price is a gain. Enter 10 to mean 10%. A return that is still pending never matches a number.';
+    const retF = (key, label, sess) => ({ label, type: 'num', unit: '%', group: 'Returns', eg: '10', missing: 'Pending', get: (r) => pc(r[key]), help: (sess ? sess + ' after the signal date. ' : '') + SIGNED });
+    const F = {
+      s: { label: 'Stock', type: 'text', group: 'Signal', get: (r) => r.s, alt: (r) => (uniMap.get(r.s) || {}).n, eg: 'TCS' },
+      dir: { label: 'Signal direction', type: 'cat', group: 'Signal', options: [['1', 'Bullish'], ['-1', 'Bearish']], get: (r) => r.sd, help: 'Bullish covers both “developing” and “confirmed” setups. Use the Setup field to separate them.' },
+      k: { label: 'Setup', type: 'cat', group: 'Signal', options: Object.entries(PK).map(([k, [n]]) => [k, n]), get: (r) => r.k },
+      d: { label: 'Signal date', type: 'date', group: 'Signal', get: (r) => r.d, sessions: (r) => r.n ?? 0 },
+      tf: { label: 'Driving chart', type: 'cat', group: 'Signal', options: [['D', 'Daily'], ['W', 'Weekly'], ['M', 'Monthly'], ['', 'Not recorded']], get: (r) => r.tf || '' },
+      mcs: { label: 'MCap at signal', type: 'num', unit: '₹ Cr', group: 'Size', eg: '5,000', defOp: 'ge', missing: 'Not recorded', get: (r) => (ok(r.mc) ? r.mc : null), help: 'Market cap stored on the signal day, in ₹ crore. Older signals did not store it; they are “Not recorded” and are never filled in from today’s value.', presets: [['5,000 and above', { op: 'ge', a: 5000 }], ['1,000 to under 5,000', { op: 'between', a: 1000, b: 4999.99 }], ['Under 1,000', { op: 'lt', a: 1000 }], ['Not recorded', { op: 'missing' }]] },
+      mcn: { label: 'Current MCap', type: 'num', unit: '₹ Cr', group: 'Size', eg: '5,000', defOp: 'ge', missing: 'Unavailable', get: (r) => { const m = (uniMap.get(r.s) || {}).mc; return ok(m) ? m : null; }, help: 'Today’s market cap, not the value on the signal day.' },
+      r1: retF('r1', '1 day return', '1 trading session'), r5: retF('r5', '1 week return', '5 trading sessions'), r21: retF('r21', '1 month return', '21 trading sessions'), rl: retF('rl', 'Since signal', ''),
+      raw: { label: 'Raw price change', type: 'num', unit: '%', group: 'Returns', eg: '-12', missing: 'Pending', get: (r) => (ok(r.rl) ? pc(r.rl * (r.sd || 1)) : null), help: 'Plain change in the share price since the signal, not adjusted for direction. A fall from 100 to 88 is −12 here and +12 in “Since signal” for a bearish signal.' },
+      n: { label: 'Sessions elapsed', type: 'num', group: 'Signal', eg: '21', get: (r) => r.n ?? 0 },
+      p: { label: 'Entry price', type: 'num', unit: '₹', group: 'Prices', eg: '500', get: (r) => (ok(r.p) ? r.p : null) },
+      pn: { label: 'Latest price', type: 'num', unit: '₹', group: 'Prices', eg: '500', missing: 'Unavailable', get: (r) => { const v = (uniMap.get(r.s) || {}).p; return ok(v) ? v : null; } },
+      sc: { label: 'Score at signal', type: 'num', group: 'At signal', eg: '75', defOp: 'ge', missing: 'Not recorded', get: (r) => (ok(r.sc) ? r.sc : null) },
+      cf: { label: 'Confidence at signal', type: 'cat', group: 'At signal', options: [['H', 'High'], ['M', 'Medium'], ['L', 'Low'], ['x', 'Not recorded']], get: (r) => r.cf || 'x' },
+      out: { label: 'Outcome', type: 'cat', group: 'Result', options: [['T', 'Target 1 reached first'], ['I', 'Invalidation hit first'], ['P', 'Open (neither yet)'], ['Z', 'No levels']], get: (r) => (r.o === 'T' || r.o === 'I' ? r.o : r.t1 == null ? 'Z' : 'P') },
+      life: { label: 'Lifecycle', type: 'cat', group: 'Result', options: [['a', 'Setup still active'], ['e', 'Setup ended']], get: (r) => (r.x ? 'e' : 'a') },
+    };
+    const COLS = [['s', 'Stock'], ['dir', 'Direction'], ['k', 'Setup'], ['d', 'Signal date'], ['mcs', 'MCap at signal', 1], ['mcn', 'Current MCap', 1], ['p', 'Entry price', 1], ['pn', 'Latest price', 1], ['r1', '1 day', 1], ['r5', '1 week', 1], ['r21', '1 month', 1], ['rl', 'Since signal', 1], ['raw', 'Raw change', 1], ['n', 'Sessions', 1], ['tf', 'Chart'], ['sc', 'Score', 1], ['cf', 'Confidence'], ['out', 'Outcome'], ['life', 'Lifecycle']];
+    const DEF_COLS = ['s', 'dir', 'd', 'mcs', 'r21', 'rl', 'out'];
+    if (!perf.cf) { perf.cf = {}; perf.csort = null; perf.cols = (store.get('pfCols') || DEF_COLS).filter((k) => F[k]); if (!perf.cols.includes('s')) perf.cols.unshift('s'); }
+    const cfg = { fields: F, state: perf.cf, sort: perf.csort, noun: 'signals', rows: () => base(), onChange: () => { perf.page = 0; draw(); }, onSort: () => { perf.csort = cfg.sort; draw(); } };
+    const rcell = (v) => (v == null ? '<span class="dim">pending</span>' : `<span class="${v > 0 ? 'pos' : v < 0 ? 'neg' : ''}">${(v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(Math.abs(Math.abs(v) - Math.round(Math.abs(v))) < 0.05 && Math.abs(v) !== Math.round(Math.abs(v)) ? 2 : 1)}%</span>`);
+    const NR = '<span class="dim">Not recorded</span>';
+    const CELL = {
+      s: (r) => `<span class="sym">${esc(r.s)}</span><span class="nm" title="${esc((uniMap.get(r.s) || {}).n || '')}">${esc(((uniMap.get(r.s) || {}).n || '').slice(0, 26))}</span>`,
+      dir: (r) => (r.sd === 1 ? '<span class="pos">▲ Bullish</span>' : '<span class="neg">▼ Bearish</span>'),
+      k: (r) => `${toneBadge(PK[r.k][0], PK[r.k][1])}${r.i ? ' <span class="dim small" title="Already in this state when tracking began, so the real start of the setup is earlier">start cohort</span>' : ''}${r.rc ? ' <span class="dim small" title="The earlier count was invalidated, so the waves were re-counted and logged again with new levels">re-count</span>' : ''}`,
+      d: (r) => `<span class="muted">${esc(r.d)}</span>`, tf: (r) => ({ D: 'Daily', W: 'Weekly', M: 'Monthly' }[r.tf] || NR),
+      mcs: (r) => (ok(r.mc) ? Math.round(r.mc).toLocaleString('en-IN') : NR), mcn: (r) => { const m = F.mcn.get(r); return m == null ? '<span class="dim">Unavailable</span>' : Math.round(m).toLocaleString('en-IN'); },
+      p: (r) => fmt(r.p), pn: (r) => (F.pn.get(r) == null ? '<span class="dim">Unavailable</span>' : fmt(F.pn.get(r))),
+      r1: (r) => rcell(F.r1.get(r)), r5: (r) => rcell(F.r5.get(r)), r21: (r) => rcell(F.r21.get(r)), rl: (r) => rcell(F.rl.get(r)), raw: (r) => rcell(F.raw.get(r)),
+      n: (r) => String(r.n ?? 0),
+      sc: (r) => (ok(r.sc) ? `<span class="qs q${r.sc >= 75 ? 4 : r.sc >= 55 ? 3 : r.sc >= 35 ? 2 : 1}" title="Setup score on the signal day${r.scp ? ': ' + WFS.PARTS.filter(([k]) => r.scp[k] != null).map(([k, l, m]) => `${l} ${r.scp[k]}/${m}`).join(', ') : ''}">${r.sc}</span>` : NR),
+      cf: (r) => (r.cf ? CFN[r.cf] : NR),
+      out: (r) => (r.o === 'T' ? `<span class="pos">✓ Target 1 hit</span> <span class="dim small">${esc(r.od)}</span>` : r.o === 'I' ? `<span class="neg">✕ Invalidated</span> <span class="dim small">${esc(r.od)}</span>` : r.t1 == null ? '<span class="dim">No levels</span>' : '<span class="muted">Open</span>'),
+      life: (r) => `<span class="muted small">${r.x ? 'Ended ' + esc(r.x) : 'Still active'}</span>`,
+    };
     const draw = () => {
       const all = base();
       $('#pf-sum').innerHTML = Object.entries(PK).map(([k, [name, tone]]) => {
@@ -1870,36 +1900,33 @@
           <div class="pf-o small muted">Reached target 1 first: <b class="pos">${t}</b> · Hit invalidation first: <b class="neg">${iv}</b> · Neither yet: <b>${rows.filter((r) => !r.o && r.t1 != null).length}</b>${t + iv ? ` · Target-first rate <b>${pct(t / (t + iv), 0)}</b>` : ''}</div>
         </div>`;
       }).join('');
-      const t = perf.txt.trim().toUpperCase();
-      let rows = all.filter((r) => (!perf.k || r.k === perf.k) && (!t || r.s.includes(t)) && fpass(perf, PFK, r, PX));
-      const dir = perf.asc ? 1 : -1, key = perf.sort;
-      if (key === 'pn') rows.forEach((r) => { r.pn = (uniMap.get(r.s) || {}).p ?? null; });
-      rows.sort((a, b) => { const va = a[key], vb = b[key]; if (va == null && vb == null) return 0; if (va == null) return 1; if (vb == null) return -1; return (typeof va === 'string' ? va.localeCompare(vb) : va - vb) * dir || a.s.localeCompare(b.s); });
+      const rows = CF.core.apply(all, F, perf.cf);
+      cfg.sort = perf.csort;
+      if (cfg.sort && F[cfg.sort.key]) { const g = F[cfg.sort.key].get, dir = cfg.sort.asc ? 1 : -1; rows.sort((a, b) => { const va = g(a), vb = g(b), na = va == null || va === '', nb = vb == null || vb === ''; if (na && nb) return 0; if (na) return 1; if (nb) return -1; return (typeof va === 'string' ? va.localeCompare(vb) : va - vb) * dir || a.s.localeCompare(b.s); }); }
+      else rows.sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : a.s.localeCompare(b.s)));
       const pages = Math.max(1, Math.ceil(rows.length / perf.per)); perf.page = Math.min(perf.page, pages - 1);
-      const rc = (v) => `<td class="n ${v > 0 ? 'pos' : v < 0 ? 'neg' : ''}">${ok(v) ? spct(v) : '<span class="dim">pending</span>'}</td>`;
-      $('#pf-rows').innerHTML = rows.slice(perf.page * perf.per, (perf.page + 1) * perf.per).map((r) => `<tr data-s="${esc(r.s)}" tabindex="0">
-        <td class="fx"><span class="sym">${esc(r.s)}</span><span class="nm">${esc(((uniMap.get(r.s) || {}).n || '').slice(0, 26))}</span></td>
-        <td>${toneBadge(PK[r.k][0], PK[r.k][1])}${r.i ? ' <span class="dim small" title="Already in this state when tracking began, so the real start of the setup is earlier">start cohort</span>' : ''}${r.rc ? ' <span class="dim small" title="The earlier count for this stock was invalidated, so the waves were re-counted and logged again with new levels">re-count</span>' : ''}</td>
-        <td class="muted">${esc(r.d)}</td><td class="n">${fmt(r.p)}</td><td class="n"${LP(r.s)}>${ok((uniMap.get(r.s) || {}).p) ? fmt(uniMap.get(r.s).p) : '<span class="dim">—</span>'}</td>${rc(r.r1)}${rc(r.r5)}${rc(r.r21)}${rc(r.rl)}
-        <td class="n muted">${r.n ?? 0}</td>
-        <td>${ok(r.sc) ? `<span class="qs q${r.sc >= 75 ? 4 : r.sc >= 55 ? 3 : r.sc >= 35 ? 2 : 1}" title="Setup score on the signal day${r.scp ? ': ' + WFS.PARTS.filter(([k]) => r.scp[k] != null).map(([k, l, m]) => `${l} ${r.scp[k]}/${m}`).join(', ') : ''}">${r.sc}</span> ` : ''}${r.cf ? `<span class="small">${CFN[r.cf]} confidence</span>` : ok(r.sc) ? '' : '<span class="dim small">Not recorded</span>'}</td>
-        <td>${r.o === 'T' ? `<span class="pos">Target 1 hit</span> <span class="dim small">${esc(r.od)}</span>` : r.o === 'I' ? `<span class="neg">Invalidated</span> <span class="dim small">${esc(r.od)}</span>` : r.t1 == null ? '<span class="dim">No levels</span>' : '<span class="muted">Open</span>'}</td>
-        <td class="muted small">${r.x ? 'Setup ended ' + esc(r.x) : 'Still active'}</td></tr>`).join('') || '<tr><td colspan="13" class="muted" style="padding:22px">No signals match.</td></tr>';
-      $$('#pf-rows tr[data-s]').forEach((tr) => { tr.addEventListener('click', () => go(tr.dataset.s)); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.target.closest('[data-star]')) go(tr.dataset.s); }); });
-      $$('#pf-head th').forEach((th) => th.classList.toggle('sorted', th.dataset.k === perf.sort));
-      $('#pf-count').textContent = `${rows.length.toLocaleString('en-IN')} signals`;
+      const vis = COLS.filter(([k]) => perf.cols.includes(k)), from = perf.page * perf.per, shown = rows.slice(from, from + perf.per);
+      $('#pf-head').innerHTML = vis.map(([k, t, n], i) => CF.th(cfg, k, t, { num: n, fx: i === 0 })).join('');
+      const active = Object.keys(perf.cf), hid = active.filter((k) => !perf.cols.includes(k));
+      $('#pf-rows').innerHTML = shown.map((r) => `<tr data-s="${esc(r.s)}" tabindex="0">${vis.map(([k, t, n], i) => `<td class="${n ? 'n' : ''} ${i === 0 ? 'fx' : ''}"${k === 'pn' ? LP(r.s) : ''}>${CELL[k](r)}</td>`).join('')}</tr>`).join('')
+        || `<tr><td colspan="${vis.length}" class="muted" style="padding:22px">No signals match ${active.length ? 'these filters together. Remove one of them in the row above, or use “Clear filters”.' : 'yet.'}</td></tr>`;
+      $$('#pf-rows tr[data-s]').forEach((tr) => { tr.addEventListener('click', () => go(tr.dataset.s)); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(tr.dataset.s); }); });
+      $('#pf-chips').innerHTML = CF.chips(cfg) + (hid.length ? `<span class="dim small">${hid.length} filter${hid.length > 1 ? 's are' : ' is'} on a hidden column: ${hid.map((k) => esc(F[k].label)).join(', ')}</span>` : '');
+      $('#pf-fbtn').innerHTML = `${CF.ICON.funnel} Filters (${active.length})`;
+      const sel = active.some((k) => ['out', 'r1', 'r5', 'r21', 'rl', 'raw'].includes(k));
+      $('#pf-count').innerHTML = `<b>${rows.length.toLocaleString('en-IN')}</b> matching signals${rows.length ? `, showing ${(from + 1).toLocaleString('en-IN')} to ${(from + shown.length).toLocaleString('en-IN')}` : ''} · ${all.length.toLocaleString('en-IN')} in the log${perf.newOnly ? ' (new signals only)' : ''}`;
+      $('#pf-bias').hidden = !sel;
       $('#pf-pg').textContent = `Page ${perf.page + 1} of ${pages}`; $('#pf-prev').disabled = perf.page === 0; $('#pf-next').disabled = perf.page >= pages - 1;
       perf._rows = rows;
     };
-    const cols = [['s', 'Stock'], ['k', 'Setup'], ['d', 'Signal date'], ['p', 'Entry price'], ['pn', 'Price now'], ['r1', '1 day'], ['r5', '1 week'], ['r21', '1 month'], ['rl', 'Since signal'], ['n', 'Days'], ['sc', 'Score and confidence at signal'], ['o', 'Outcome'], ['x', 'Status']];
     app.innerHTML = `
       <div class="hbar"><h1>Live performance</h1>
-        <input class="hfind" id="pf-txt" type="text" placeholder="Filter by symbol…" value="${esc(perf.txt)}" aria-label="Filter by symbol">
-        <label class="hsort">Setup<select id="pf-k"><option value="">All setups</option>${Object.entries(PK).map(([k, [n]]) => `<option value="${k}" ${perf.k === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+        <button class="hbtn" id="pf-jump" type="button">Jump to signal log ↓</button>
         <label class="hsort chk" title="Leave out the ${nInit} stocks that were already in a setup on the day tracking began"><input type="checkbox" id="pf-new" ${perf.newOnly ? 'checked' : ''}> New signals only</label>
-        <span class="sp"></span><button class="hbtn" id="pf-csv" title="Download the signal log as CSV">Download CSV</button></div>
+        <span class="sp"></span></div>
       <p class="muted small" style="margin:0 0 12px">Tracking began <b>${esc(L.started)}</b>. Prices up to the close of <b>${esc(L.asOf || '—')}</b>. A signal is logged on the day a stock’s research status first becomes one of the three below, at that day’s closing price. Returns are signed by direction: a bearish signal counts as a gain when the price falls. The percentage shown is the share of signals with a gain at that point, always with its sample size. ${nInit ? `${nInit.toLocaleString('en-IN')} stocks were already in a setup on the first day (marked “start cohort”); their setups began earlier, so judge the method mainly on new signals.` : ''} When price breaks a signal’s invalidation level, the waves are re-counted: the stock’s status changes, or if it stays the same it is logged again with the new levels (marked “re-count”).</p>
       ${L.sig.filter((r) => ok(r.r21)).length < MINN ? '<div class="note warn"><b>Insufficient sample size — performance is not statistically meaningful.</b> Fewer than ' + MINN + ' signals have a full month of history. Read the numbers below as a log, not as proof that the method works.</div>' : ''}
+      <h2 class="cohh">Summary <small class="muted" style="font-weight:400">all logged signals; not changed by the Signal log filters below</small></h2>
       <div class="pfsum" id="pf-sum"></div>
       <div id="pf-coh"></div>
       <details class="note" style="margin-bottom:12px"><summary><b>Method and known biases</b> (read before trusting any number here)</summary>
@@ -1916,22 +1943,33 @@
         <li><b>Not measured yet:</b> results by sector, by market regime and by timeframe, maximum drawdown, time in trade.</li></ul></details>
       <h2 class="cohh" id="pf-log">Signal log</h2>
       <p class="muted small" style="margin:0 0 8px">“Score and confidence at signal” is the 0 to 100 setup score and the wave-count confidence as they stood on the day the signal was logged. They are stored once and never recalculated. Recording began with the 22 Dec 2026 refresh, so earlier signals show “Not recorded”; they are not back-filled, because today’s count may differ from the one that produced the signal. The score parts are explained on the <a href="#/top">Top setups</a> page.</p>
-      <div class="tbar" id="pf-tbar"><span id="pf-count" class="muted"></span><span class="sp"></span><button class="btn sm" id="pf-prev">‹ Prev</button><span id="pf-pg" class="muted"></span><button class="btn sm" id="pf-next">Next ›</button></div>
-      <div class="tablewrap"><table class="scr"><thead><tr id="pf-head">${cols.map(([k, t], i) => `<th data-k="${k}" class="${i >= 3 && i <= 9 ? 'n' : ''} ${i === 0 ? 'fx' : ''}" tabindex="0">${t}</th>`).join('')}</tr></thead><tbody id="pf-rows"></tbody></table></div>
+      <div class="tbar cf-bar" id="pf-tbar"><button class="btn sm" id="pf-fbtn" type="button" data-drawer aria-haspopup="dialog"></button>
+        <details class="cf-cols" id="pf-colbox"><summary class="btn sm">Columns</summary><div class="cf-colp">${COLS.map(([k, t]) => `<label><input type="checkbox" value="${k}" ${perf.cols.includes(k) ? 'checked' : ''} ${k === 's' ? 'disabled' : ''}> ${esc(F[k].label)}</label>`).join('')}<button class="btn sm" type="button" id="pf-coldef">Restore default columns</button></div></details>
+        <button class="btn sm" id="pf-csv" type="button" title="Download every matching signal as CSV, with the filters used">Download CSV</button>
+        <span class="sp"></span><span id="pf-count" class="muted small"></span><button class="btn sm" id="pf-prev" aria-label="Previous page">‹ Prev</button><span id="pf-pg" class="muted small"></span><button class="btn sm" id="pf-next" aria-label="Next page">Next ›</button></div>
+      <div id="pf-chips" class="cf-chiprow"></div>
+      <div class="note warn" id="pf-bias" hidden><b>Matching signals only.</b> You are filtering by result, so this list is a selected group. It is not the method’s overall accuracy; that is in the Summary above, which always covers every logged signal.</div>
+      <div class="tablewrap" id="pf-wrap" data-keep="1"><table class="scr cf-t"><thead><tr id="pf-head"></tr></thead><tbody id="pf-rows"></tbody></table></div>
       <div class="note">This is a record of what happened after each signal, not a forecast and not investment advice. 1 week means 5 trading days and 1 month means 21 trading days after the signal date, using daily closing prices. Costs, slippage and position sizing are not included. Outcome compares the first touch of target 1 or the invalidation level using daily highs and lows; if both are touched on the same day it is counted as invalidated. A signal stops updating about three months after it was logged.</div>`;
     perfCohorts(L);
-    fbar(perf, PFK, () => { perf.page = 0; draw(); }, PX, $('#pf-tbar'));
-    $('#pf-txt').addEventListener('input', (e) => { perf.txt = e.target.value; perf.page = 0; draw(); });
-    $('#pf-k').addEventListener('change', (e) => { perf.k = e.target.value; perf.page = 0; draw(); });
+    CF.bind($('#pf-tbar'), cfg); CF.bind($('#pf-chips'), cfg); CF.bind($('#pf-wrap'), cfg);
+    $('#pf-jump').addEventListener('click', () => { $('#pf-log').scrollIntoView({ behavior: 'smooth', block: 'start' }); $('#pf-fbtn').focus({ preventScroll: true }); });
     $('#pf-new').addEventListener('change', (e) => { perf.newOnly = e.target.checked; perf.page = 0; draw(); });
     $('#pf-prev').addEventListener('click', () => { if (perf.page > 0) { perf.page--; draw(); } });
     $('#pf-next').addEventListener('click', () => { perf.page++; draw(); });
-    $$('#pf-head th').forEach((th) => { const f = () => { const k = th.dataset.k; if (perf.sort === k) perf.asc = !perf.asc; else { perf.sort = k; perf.asc = k === 's'; } draw(); }; th.addEventListener('click', f); th.addEventListener('keydown', (e) => { if (e.key === 'Enter') f(); }); });
+    const setCols = (c) => { perf.cols = COLS.map(([k]) => k).filter((k) => c.includes(k) || k === 's'); store.set('pfCols', perf.cols); $$('#pf-colbox input').forEach((i) => { i.checked = perf.cols.includes(i.value); }); draw(); };
+    $('#pf-colbox').addEventListener('change', () => setCols($$('#pf-colbox input:checked').map((i) => i.value)));
+    $('#pf-coldef').addEventListener('click', () => setCols(DEF_COLS));
     $('#pf-csv').addEventListener('click', () => {
-      const p = (v) => (ok(v) ? (v * 100).toFixed(2) : '');
-      const head = ['Symbol', 'Setup', 'Direction', 'Signal date', 'Price at signal', 'Return 1 day %', 'Return 1 week %', 'Return 1 month %', 'Return since signal %', 'Trading days', 'Invalidation', 'Target 1', 'Outcome', 'Outcome date', 'Setup ended', 'Start cohort', 'Score at signal', 'Confidence at signal'];
-      const lines = (perf._rows || []).map((r) => [r.s, PK[r.k][0], r.sd === 1 ? 'Bullish' : 'Bearish', r.d, r.p, p(r.r1), p(r.r5), p(r.r21), p(r.rl), r.n, r.inv, r.t1, r.o === 'T' ? 'Target 1 hit' : r.o === 'I' ? 'Invalidated' : '', r.od, r.x, r.i ? 'yes' : '', r.sc, CFN[r.cf] || ''].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
-      const blob = new Blob([head.join(',') + '\n' + lines.join('\n')], { type: 'text/csv' }), a = document.createElement('a');
+      const qv = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`, num = (v) => (v == null ? '' : v);
+      const active = Object.keys(perf.cf).map((k) => CF.core.describe(F[k], perf.cf[k]));
+      const meta = [['WaveFolio signal log'], ['Prices to the close of', L.asOf || ''], ['Scope', perf.newOnly ? 'New signals only' : 'All logged signals'], ['Filters (all must hold)', active.length ? active.join(' AND ') : 'None'], ['Rows', (perf._rows || []).length],
+        ['Units', 'Returns in percent, signed by signal direction (a fall after a bearish signal is positive). Raw change is the plain price change. Market cap in INR crore. Blank = pending, not recorded or unavailable; never zero.'], []];
+      const head = ['Symbol', 'Direction', 'Setup', 'Signal date', 'Driving chart', 'MCap at signal (INR Cr)', 'Current MCap (INR Cr)', 'Entry price', 'Latest price', 'Return 1 day % (1 session)', 'Return 1 week % (5 sessions)', 'Return 1 month % (21 sessions)', 'Since signal %', 'Raw price change %', 'Sessions elapsed', 'Invalidation', 'Target 1', 'Outcome', 'Outcome date', 'Setup ended', 'Start cohort', 'Score at signal', 'Confidence at signal'];
+      const lines = (perf._rows || []).map((r) => [r.s, r.sd === 1 ? 'Bullish' : 'Bearish', PK[r.k][0], r.d, { D: 'Daily', W: 'Weekly', M: 'Monthly' }[r.tf] || '', num(F.mcs.get(r)), num(F.mcn.get(r)), r.p, num(F.pn.get(r)), num(F.r1.get(r)), num(F.r5.get(r)), num(F.r21.get(r)), num(F.rl.get(r)), num(F.raw.get(r)), r.n ?? 0, r.inv, r.t1, r.o === 'T' ? 'Target 1 hit' : r.o === 'I' ? 'Invalidated' : r.t1 == null ? 'No levels' : 'Open', r.od, r.x, r.i ? 'yes' : '', r.sc, CFN[r.cf] || ''].map(qv).join(','));
+      const csv = meta.map((m) => m.map(qv).join(',')).join('\n') + '\n' + head.map(qv).join(',') + '\n' + lines.join('\n');
+      perf._csv = csv;
+      const blob = new Blob(['\ufeff' + csv], { type: 'text/csv' }), a = document.createElement('a');
       a.href = URL.createObjectURL(blob); a.download = `wavefolio-signals-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     });
     draw();
