@@ -97,7 +97,8 @@
     o = Object.assign({}, DEF, o || {}); const near = [];
     for (const tf of TFS) for (const x of byTf[tf] || []) if (x && x.ok && (Math.abs(x.dist) <= o.pct || x.atrd <= o.atr)) near.push(x);
     const tfs = new Set(near.map((x) => x.tf)).size;
-    const label = !near.length ? null : tfs >= 3 ? 'Full timeframe confluence' : tfs === 2 ? 'Dual-timeframe confluence' : near.length >= 2 ? 'Multi-EMA cluster' : 'Single EMA';
+    // labels describe proximity only: being near several averages says nothing about whether they will hold
+    const label = !near.length ? null : tfs >= 3 ? 'Near an EMA on all 3 timeframes' : tfs === 2 ? 'Near an EMA on 2 timeframes' : near.length >= 2 ? 'Near several EMAs, one timeframe' : 'Near one EMA';
     return { n: near.length, tfs, label, score: !near.length ? 0 : tfs >= 3 ? 100 : tfs === 2 ? 75 : near.length >= 2 ? 50 : 25, near };
   }
 

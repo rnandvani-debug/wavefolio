@@ -1691,7 +1691,40 @@
       ${row('Market open / closed', 'Timetable (Mon–Fri 9:15–15:30 IST)', 'Live clock', toneBadge('Approximate', 'neutral'), 'Exchange holidays are not checked.')}
       ${row('Sector, shareholding, concalls, order book, bank ratios, corporate actions, estimates', '—', '—', '<span class="na">Unavailable</span>', 'No verified source connected. Links to NSE and BSE are provided on each stock page.')}
       </tbody></table></div>
+      <h2 id="coverage">Coverage and data health</h2>
+      <div id="cov"><div class="loading">Counting…</div></div>
       <h2>Using the data</h2><p class="muted">Yahoo Finance data is for personal use. If this site is opened to the public or used commercially, replace <code>netlify/shared/yahoo.mjs</code> with a licensed vendor; the rest of the site reads only from that adapter.</p></div>`;
+    coverageCard();
+  }
+  // Coverage and data health: every list page counts a different set of stocks, for a stated reason. This table shows each
+  // denominator, its rule and what is left out, all counted from the same published list.
+  async function coverageCard() {
+    const el = $('#cov'); if (!el) return; await uniReady; await emaLoad();
+    const S = universe.stocks || [], n = (f) => S.filter(f).length, N = S.length, ix = (universe.indices || []).length;
+    const priced = n((x) => ok(x.p)), prof = n((x) => x.pe > 0), nonPos = n((x) => ok(x.p) && !(x.pe > 0));
+    const rated = n((x) => ok(x.p) && x.mc > 0 && x.pe >= 3 && !(x.de < 0) && !(x.pb < 0));
+    const tt = n((x) => x.tt), s2 = n((x) => x.tt && x.tt.a), emaN = emaData && emaData.rows ? S.filter((x) => emaData.rows[x.s] && ok(x.p)).length : null;
+    const wave = n((x) => x.v && x.v.c && x.v.c !== 'NODATA'), tracked = n((x) => x.v && WFS.TRACK[x.v.c]);
+    const dates = S.map((x) => x.d).filter(Boolean).sort(), last = dates.length ? dates[dates.length - 1] : null, stale = last ? n((x) => x.d && x.d < last) : 0;
+    const noMc = n((x) => !(x.mc > 0)), noAdv = n((x) => !ok(x.adv)), noQ = n((x) => !ok(x.q)), fin = n((x) => x.fin);
+    const row = (a, b, c, d) => `<tr><td><b>${a}</b></td><td class="n">${b == null ? NA : b.toLocaleString('en-IN')}</td><td>${c}</td><td class="small">${d}</td></tr>`;
+    el.innerHTML = `<p class="muted small" style="margin:0 0 8px">${toneBadge('End of day', 'neutral')} <span class="tag tag-calc">Calculated</span> in your browser from the published list (built ${universe.built ? dt(universe.built, true) : '—'}; latest closing date ${esc(last || '—')}). The pages show different totals because each one needs different inputs. Nothing missing is treated as zero or as a pass.</p>
+      <div class="tablewrap"><table class="src"><thead><tr><th>Set</th><th class="n">Stocks</th><th>Rule</th><th>Left out, and why</th></tr></thead><tbody>
+      ${row('Listed equities read from NSE', N, 'NSE equity list, series EQ, BE and BZ', 'ETFs, indices and commodities are separate (' + ix + ' instruments on their own pages)')}
+      ${row('With a closing price', priced, 'The price feed returned daily candles', (N - priced).toLocaleString('en-IN') + ' with no price data (shown as unavailable)')}
+      ${row('Profitable (Screener default view)', prof, 'Trailing twelve-month PE above 0', nonPos.toLocaleString('en-IN') + ' priced stocks have no positive PE: loss-making, or earnings missing from the feed. These two cases cannot be told apart yet. Remove the “PE &gt; 0” filter on the Screener to see them')}
+      ${row('Rated on Fundamentals', rated, 'Price, market cap, PE of 3 or more, positive net worth', 'PE under 3 is left out as a probable one-off gain; negative net worth is left out. ' + fin.toLocaleString('en-IN') + ' lenders are ranked among themselves')}
+      ${row('Checked on VCP', tt, 'At least 222 daily candles for the trend template', (priced - tt).toLocaleString('en-IN') + ' priced stocks have too little history. ' + s2.toLocaleString('en-IN') + ' pass all eight Stage 2 checks')}
+      ${row('On EMA Radar', emaN, 'Has price and EMA figures (any PE)', 'Not limited to profitable companies, which is why this total is the largest')}
+      ${row('With a wave count', wave, 'A rule-valid count on at least one timeframe', (priced - wave).toLocaleString('en-IN') + ' priced stocks have no reliable count')}
+      ${row('In a tracked research setup', tracked, 'Verdict is confirmed bullish, developing bullish or bearish', 'These are the stocks ranked on Top setups and logged on Performance')}
+      ${row('Closing date older than the latest', stale, 'Stock did not trade on ' + esc(last || '—') + ', or its refresh failed', 'Suspended or illiquid stocks, and source errors (' + ((universe.stats || {}).failed ?? '—') + ' failed at the last full refresh)')}
+      ${row('Market cap unknown', noMc, '', 'Kept in lists, shown as “Cap unknown”, excluded from cohort tables')}
+      ${row('Traded value unknown', noAdv, '', 'Liquidity shown as unknown; never ranked as liquid')}
+      ${row('Fundamentals score unavailable', noQ, '', 'Shown as a dash; contributes 0 points to the setup score and is labelled as missing')}
+      </tbody></table></div>
+      <p class="dim small" style="margin:8px 0 0">Profitability is defined only as trailing PE above 0 on the price feed’s standardised accounts. The publication date of each company’s results is not available from this source, so the list is not point-in-time. Exceptional items are not removed except where stated on the Fundamentals page.</p>`;
+    try { fitTables(); } catch { /* layout helper */ }
   }
   // ---------- live performance ----------
   const PK = { CONF: ['Confirmed bullish structure', 'buy'], DEV: ['Bullish setup developing', 'bull'], BEAR: ['Bearish structure', 'bear'] };
