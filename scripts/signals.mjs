@@ -53,10 +53,22 @@ function snapshot(row) {
   return x ? { cf: x.cf, sc: x.t, scp: x.c, q: row.q ?? null, al: x.n } : { q: row.q ?? null };
 }
 
-export function updateStock(ctx, s, row, bars) {
+// Until the 22 Dec 2026 fix (engine v3.4), stocks with a short listing history were given weekly candles labelled as monthly,
+// so their "monthly" wave reading was the weekly chart counted twice. Signals logged for those stocks before the fix are kept
+// exactly as they were and only marked (mq: 1), so they can be shown, filtered or left out of statistics. Never deleted.
+export const MONTHLY_FIX_DATE = '2026-12-22';
+export function flagMonthly(recs, info) {
+  if (!info || !info.coarseMonthly) return 0;
+  let n = 0;
+  for (const r of recs) if (!r.mq && r.d <= MONTHLY_FIX_DATE && !(r.e && /v3\.[4-9]|v[4-9]\./.test(r.e))) { r.mq = 1; n++; }
+  return n;
+}
+
+export function updateStock(ctx, s, row, bars, info) {
   const { L, first, by } = ctx;
   if (!row || !row.d || !row.v || !bars || !bars.length) return;
   const code = row.v.c, prev = L.cur[s], recs = by.get(s) || [];
+  flagMonthly(recs, info);
   // same verdict, but its levels were broken: the old count is dead, so close it and log the fresh count with its new levels
   const live = recs.filter((r) => !r.x).at(-1);
   if (code === prev && TRACK[code] && live && live.o === 'I' && live.od < row.d) {
