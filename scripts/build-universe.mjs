@@ -151,14 +151,16 @@ async function one({ s, n }) {
     // wave stage on daily (bars already fetched) and weekly charts
     const R = { '1d': NW.analyze(ch.bars, '1d') }, B = { '1d': ch.bars };
     row.wd = NW.stageOf(R['1d']);
-    for (const [k, tf] of [['ww', '1wk'], ['wm', '1mo']]) { try { B[tf] = (await getChart(s, tf)).bars; R[tf] = NW.analyze(B[tf], tf); row[k] = NW.stageOf(R[tf]); } catch { row[k] = null; } }
+    let coarseMonthly = false; // the provider sent finer-than-monthly candles for the monthly request, so months had to be rebuilt
+    for (const [k, tf] of [['ww', '1wk'], ['wm', '1mo']]) { try { const c = await getChart(s, tf); B[tf] = c.bars; if (tf === '1mo' && c.quality && /^(rebuilt from daily|approximate)/.test(c.quality.basis || '')) coarseMonthly = true; R[tf] = NW.analyze(B[tf], tf); row[k] = NW.stageOf(R[tf]); } catch { row[k] = null; } }
+    if (coarseMonthly) row.mq = 1; else delete row.mq;
     try { const v = NW.overall(R); row.v = { c: v.code, l: v.label, t: v.tone, a: v.align.color, m: v.method }; } catch { row.v = null; }
     try { auditLines(s, R, B); for (const tf of Object.keys(R)) { const r = R[tf]; if (r) for (const p of [r.primary, ...(r.alternates || [])]) auditCount(AU, NW, s, tf, B[tf], p); } } catch { /* audit only */ }
     { const lb = ch.bars.slice(-20).filter((x) => x.v > 0); row.adv = lb.length >= 10 ? r2(lb.reduce((m, x) => m + x.c * x.v, 0) / lb.length / 1e7) : null; } // average daily traded value, Rs crore
     try { const em = EM.all({ '1d': ch.bars, '1wk': B['1wk'], '1mo': B['1mo'] }); EMROWS[s] = EM.TFS.map((tf) => em[tf].map(EM.pack)); updateEma(eledger, EM, s, row, em, ch.bars, { regime: REGIME, engine: EM.VERSION }); } catch (e) { console.warn('ema', s, e.message); }
     try { row.rsr = r4(VC.rsScore(ch.bars)); VCT.set(s, { tt: VC.trendTemplate(ch.bars, null), v: VC.detect(ch.bars, IXB) }); } catch (e) { row.rsr = null; }
     out.set(s, row);
-    try { updateStock(ledger, s, row, ch.bars); } catch (e) { console.warn('ledger', s, e.message); }
+    try { updateStock(ledger, s, row, ch.bars, { coarseMonthly }); } catch (e) { console.warn('ledger', s, e.message); }
   } catch { failed++; if (!out.has(s)) out.set(s, { s, n }); }
   done++;
   if (done % 100 === 0) console.log(`${done}/${list.length}  ${Math.round((Date.now() - t0) / 1000)}s`);
