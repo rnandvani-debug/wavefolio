@@ -7,6 +7,7 @@
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmt = NW.fmt;
+  const WQ = window.WFQuote, px = WQ.px;
   const ok = (v) => v != null && isFinite(v);
   const pct = (v, d = 1) => (ok(v) ? (v * 100).toFixed(d) + '%' : '—');
   const spct = (v, d = 1) => (ok(v) ? (v >= 0 ? '+' : '') + (v * 100).toFixed(d) + '%' : '—');
@@ -57,19 +58,43 @@
   function marketState() {
     const now = new Date(Date.now() + 19800e3), day = now.getUTCDay(), m = now.getUTCHours() * 60 + now.getUTCMinutes();
     const open = day >= 1 && day <= 5 && m >= 555 && m <= 930;
-    return { open, text: open ? 'NSE open' : 'NSE closed' };
+    return { open, text: open ? 'NSE session scheduled' : 'NSE closed' };
   }
   function headerStatus() {
     const el = $('#mkt'); if (!el) return; const ms = marketState();
-    el.innerHTML = `<span class="dotc ${ms.open ? 'on' : ''}"></span>${ms.text}<span class="dim"><span class="sb-long"> · charts and wave counts use settled closes, refreshed 3:45 PM IST on trading days · list data ${universe.built ? dt(universe.built, true) : 'starter'}</span><span id="lvst"></span></span>`; liveApply();
+    el.innerHTML = `<span class="dotc"></span><span id="mkt-t">${ms.text}</span><span class="dim"><span class="sb-long"> · lists, charts and wave counts use settled closes${closeDay() ? ' of ' + dShort(closeDay()) : ''} · list built ${universe.built ? dt(universe.built, true) : 'starter'}</span><span id="lvst"></span></span>`;
+    $$('#pxm [data-pxm]').forEach((b) => { b.setAttribute('aria-pressed', String(b.dataset.pxm === pxMode)); if (!b._w) { b._w = 1; b.addEventListener('click', () => setPxMode(b.dataset.pxm)); } });
+    liveApply();
   }
-  function freshness(c) {
+  // accepted candles against the rows the provider sent, with the reason for every difference
+  function barsNote(c) {
+    const q = (c && c.quality) || {}, n = c && c.bars ? c.bars.length : 0, why = [];
+    if (q.held) why.push('today’s forming candle left out');
+    if ((q.repaired || []).length) why.push(`${q.repaired.length} empty day${q.repaired.length > 1 ? 's' : ''} rebuilt from intraday candles (${q.repaired.map((x) => dShort(x.d)).join(', ')})`);
+    if ((q.missing || []).length) why.push(`${q.missing.length} empty day${q.missing.length > 1 ? 's' : ''} with no data left out (${q.missing.map(dShort).join(', ')})`);
+    if (q.emptyOlder) why.push(`${q.emptyOlder} older empty row${q.emptyOlder > 1 ? 's' : ''} left out`);
+    if (q.duplicates) why.push(`${q.duplicates} repeated date${q.duplicates > 1 ? 's' : ''} merged`);
+    if (q.merged) why.push(`${q.merged} finer bar${q.merged > 1 ? 's' : ''} merged into ${c.interval === '1mo' ? 'months' : 'weeks'}`);
+    return `${n.toLocaleString('en-IN')} accepted candles${ok(q.rawBars) && (q.rawBars !== n || why.length) ? ` of ${q.rawBars.toLocaleString('en-IN')} provider rows` : ''}${why.length ? ' (' + why.join('; ') + ')' : ''}${q.basis && q.basis !== 'provider' ? ', ' + q.basis : ''}`;
+  }
+  // what the engine actually checked for one count: implemented checks only, never "all rules"
+  function ruleCoverage(p) {
+    if (!p || !p.rules) return 'Passed the NEoWave checks this engine implements; straight wave lines.';
+    const R = p.rules, hard = R.filter((x) => !['guideline', 'confirmation', 'info'].includes(x.kind)), g = R.filter((x) => x.kind === 'guideline'), cf = R.filter((x) => x.kind === 'confirmation');
+    const hp = hard.filter((x) => x.ok === true).length, hn = hard.filter((x) => x.ok == null).length, gw = g.filter((x) => x.ok === false).length, cp = cf.filter((x) => x.ok == null).length, cx = cf.filter((x) => x.ok === false).length;
+    return `${hp} of ${hard.length} implemented hard checks passed${hn ? `, ${hn} not testable yet` : ''} · ${g.length ? `${gw} of ${g.length} guidelines flagged` : 'no guidelines apply'} · ${cf.length ? `confirmations: ${cf.length - cp - cx} met, ${cp} pending${cx ? `, ${cx} missed` : ''}` : 'no confirmation step'} · duration policy: ${NW.config().duration === 'baseline' ? 'baseline' : 'EXPERIMENTAL ' + NW.config().duration}`;
+  }
+  // Freshness of the settled candles on a stock, index, ETF or commodity page. Instrument-specific: global commodity
+  // futures and overseas indices do not keep NSE hours, so the NSE cutoff wording is not used for them.
+  function freshness(c, kind, idx) {
     if (!c || !c.lastBar) return { k: 'Unavailable', cls: 'neutral' };
-    const age = (Date.now() - (c.marketTime || c.lastBar)) / 3600e3;
-    if (c.todayHeld) return { k: 'Last close · today is added after 3:45 PM', cls: 'neutral' };
-    if (marketState().open && age < 1) return { k: 'Delayed (about 15 min)', cls: 'watch' };
-    if (age > 24 * 5) return { k: 'Stale', cls: 'bear' };
-    return { k: 'End-of-day', cls: 'neutral' };
+    const day = c.asOf || (c.bars && c.bars.length ? new Date(c.bars[c.bars.length - 1].t * 1000 + 19800e3).toISOString().slice(0, 10) : null);
+    const age = (Date.now() - c.lastBar) / 3600e3, on = day ? ' · ' + dShort(day) : '';
+    if (age > 24 * 5) return { k: 'Stale' + on, cls: 'bear' };
+    if (kind === 'cmd') return { k: 'Last settled daily bar' + on + ' · global futures, not NSE hours', cls: 'neutral' };
+    const what = kind === 'etf' ? 'ETF close' : idx ? 'Index close' : 'Close';
+    if (c.todayHeld) return { k: what + on + ' · today is accepted after 3:45 PM IST', cls: 'neutral' };
+    return { k: what + on + ' · end of day', cls: 'neutral' };
   }
 
   // ---------- search ----------
@@ -198,7 +223,7 @@
     if (!w) return '<span class="na" title="No price history or fetch failed">n/a</span>';
     const dr = w.dr || (w.t === 'bear' ? 'bearish' : w.t === 'bull' || w.t === 'buy' ? 'bullish' : 'sideways');
     const title = `${w.pn || w.l} · ${dr}${w.cs ? ' · ' + w.cs : ''}${w.cf ? ' · confidence ' + ({ H: 'high', M: 'medium', L: 'low' }[w.cf]) : ''}`;
-    const m = w.c === 'NONE' ? '' : w.m === 'E' ? '<b class="mth mth-e" title="Classic Elliott Wave count: no clean NEoWave count on this chart">EW</b>' : '<b class="mth mth-n" title="NEoWave count: all Neely rules and clean straight wave lines">NW</b>';
+    const m = w.c === 'NONE' ? '' : w.m === 'E' ? '<b class="mth mth-e" title="Classic Elliott Wave count: no clean NEoWave count on this chart">EW</b>' : '<b class="mth mth-n" title="NEoWave count: it passed the NEoWave checks this engine implements and has clean straight wave lines. See the rule table on the stock page for what was checked.">NW</b>';
     return `<span class="wb wb-${dr}" title="${esc((w.m === 'E' ? 'Elliott Wave count · ' : w.c === 'NONE' ? '' : 'NEoWave count · ') + title)}"><i aria-hidden="true">${ICON[dr] || '◆'}</i><span class="sr-only">${esc(dr || 'no direction')} </span>${esc(SHORT[w.c] || w.c)}${m}</span>`;
   }
   const toneBadge = (label, tone, extra = '') => `<span class="badge t-${tone} bg-${tone}">${esc(label)}${extra}</span>`;
@@ -212,7 +237,7 @@
   // ---------- screener ----------
   const COLS = [
     { k: 's', t: 'Stock', fixed: 1 },
-    { k: 'p', t: 'Price', n: 1 }, { k: 'chg', t: 'Day', n: 1 }, { k: 'mc', t: 'MCap ₹Cr', n: 1 },
+    { k: 'p', t: 'Close', n: 1 }, { k: 'chg', t: 'Day % (close)', n: 1 }, { k: 'lq', t: 'Latest quote', n: 1, nosort: 1 }, { k: 'mc', t: 'MCap ₹Cr', n: 1 },
     { k: 'pe', t: 'PE', n: 1, opt: 1 }, { k: 'pb', t: 'PB', n: 1, opt: 1 }, { k: 'q', t: 'Quality', n: 1 },
     { k: 'wd', t: 'D' }, { k: 'ww', t: 'W' }, { k: 'wm', t: 'M' },
     { k: 'pn', t: 'Pattern (selected chart)', opt: 1 }, { k: 'v', t: 'Research status' },
@@ -234,6 +259,8 @@
     { id: 'fund', t: 'Strong fundamentals + emerging setup', d: 'Quality score 70 or more, and research status confirmed, developing or watch', fn: (x) => x.q >= 70 && x.v && ['CONF', 'DEV', 'WATCH'].includes(x.v.c) },
     { id: 'bear', t: 'Bearish structure / avoid list', d: 'Two or more timeframes with bearish counts', fn: (x) => x.v && x.v.c === 'BEAR' },
   ];
+  // a row whose last accepted candle is older than the list's cutoff says so next to its price
+  const asOfMark = (x) => (x && x.d && closeDay() && x.d < closeDay() ? ` <span class="asof" title="The last accepted candle of this stock is ${esc(x.d)}; most of the list is on ${esc(closeDay())}. Its price, wave count and levels are as of the older date.">as of ${esc(dShort(x.d))}</span>` : '');
   const pos52 = (x) => (ok(x.p) && x.h52 > x.l52 ? (x.p - x.l52) / (x.h52 - x.l52) : null);
   const selW = (x) => x[scr.f.tf];
   const trd = (x) => { const w = selW(x); return w && ok(w.tr) && ok(x.p) ? w.tr / x.p - 1 : null; };
@@ -249,8 +276,8 @@
   const SELTF = 'Wave on the selected chart';
   const SF = {
     s: { label: 'Stock', type: 'text', group: 'Stock', get: (x) => x.s, alt: (x) => x.n, eg: 'TCS' },
-    p: numF('Price', 'Stock', (x) => (ok(x.p) ? x.p : null), { unit: '₹', eg: '500' }),
-    chg: numF('Day change', 'Stock', (x) => pc8(x.chg), { unit: '%', eg: '2' }),
+    p: numF('Close price', 'Stock', (x) => (ok(x.p) ? x.p : null), { unit: '₹', eg: '500', help: 'The close of the last settled session. The latest quote is not filtered: quotes are held only for the rows on screen, so a filter on them would cover part of the market only.' }),
+    chg: numF('Day change at close', 'Stock', (x) => pc8(x.chg), { unit: '%', eg: '2', help: 'Last settled close against the close before it. Not the change during the current session.' }),
     mc: numF('Market cap', 'Stock', (x) => (ok(x.mc) && x.mc > 0 ? x.mc : null), { unit: '₹ Cr', eg: '5,000', defOp: 'ge', missing: 'Unknown', presets: [['20,000 and above', { op: 'ge', a: 20000 }], ['5,000 to under 20,000', { op: 'between', a: 5000, b: 19999.99 }], ['1,000 to under 5,000', { op: 'between', a: 1000, b: 4999.99 }], ['Under 1,000', { op: 'lt', a: 1000 }]] }),
     pos: numF('52-week position', 'Stock', (x) => { const v = pos52(x); return v == null ? null : +(v * 100).toFixed(8); }, { unit: '%', eg: '80', help: '0 is the 52-week low, 100 is the 52-week high.' }),
     v: { label: 'Research status', type: 'cat', group: 'Overall', options: [['CONF', 'Confirmed bullish structure'], ['DEV', 'Bullish setup developing'], ['WATCH', 'Watch for confirmation'], ['NEUT', 'Neutral / conflicting'], ['BEAR', 'Bearish risk'], ['NODATA', 'Avoid / insufficient evidence']], get: (x) => (x.v && x.v.c) || 'NODATA', sortv: (x) => (x.v ? VRANK[x.v.c] : null), help: 'The overall verdict across timeframes. It is separate from the direction of any one chart.' },
@@ -318,6 +345,7 @@
     const st = universe.stocks, useF = hasF(), stats = universe.stats || {};
     const nPE = st.filter((x) => x.pe > 0).length, noData = st.filter((x) => x.p == null).length, nonPos = st.length - nPE - noData;
     const hasWave = st.some((x) => x.v);
+    if (scr.cols && store.get('colsV', 1) < 2) { if (!scr.cols.includes('lq')) { const i = Math.max(scr.cols.indexOf('chg'), scr.cols.indexOf('p')); scr.cols.splice(i + 1, 0, 'lq'); store.set('cols', scr.cols); } store.set('colsV', 2); } // column added 23 Dec 2026: saved column choices keep everything else
     const cols = scr.cols || COLS.filter((c) => !c.opt).map((c) => c.k);
     const saved = store.get('filters', {});
     const IC = {
@@ -348,12 +376,12 @@
             </div>
             <div class="ddh">Defaults</div>
             <div class="filters">
-              <label class="chk"><input data-f="pe0" type="checkbox" ${scr.f.pe0 ? 'checked' : ''} ${useF ? '' : 'disabled'}> Profitable only (PE &gt; 0). On by default.</label>
+              <label class="chk"><input data-f="pe0" type="checkbox" ${scr.f.pe0 ? 'checked' : ''} ${useF ? '' : 'disabled'}> Trailing PE above 0 only. On by default. Leaves out loss-makers and stocks whose earnings figure is missing (the feed cannot tell these apart).</label>
               <span class="sp"></span><button class="btn sm" id="reset" title="Clear every filter, the scan, the search and the sort, and turn the default back on">Restore defaults</button>
             </div>
             <p class="dim small" style="margin:8px 0 0">A saved view keeps the filters, scan, timeframe and sort. Not available as filters (no verified data source): sector, promoter and institutional holding, promoter pledge.</p>
           </div></details>
-        <label class="hsort" title="Sort order">Sort<select id="sortsel">${[['rank', 'Research status'], ['mc', 'Market cap'], ['chg', 'Day change'], ['q', 'Quality score'], ['pe', 'PE (low first)'], ['rr', 'Risk / reward'], ['trd', 'Nearest to trigger'], ['pos', '52-week position'], ['s', 'Name']].map(([v, t]) => `<option value="${v}" ${scr.sort === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label class="hsort" title="Sort order">Sort<select id="sortsel">${[['rank', 'Research status'], ['mc', 'Market cap'], ['chg', 'Day change at close'], ['q', 'Quality score'], ['pe', 'PE (low first)'], ['rr', 'Risk / reward'], ['trd', 'Nearest to trigger'], ['pos', '52-week position'], ['s', 'Name']].map(([v, t]) => `<option value="${v}" ${scr.sort === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <span class="sp"></span>
         <div class="seg icons" role="group" aria-label="View"><button data-view="cards" class="${scr.view === 'cards' ? 'on' : ''}" aria-pressed="${scr.view === 'cards'}" title="Card view" aria-label="Card view">${IC.cards}</button><button data-view="table" class="${scr.view === 'table' ? 'on' : ''}" aria-pressed="${scr.view === 'table'}" title="Table view" aria-label="Table view">${IC.table}</button></div>
         <details class="dd right" id="dd-cols" ${scr.view === 'table' ? '' : 'hidden'}><summary class="hbtn ico" title="Choose table columns" aria-label="Columns">${IC.cols}</summary>
@@ -367,7 +395,8 @@
               <li><b>${useF ? nPE.toLocaleString('en-IN') : '—'}</b> with PE &gt; 0 ${scr.f.pe0 ? '(shown)' : ''}</li>
               <li><b>${useF ? nonPos.toLocaleString('en-IN') : '—'}</b> excluded: loss-making or no earnings data</li>
               <li><b>${noData}</b> with no price data${stats.failed ? ` (${stats.failed} fetch failures in the last build)` : ''}</li>
-              <li>Data as of <b>${universe.built ? dt(universe.built, true) : 'starter list'}</b>, rebuilt every weekday at 3:45 PM IST</li>
+              <li>Closes of <b>${closeDay() ? dShort(closeDay()) : '—'}</b>, list built <b>${universe.built ? dt(universe.built, true) : 'starter list'}</b>. A refresh is attempted every weekday at 3:45 PM IST; the build time is when it ran, not a trade time.</li>
+              <li><b>One basis:</b> filters, chips, order, counts, pages and the CSV all use the settled close. The latest quote is shown beside it for the rows on screen only and is never filtered or ranked, because quotes are not held for the whole market.</li>
             </ul>
             <div class="ddh">Wave badges</div>
             <p class="small muted" style="margin:0">▲ bullish ▼ bearish ◇ transitional ◆ sideways · <b>2, 3, 4, 5</b> wave now running · <b>2→3</b> wave 2 ready to end · <b>C</b> A-B-C correction complete, unconfirmed · <b>C✓</b> confirmed by 0-B line break · <b>5✓</b> five waves complete · <b>Tri</b> triangle · <b>Dia</b> diametric.</p>
@@ -406,8 +435,9 @@
     const w = selW(x);
     switch (c.k) {
       case 's': return `<td class="fx"><button class="star ${watch.has(x.s) ? 'on' : ''}" data-star="${esc(x.s)}" title="${watch.has(x.s) ? 'Remove from watchlist' : 'Add to watchlist'}" aria-pressed="${watch.has(x.s)}" aria-label="${watch.has(x.s) ? 'Remove ' + esc(x.s) + ' from watchlist' : 'Add ' + esc(x.s) + ' to watchlist'}"><span aria-hidden="true">${watch.has(x.s) ? '★' : '☆'}</span></button><span class="sym">${esc(x.s)}</span><span class="nm" title="${esc(x.n || '')}">${esc((x.n || '').slice(0, 30))}</span></td>`;
-      case 'p': return `<td class="n"${LP(x.s)}>${fmt(x.p)}</td>`;
-      case 'chg': return `<td class="n ${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}"${LC(x.s)}>${spct(x.chg, 2)}</td>`;
+      case 'p': return `<td class="n">${px(x.p)}${asOfMark(x)}</td>`;
+      case 'lq': return `<td class="n lqcell">${LQ(x.s)}</td>`;
+      case 'chg': return `<td class="n ${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}">${spct(x.chg, 2)}</td>`;
       case 'mc': return `<td class="n">${num(x.mc, 0)}</td>`;
       case 'pe': return `<td class="n">${num(x.pe)}</td>`;
       case 'pb': return `<td class="n">${num(x.pb)}</td>`;
@@ -415,8 +445,8 @@
       case 'wd': case 'ww': case 'wm': return `<td class="${scr.f.tf === c.k ? 'selcol' : ''}">${waveBadge(x[c.k])}</td>`;
       case 'pn': return `<td class="muted">${w ? esc(w.pn || w.l) + (w.wl ? ` <span class="dim">· now: ${esc(w.wl)}</span>` : '') : '<span class="dim">—</span>'}</td>`;
       case 'v': return `<td>${x.v ? toneBadge(x.v.l, x.v.t) : '<span class="dim">…</span>'}</td>`;
-      case 'trd': { const d = trd(x); return `<td class="n">${d == null ? '<span class="dim">—</span>' : spct(d)}</td>`; }
-      case 'invd': { const d = invd(x); return `<td class="n">${d == null ? '<span class="dim">—</span>' : spct(d)}</td>`; }
+      case 'trd': { const d = trd(x); return `<td class="n">${d == null ? '<span class="dim">—</span>' : spct(d) + LD(x.s, w.tr, 'lp')}</td>`; }
+      case 'invd': { const d = invd(x); return `<td class="n">${d == null ? '<span class="dim">—</span>' : spct(d) + LD(x.s, w.inv, 'lp')}</td>`; }
       case 'rr': return `<td class="n">${w && ok(w.rr) ? num(w.rr, 2) : '<span class="dim">—</span>'}</td>`;
       case 'roe': return `<td class="n">${pct(x.roe)}</td>`;
       case 'roce': return `<td class="n">${x.fin ? '<span class="dim">bank</span>' : pct(x.roce)}</td>`;
@@ -433,7 +463,7 @@
     const rows = filtered(wlOnly), cols = COLS.filter((c) => c.fixed || (scr.cols || COLS.filter((k) => !k.opt).map((k) => k.k)).includes(c.k));
     const pages = Math.max(1, Math.ceil(rows.length / scr.per)); scr.page = Math.min(scr.page, pages - 1);
     scrCfg.state = scr.cf; scrCfg.sort = scr.sort === 'rank' ? null : { key: scr.sort, asc: scr.asc };
-    $('#thead').innerHTML = cols.map((c) => CF.th(scrCfg, c.k, c.t.replace(' ₹Cr', ''), { num: c.n, fx: c.fixed })).join('');
+    $('#thead').innerHTML = cols.map((c) => (c.nosort ? `<th scope="col" class="n" title="The latest quote for the rows on screen. It is shown for reference only: this list is filtered and ordered on closes, because quotes are not held for the whole market.">${esc(c.t)}</th>` : CF.th(scrCfg, c.k, c.t.replace(' ₹Cr', ''), { num: c.n, fx: c.fixed }))).join('');
     body.innerHTML = rows.slice(scr.page * scr.per, (scr.page + 1) * scr.per).map((x) => `<tr data-s="${esc(x.s)}" tabindex="0">${cols.map((c) => cell(c, x)).join('')}</tr>`).join('')
       || `<tr><td colspan="${cols.length}" class="muted" style="padding:22px">${wlOnly && !watch.size ? 'Your watchlist is empty. Star a stock in the screener or on its page.' : 'No stocks match these filters.'}</td></tr>`;
     $$('tr[data-s]', body).forEach((tr) => { tr.addEventListener('click', (e) => { if (e.target.closest('[data-star]')) return; go(tr.dataset.s); }); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.target.closest('[data-star]')) go(tr.dataset.s); }); });
@@ -447,14 +477,15 @@
       $$('[data-star]', cardsEl).forEach((b) => b.addEventListener('click', () => { const s = b.dataset.star; watch.has(s) ? watch.delete(s) : watch.add(s); saveWatch(); drawRows(wlOnly); }));
     }
     drawChips(wlOnly);
-    { const from = scr.page * scr.per, n = Math.min(scr.per, rows.length - from); $('#count').textContent = `${rows.length.toLocaleString('en-IN')} stocks match${rows.length ? `, showing ${from + 1} to ${from + n}` : ''} · ${(scr.eligible || 0).toLocaleString('en-IN')} eligible${scr.f.pe0 && !wlOnly ? ' (profitable only)' : ''}` + (scr.sort === 'rank' ? ' · ranked by research status, then quality' : ''); }
+    { const from = scr.page * scr.per, n = Math.min(scr.per, rows.length - from); $('#count').textContent = `${rows.length.toLocaleString('en-IN')} stocks match${rows.length ? `, showing ${from + 1} to ${from + n}` : ''} · ${(scr.eligible || 0).toLocaleString('en-IN')} eligible${scr.f.pe0 && !wlOnly ? ' (trailing PE above 0)' : ''}` + (scr.sort === 'rank' ? ' · ranked by research status, then quality' : '') + (closeDay() ? ` · prices, filters and order: close of ${dShort(closeDay())}` : ''); }
     $('#pg').textContent = `Page ${scr.page + 1} of ${pages}`;
     $('#prev').disabled = scr.page === 0; $('#next').disabled = scr.page >= pages - 1;
   }
   function card(x) {
     if (x.po) return `<div class="scard v-neutral" data-s="${esc(x.s)}" tabindex="0" role="link" aria-label="Open ${esc(x.n)}">
       <div class="sc-top"><div class="sc-id"><span class="sym">${esc(x.n)}</span><span class="sc-nm">${esc(kindLabel(x))}</span></div></div>
-      <div class="sc-px"><b>${curOf(x)}<bdi${LP(x.s)}>${fmt(x.p)}</bdi></b>${ok(x.chg) ? `<span${LC(x.s)} class="${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}">${spct(x.chg, 2)}</span>` : ''}</div>
+      <div class="sc-px"><b>${curOf(x)}<bdi>${px(x.p)}</bdi></b>${ok(x.chg) ? `<span class="${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}">${spct(x.chg, 2)}</span>` : ''}</div>
+      <div class="sc-lq">${LQ(x.s)}</div>
       <div class="sc-note"><span class="na">Wave count unavailable.</span> The price feed gives this ${x.k ? "fund" : "index"} a value but no price history.</div>
     </div>`;
     const w = selW(x), p52 = pos52(x), t = trd(x), iv = invd(x);
@@ -462,7 +493,8 @@
     return `<div class="scard v-${x.v ? x.v.t : 'neutral'}" data-s="${esc(x.s)}" tabindex="0" role="link" aria-label="Open ${esc(x.s)}">
       <div class="sc-top"><div class="sc-id"><span class="sym">${esc(x.idx ? x.n : x.s)}</span><span class="sc-nm">${esc(x.idx ? kindLabel(x) : x.n || '')}</span></div>
         <button class="star ${watch.has(x.s) ? 'on' : ''}" data-star="${esc(x.s)}" title="${watch.has(x.s) ? 'Remove from watchlist' : 'Add to watchlist'}" aria-pressed="${watch.has(x.s)}" aria-label="${watch.has(x.s) ? 'Remove ' + esc(x.s) + ' from watchlist' : 'Add ' + esc(x.s) + ' to watchlist'}"><span aria-hidden="true">${watch.has(x.s) ? '★' : '☆'}</span></button></div>
-      <div class="sc-px"><b>${curOf(x)}<bdi${LP(x.s)}>${fmt(x.p)}</bdi></b>${ok(x.chg) ? `<span${LC(x.s)} class="${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}">${spct(x.chg, 2)}</span>` : ''}<span class="sp"></span>${x.v ? toneBadge(x.v.l, x.v.t) : ''}</div>
+      <div class="sc-px"><b>${curOf(x)}<bdi>${px(x.p)}</bdi></b>${ok(x.chg) ? `<span class="${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}">${spct(x.chg, 2)}</span>` : ''}<span class="sp"></span>${x.v ? toneBadge(x.v.l, x.v.t) : ''}</div>
+      <div class="sc-lq">${asOfMark(x)}${LQ(x.s)}</div>
       <div class="sc-w">${[['D', 'wd'], ['W', 'ww'], ['M', 'wm']].map(([l, k]) => `<span class="${scr.f.tf === k ? 'cur' : ''}"><em>${l}</em>${waveBadge(x[k])}</span>`).join('')}</div>
       <div class="sc-pat">${w ? esc(w.pn || w.l) + (w.wl ? ` · now: <b>${esc(w.wl)}</b>` : '') : '<span class="dim">No count on this chart</span>'}</div>
       ${p52 == null ? '' : `<div class="sc-52" title="Position in the 52-week range: ${Math.round(p52 * 100)}%"><i style="left:${Math.max(0, Math.min(100, p52 * 100)).toFixed(0)}%"></i></div>`}
@@ -484,8 +516,8 @@
     const all = [...F.rows.map((r) => mk(r, false)), ...(F.idx || []).map((r) => mk(r, true))];
     const dates = all.map((x) => x.d).filter(Boolean).sort(), pd = dates.length ? dates[dates.length - 1] : null;
     const m0 = F.months[0], m1 = F.months[1] || null, changing = all.filter((x) => x.lchg != null).length;
-    const cols = [['s', 'Stock', 0], ['lot', `Lot ${m0}`, 1], ['p', 'Price ₹', 1], ['chg', 'Day', 1], ['cap', 'Capital 1 lot ₹', 1]].concat(m1 ? [['lot1', `Lot ${m1}`, 1], ['cap1', `Capital ${m1} lot ₹`, 1]] : []).concat([['pos', '52w position', 1], ['pe', 'PE', 1], ['mc', 'MCap ₹Cr', 1], ['vl', 'Research status', 0]]);
-    const FX = { cap: ['Capital for 1 lot', [['', 'Any'], ['2', 'Up to ₹2 lakh'], ['5', 'Up to ₹5 lakh'], ['10', 'Up to ₹10 lakh'], ['x', 'Above ₹10 lakh']], (x, v) => ok(x.cap) && (v === 'x' ? x.cap > 1e6 : x.cap <= +v * 1e5)],
+    const cols = [['s', 'Stock', 0], ['lot', `Lot ${m0}`, 1], ['p', 'Close ₹', 1], ['chg', 'Day % (close)', 1], ['cap', 'Est. notional, 1 lot ₹', 1]].concat(m1 ? [['lot1', `Lot ${m1}`, 1], ['cap1', `Est. notional, ${m1} lot ₹`, 1]] : []).concat([['pos', '52w position', 1], ['pe', 'PE', 1], ['mc', 'MCap ₹Cr', 1], ['vl', 'Research status', 0]]);
+    const FX = { cap: ['Estimated notional, 1 lot', [['', 'Any'], ['2', 'Up to ₹2 lakh'], ['5', 'Up to ₹5 lakh'], ['10', 'Up to ₹10 lakh'], ['x', 'Above ₹10 lakh']], (x, v) => ok(x.cap) && (v === 'x' ? x.cap > 1e6 : x.cap <= +v * 1e5)],
       kind: ['Type', [['', 'Stocks and indices'], ['s', 'Stocks only'], ['i', 'Indices only']], (x, v) => (v === 'i') === !!x.isIdx],
       lc: ['Lot size', [['', 'Any'], ['y', 'Changing next month']], (x) => x.lchg != null] };
     const FXK = ['cap', 'kind', 'lc'], FUK = ['coh', 'liq', 'ver', 'q'];
@@ -496,35 +528,35 @@
       rows.sort((a, b) => { const va = a[k], vb = b[k]; if (va == null && vb == null) return a.s.localeCompare(b.s); if (va == null) return 1; if (vb == null) return -1; return (typeof va === 'string' ? va.localeCompare(vb) : va - vb) * dir || a.s.localeCompare(b.s); });
       const lotCell = (x) => (ok(x.lot1) ? `${num(x.lot1, 0)}${x.lchg != null ? `<span class="${x.lchg > 0 ? 'neg' : 'pos'} small lotwas" title="Lot size changes from the ${esc(m1)} contract">${x.lchg > 0 ? '▲' : '▼'} was ${num(x.lot, 0)}</span>` : ''}` : '—');
       $('#fno-rows').innerHTML = rows.map((x, i) => `<tr data-s="${esc(x.key || '')}" tabindex="0"><td class="fx"><span class="sym">${esc(x.s)}</span><span class="nm">${esc((x.n || '').slice(0, 28))}${x.isIdx ? ' · index' : ''}</span></td>
-        <td class="n">${num(x.lot, 0)}</td><td class="n"${LP(x.key)}>${ok(x.p) ? fmt(x.p) : NA}</td><td class="n ${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}"${LC(x.key)}>${ok(x.chg) ? spct(x.chg, 2) : '—'}</td><td class="n"><b${LK(x.key, x.lot)}>${ok(x.cap) ? num(x.cap, 0) : '—'}</b></td>
+        <td class="n">${num(x.lot, 0)}</td><td class="n">${ok(x.p) ? px(x.p) : NA}${LQ(x.key)}</td><td class="n ${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}">${ok(x.chg) ? spct(x.chg, 2) : '—'}</td><td class="n"><b>${ok(x.cap) ? num(x.cap, 0) : '—'}</b></td>
         ${m1 ? `<td class="n">${lotCell(x)}</td><td class="n ${x.lchg != null ? 'chgd' : ''}">${ok(x.cap1) ? num(x.cap1, 0) : '—'}</td>` : ''}
         <td class="n" title="${ok(x.pos) ? '52-week range ' + fmt(x.l52) + ' to ' + fmt(x.h52) : ''}">${ok(x.pos) ? pct(x.pos, 0) : '—'}</td><td class="n">${ok(x.pe) ? num(x.pe) : '—'}</td><td class="n">${ok(x.mc) ? num(x.mc, 0) : '—'}</td>
         <td>${x.v ? toneBadge(x.v.l, x.v.t) : '<span class="dim">—</span>'}</td></tr>`).join('') || `<tr><td colspan="${cols.length}" class="muted" style="padding:22px">No match.</td></tr>`;
       $('#fno-cards').innerHTML = rows.map((x) => `<div class="fno-c" data-s="${esc(x.key || '')}" tabindex="0">
-        <div class="fno-t"><div><span class="sym">${esc(x.s)}</span><span class="nm" title="${esc(x.n || '')}">${esc((x.n || '').slice(0, 30))}</span></div><div class="fno-p">${ok(x.p) ? `₹<bdi${LP(x.key !== undefined ? x.key : x.s)}>${fmt(x.p)}</bdi>` : NA}${ok(x.chg) ? ` <small${LC(x.key !== undefined ? x.key : x.s)} class="${x.chg >= 0 ? 'pos' : 'neg'}">${spct(x.chg, 2)}</small>` : ''}</div></div>
-        <div class="fno-g"><div><em>Lot (${esc(m0)})</em><b>${num(x.lot, 0)}</b></div><div><em>Capital, 1 lot</em><b${LK(x.key, x.lot, 1)}>${ok(x.cap) ? '₹' + lakh(x.cap) : '—'}</b></div>${m1 ? `<div><em>Lot (${esc(m1)})</em><b class="${x.lchg != null ? 'chgd' : ''}">${ok(x.lot1) ? num(x.lot1, 0) : '—'}</b></div><div><em>Capital, ${esc(m1)}</em><b class="${x.lchg != null ? 'chgd' : ''}">${ok(x.cap1) ? '₹' + lakh(x.cap1) : '—'}</b></div>` : ''}</div>
+        <div class="fno-t"><div><span class="sym">${esc(x.s)}</span><span class="nm" title="${esc(x.n || '')}">${esc((x.n || '').slice(0, 30))}</span></div><div class="fno-p">${ok(x.p) ? `₹<bdi>${px(x.p)}</bdi>` : NA}${ok(x.chg) ? ` <small class="${x.chg >= 0 ? 'pos' : 'neg'}">${spct(x.chg, 2)}</small>` : ''}${LQ(x.key !== undefined ? x.key : x.s)}</div></div>
+        <div class="fno-g"><div><em>Lot (${esc(m0)})</em><b>${num(x.lot, 0)}</b></div><div><em>Est. notional, 1 lot</em><b>${ok(x.cap) ? '₹' + lakh(x.cap) : '—'}</b></div>${m1 ? `<div><em>Lot (${esc(m1)})</em><b class="${x.lchg != null ? 'chgd' : ''}">${ok(x.lot1) ? num(x.lot1, 0) : '—'}</b></div><div><em>Est. notional, ${esc(m1)}</em><b class="${x.lchg != null ? 'chgd' : ''}">${ok(x.cap1) ? '₹' + lakh(x.cap1) : '—'}</b></div>` : ''}</div>
         ${x.v ? `<div style="margin-top:6px">${toneBadge(x.v.l, x.v.t)}</div>` : ''}</div>`).join('') || '<div class="muted">No match.</div>';
       $$('#fno-rows tr[data-s], #fno-cards .fno-c').forEach((el) => { const f = () => { if (el.dataset.s) go(el.dataset.s); }; el.addEventListener('click', f); el.addEventListener('keydown', (e) => { if (e.key === 'Enter') f(); }); });
       $$('#fno-head th').forEach((th) => { th.classList.toggle('sorted', th.dataset.k === k); th.setAttribute('aria-sort', th.dataset.k === k ? (fnoSt.asc ? 'ascending' : 'descending') : 'none'); });
       $('#fno-count').textContent = `${rows.length} of ${all.length} contracts`;
       fnoSt._rows = rows;
     };
-    const SORTS = [['cap|1', 'Capital: low to high'], ['cap|0', 'Capital: high to low'], ['s|1', 'Name A to Z'], ['p|0', 'Price: high to low'], ['p|1', 'Price: low to high'], ['lot|0', 'Lot size: high to low'], ['chg|0', 'Day change: best first'], ['chg|1', 'Day change: worst first'], ['pos|1', 'Nearest 52-week low'], ['pos|0', 'Nearest 52-week high'], ['mc|0', 'Market cap: largest'], ['pe|1', 'PE: low to high']].concat(m1 ? [['cap1|1', `Capital at ${m1} lot: low to high`], ['lchg|0', 'Lot size changing']] : []);
+    const SORTS = [['cap|1', 'Est. notional: low to high'], ['cap|0', 'Est. notional: high to low'], ['s|1', 'Name A to Z'], ['p|0', 'Price: high to low'], ['p|1', 'Price: low to high'], ['lot|0', 'Lot size: high to low'], ['chg|0', 'Day change: best first'], ['chg|1', 'Day change: worst first'], ['pos|1', 'Nearest 52-week low'], ['pos|0', 'Nearest 52-week high'], ['mc|0', 'Market cap: largest'], ['pe|1', 'PE: low to high']].concat(m1 ? [['cap1|1', `Est. notional at ${m1} lot: low to high`], ['lchg|0', 'Lot size changing']] : []);
     app.innerHTML = `
       <div class="hbar"><h1>F&amp;O stocks</h1>
         <input class="hfind" id="fno-txt" type="text" placeholder="Filter by name or symbol…" value="${esc(fnoSt.txt)}" aria-label="Filter">
         <label class="fno-sort">Sort<select id="fno-sort">${SORTS.map(([v, t]) => `<option value="${v}" ${v === fnoSt.sort + '|' + (fnoSt.asc ? 1 : 0) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
         <span class="sp"></span><button class="hbtn" id="fno-csv">Download CSV</button></div>
-      <p class="muted small" style="margin:0 0 10px">${toneBadge(F.seed ? 'Stale' : F.stale ? 'Stale' : 'End of day', F.seed || F.stale ? 'bear' : 'neutral')} <span class="tag tag-fact">Observed</span> Lot sizes: ${esc(F.source)}, read ${esc(F.asOf)}${F.stale ? ' (today’s read failed, so this is the last good copy)' : ''}. Prices: closing prices of ${esc(pd || '—')} (Yahoo Finance). <span class="tag tag-calc">Calculated</span> Capital for 1 lot = lot size × closing price. Both are re-read at every daily refresh, so a lot revision or price change shows up by itself.${m1 ? ` ${changing ? `<b>${changing} contract${changing > 1 ? 's' : ''}</b> change lot size from ${esc(m1)} (highlighted).` : `No lot size changes from ${esc(m1)}.`}` : ''}</p>
+      <p class="muted small" style="margin:0 0 10px">${toneBadge(F.seed ? 'Stale' : F.stale ? 'Stale' : 'End of day', F.seed || F.stale ? 'bear' : 'neutral')} <span class="tag tag-fact">Observed</span> Lot sizes: ${esc(F.source)}, read ${esc(F.asOf)}${F.stale ? ' (today’s read failed, so this is the last good copy)' : ''}. Prices: closing prices of ${esc(pd || '—')} (Yahoo Finance). <span class="tag tag-calc">Calculated</span> Estimated notional at underlying close = lot size × the closing price of the share (the cash-market close, not the futures price). Both are re-read at every daily refresh, so a lot revision or price change shows up by itself.${m1 ? ` ${changing ? `<b>${changing} contract${changing > 1 ? 's' : ''}</b> change lot size from ${esc(m1)} (highlighted).` : `No lot size changes from ${esc(m1)}.`}` : ''}</p>
       <div class="tbar"><span id="fno-count" class="muted"></span></div>
       <div class="tablewrap fno-table"><table class="scr"><thead><tr id="fno-head">${cols.map(([k, t, n], i) => `<th data-k="${k}" class="${n ? 'n' : ''} ${i === 0 ? 'fx' : ''}" tabindex="0">${esc(t)}</th>`).join('')}</tr></thead><tbody id="fno-rows"></tbody></table></div>
       <div id="fno-cards" class="fno-cards"></div>
-      <div class="note">“Capital for 1 lot” is the full value of one contract. It is not the margin your broker blocks: futures margin is set daily by the exchange and your broker and is <b>unavailable here</b> (no verified source), and buying an option costs its premium × lot size. Check the margin in your broker’s calculator before trading. Stocks newly added to F&amp;O appear once NSE lists them in its lot file. Research tool only. Not investment advice. No return or profit is guaranteed. Always verify data and use your own judgment.</div>`;
+      <div class="note">“Estimated notional” is the full value one contract represents at the share’s last closing price. It is three different things from what you pay: <b>margin</b> (the amount blocked for a futures position or for selling an option; set daily by the exchange and your broker; <b>unavailable here</b>, no verified source), <b>premium</b> (what buying an option costs: premium × lot size; not shown here) and the <b>futures price</b> (which differs from the share price). It is not “capital required”. Check the margin in your broker’s calculator before trading. Stocks newly added to F&amp;O appear once NSE lists them in its lot file. Research tool only. Not investment advice. No return or profit is guaranteed. Always verify data and use your own judgment.</div>`;
     $('#fno-txt').addEventListener('input', (e) => { fnoSt.txt = e.target.value; draw(); });
     $('#fno-sort').addEventListener('change', (e) => { const [k, a] = e.target.value.split('|'); fnoSt.sort = k; fnoSt.asc = a === '1'; draw(); });
     $$('#fno-head th').forEach((th) => { const f = () => { const k = th.dataset.k; if (fnoSt.sort === k) fnoSt.asc = !fnoSt.asc; else { fnoSt.sort = k; fnoSt.asc = ['s', 'cap', 'cap1', 'vl'].includes(k); } const o = $('#fno-sort'); o.value = k + '|' + (fnoSt.asc ? 1 : 0); draw(); }; th.addEventListener('click', f); th.addEventListener('keydown', (e) => { if (e.key === 'Enter') f(); }); });
     $('#fno-csv').addEventListener('click', () => {
-      const head = ['Symbol', 'Name', `Lot size ${m0}`, 'Close price', 'Day change %', 'Capital for 1 lot', m1 ? `Lot size ${m1}` : '', m1 ? `Capital at ${m1} lot` : '', '52w low', '52w high', 'PE', 'Market cap Rs Cr', 'Research status', 'Price date', 'Lot file read'];
+      const head = ['Symbol', 'Name', `Lot size ${m0}`, 'Close price (underlying share)', 'Day change at close %', 'Estimated notional at underlying close, 1 lot', m1 ? `Lot size ${m1}` : '', m1 ? `Estimated notional at underlying close, ${m1} lot` : '', '52w low', '52w high', 'PE', 'Market cap Rs Cr', 'Research status', 'Price date', 'Lot file read'];
       const lines = (fnoSt._rows || []).map((x) => [x.s, x.n, x.lot, x.p, ok(x.chg) ? (x.chg * 100).toFixed(2) : '', ok(x.cap) ? Math.round(x.cap) : '', m1 ? x.lot1 : '', m1 && ok(x.cap1) ? Math.round(x.cap1) : '', x.l52, x.h52, x.pe, x.mc, x.vl, x.d, F.asOf].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([[head.map((h) => `"${h}"`).join(','), ...lines].join('\n')], { type: 'text/csv' })); a.download = `wavefolio-fno-${F.asOf}.csv`; a.click();
     });
@@ -571,12 +603,13 @@
       const shown = rows.slice(0, 240);
       $('#vc-cards').innerHTML = shown.map((x) => { const v = x.vc;
         return `<div class="fno-c vc-c" data-s="${esc(x.s)}" tabindex="0">
-        <div class="fno-t"><div><span class="sym">${esc(x.s)}</span><span class="nm" title="${esc(x.n || '')}">${esc((x.n || '').slice(0, 30))}</span></div><div class="fno-p">${ok(x.p) ? `₹<bdi${LP(x.key !== undefined ? x.key : x.s)}>${fmt(x.p)}</bdi>` : NA}${ok(x.chg) ? ` <small${LC(x.key !== undefined ? x.key : x.s)} class="${x.chg >= 0 ? 'pos' : 'neg'}">${spct(x.chg, 2)}</small>` : ''}</div></div>
+        <div class="fno-t"><div><span class="sym">${esc(x.s)}</span><span class="nm" title="${esc(x.n || '')}">${esc((x.n || '').slice(0, 30))}</span></div><div class="fno-p">${ok(x.p) ? `₹<bdi>${px(x.p)}</bdi>` : NA}${ok(x.chg) ? ` <small class="${x.chg >= 0 ? 'pos' : 'neg'}">${spct(x.chg, 2)}</small>` : ''}${LQ(x.key !== undefined ? x.key : x.s)}</div></div>
         <div class="vc-b">${v ? toneBadge(vcState[v.st] || v.st, !x.tt.a ? 'neutral' : v.st === 'PIV' || v.st === 'BO' ? 'bull' : v.st === 'EXT' || v.st === 'BOW' ? 'watch' : 'neutral') : toneBadge('No base yet', 'neutral')}${x.tt.a ? '<span class="tag tag-calc">Stage 2</span>' : '<span class="tag tag-fact">Not Stage 2</span>'}${v ? vcFlags(v.fl) : ''}</div>
         <div class="fno-g">
           <div><em>Trend template</em><b>${x.tt.p} of ${x.tt.o}</b></div><div><em>Strength rank</em><b>${ok(x.rs) ? x.rs : '—'}</b></div>
-          ${v ? `<div><em>Base</em><b title="weeks, deepest / last pullback %, number of pullbacks">${esc(v.fp)}</b></div><div><em>Pullbacks</em><b>${v.dp.map((d) => Math.round(d) + '%').join(' → ')}</b></div>
-          <div><em>Pivot</em><b>₹${fmt(v.pv)} <small class="dim">${spct(v.ds, 1)}</small></b></div><div><em>Last low · risk</em><b>₹${fmt(v.sp)} <small class="${v.rk > 0.08 ? 'neg' : 'dim'}">${pct(v.rk, 1)}</small></b></div>
+          ${v ? `<div><em>Base</em><b>${esc(vcRead(v.fp))}</b></div><div><em>Pullbacks</em><b>${v.dp.map((d) => Math.round(d) + '%').join(' → ')}</b></div>
+          <div><em>Pivot <small class="dim">(close vs pivot)</small></em><b>₹${fmt(v.pv)} <small class="dim">${spct(v.ds, 1)}</small></b></div><div><em>Last low <small class="dim">(pivot to low)</small></em><b>₹${fmt(v.sp)} <small class="${v.rk > 0.08 ? 'neg' : 'dim'}">${pct(v.rk, 1)}</small></b></div>
+          <div class="vc-x"><em>Close to last low</em><b>${ok(x.p) && v.sp > 0 ? (x.p >= v.sp ? pct(1 - v.sp / x.p, 1) + ' above it' : pct(v.sp / x.p - 1, 1) + ' below it: the base has failed on a closing basis') : '—'}</b></div><div class="vc-x"><em>Base code</em><b>${esc(v.fp)}</b></div>
           <div><em>Volume, 10d vs 50d</em><b>${ok(v.dry) ? Math.round(v.dry * 100) + '%' : '—'}${ok(v.bv) ? ` <small class="dim">breakout ${num(v.bv, 1)}×</small>` : ''}</b></div><div><em>Quality</em><b>${v.q} of 5</b></div>` : ''}
         </div></div>`; }).join('') || '<div class="muted" style="padding:18px 4px">No stock fits this view today.</div>';
       if (rows.length > shown.length) $('#vc-cards').insertAdjacentHTML('beforeend', `<div class="muted small" style="padding:10px 4px">Showing the first ${shown.length} of ${rows.length}. Use the filter box to narrow the list.</div>`);
@@ -590,10 +623,11 @@
       <div class="lens" id="vc-lens"></div>
       <div class="note" id="vc-what" style="margin:0 0 10px"></div>
       <div class="tbar"><span id="vc-count" class="muted"></span></div>
+      <p class="dim small vc-leg" id="vc-leg"><b>Reading a card.</b> <b>Base code</b> such as “14W 22/4 3T” means a base 14 weeks long, deepest pullback 22%, last pullback 4%, 3 pullbacks (T = tightenings). <b>Pivot</b> is the high of the last pullback; the small figure is how far the last close is from it (minus = still below). <b>Last low</b> is where the pattern fails; the small figure is the distance from the <b>pivot</b> down to that low, which is the risk for someone who buys at the pivot, not from today’s close. <b>Close to last low</b> is measured from the last close, so it can be much smaller when the close sits near the low. ${num(all.length, 0)} stocks are checked here because the trend template needs at least 222 daily candles: <a href="#/sources">why page totals differ</a>.</p>
       <div id="vc-cards" class="vc-cards"></div>
       <details class="note" style="margin-top:14px"><summary><b>How this page works</b></summary>
         <p><b>1. Trend first (Stage 2).</b> Eight checks for an established uptrend: price above its 150-day and 200-day averages; 150-day above 200-day; 200-day rising for a month or more; 50-day above both; price above the 50-day; at least 30% above the 52-week low; within 25% of the 52-week high; strength rank 70 or higher.</p>
-        <p><b>2. Then the base.</b> From the highest high of the last 65 weeks, each pullback must be smaller than the one before and hold a higher low. Two to six pullbacks, the deepest between 8% and 50%, the last under 10%. One tight range of 10% or less lasting five weeks also counts. The <b>pivot</b> is the high of the last pullback; the <b>last low</b> is where the pattern fails. The base code reads weeks, deepest / last pullback, number of pullbacks: “14W 22/4 3T”.</p>
+        <p><b>2. Then the base.</b> From the highest high of the last 65 weeks, each pullback must be smaller than the one before and hold a higher low. Two to six pullbacks, the deepest between 8% and 50%, the last under 10%. One tight range of 10% or less lasting five weeks also counts. The <b>pivot</b> is the high of the last pullback; the <b>last low</b> is where the pattern fails. The base code reads weeks, deepest / last pullback, number of pullbacks: “14W 22/4 3T”. The risk figure beside the last low is measured from the pivot (1 − last low ÷ pivot). A close that is already near the last low has a small distance to failure but is also far from the pivot: both figures are shown so neither is mistaken for the other.</p>
         <p><b>3. Volume.</b> Volume should shrink as the pullbacks tighten and expand on the breakout day (1.4 times the 50-day average or more here).</p>
         <p><b>4. Cautions shown on a card.</b> “Under 200-day”: price closed below its 200-day average inside the base. “Fast right side”: price came back up much faster than it fell, with little time to tighten. “Loose”: many pullbacks plus a dip under the 200-day, the look of a late-stage base. “Weaker than market”: the deepest pullback was over three times the Nifty 50’s fall in the same weeks. “Squat”: the breakout day closed in the lower half of its range. “Below 20-day”: a close under the 20-day average after the breakout.</p>
         <p><b>5. Separate from the wave count.</b> This page uses only the rules above. The NEoWave count and its research verdict are a different method and stay on the Screener and on each stock page.</p>
@@ -605,6 +639,8 @@
     fbar(vcpSt, VXK.concat(VUK), draw, VX);
     draw();
   }
+  // "14W 22/4 3T" in words: 14 weeks long, deepest pullback 22%, last pullback 4%, 3 pullbacks
+  const vcRead = (fp) => { const m = /^(\d+)W\s+(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)\s+(\d+)T$/.exec(fp || ''); return m ? `${m[1]} wk, ${m[4]} pullback${m[4] === '1' ? '' : 's'}` : (fp || '—'); };
   const vcFlags = (fl) => [['U', 'Under 200-day'], ['T', 'Fast right side'], ['L', 'Loose'], ['X', 'Weaker than market'], ['S', 'Squat'], ['V', 'Below 20-day'], ['F', 'Flat base']].filter(([k]) => (fl || '').includes(k)).map(([k, t]) => `<span class="tag ${k === 'F' ? 'tag-fact' : 'tag-warn'}">${t}</span>`).join('');
   let wsWant = null, vcpChart = null; // section to open on the next stock page (set when a stock is opened from the VCP tab)
   // The VCP section of a stock page: daily candles with the base, each pullback and its depth, the pivot, the last low,
@@ -823,7 +859,7 @@
         return `<div class="card tpc" data-s="${esc(u.s)}" tabindex="0" role="link" aria-label="Open ${esc(u.s)}">
           <div class="tp-top"><span class="tp-rk">${i + 1}</span><div class="tp-id"><span class="sym">${esc(u.s)}</span><span class="sc-nm">${esc(u.n || '')}</span></div><div class="tp-sc" title="Setup score, 0 to 100"><b class="qs q${x.t >= 75 ? 4 : x.t >= 55 ? 3 : x.t >= 35 ? 2 : 1}">${x.t}</b><span class="dim small">score</span></div></div>
           <div class="tp-b">${toneBadge(u.v.l, u.v.t)} ${waveBadge(x.w)} <span class="tag tag-fact">${WFS.TFN[x.tf]} chart</span> <span class="tag ${x.cf === 'L' ? 'tag-warn' : 'tag-fact'}">${CFN[x.cf] || 'Unknown'} confidence</span> ${cohBadge(u)} ${liqBadge(u)}${u.vc && u.tt && u.tt.a ? ' <span class="tag tag-calc">VCP base</span>' : ''}</div>
-          <div class="tp-lv">${[['Price', `<bdi${LP(u.s)}>${fmt(u.p)}</bdi>`, ''], [s1 ? 'Invalidation' : 'Invalidation (above)', x.lv ? fmt(x.inv) : '—', x.lv ? spct((x.inv - u.p) / u.p) : 'no valid level'], ['Target 1', x.lv ? fmt(x.t1) : '—', x.lv ? spct((x.t1 - u.p) / u.p) : ''], ['Reward to risk', ok(x.rr) ? num(x.rr, 1) : '—', '']].map(([l, v, d]) => `<div><span>${l}</span><b>${v}</b>${d ? `<i class="small dim">${d}</i>` : ''}</div>`).join('')}</div>
+          <div class="tp-lv">${[['Close ' + dShort(u.d), px(u.p), LQ(u.s)], [s1 ? 'Invalidation' : 'Invalidation (above)', x.lv ? fmt(x.inv) : '—', x.lv ? spct((x.inv - u.p) / u.p) + ' from close ' + LD(u.s, x.inv, 'lp') : 'no valid level'], ['Target 1', x.lv ? fmt(x.t1) : '—', x.lv ? spct((x.t1 - u.p) / u.p) + ' from close ' + LD(u.s, x.t1, 'lp') : ''], ['Reward to risk', ok(x.rr) ? num(x.rr, 1) : '—', '']].map(([l, v, d]) => `<div><span>${l}</span><b>${v}</b>${d ? `<i class="small dim">${d}</i>` : ''}</div>`).join('')}</div>
           <div class="tp-parts">${WFS.PARTS.filter(([k]) => x.c[k] != null).map(([k, l, m]) => `<div title="${esc(l)}: ${x.c[k]} of ${m}"><span>${l}</span><div class="hb"><i class="q${x.c[k] / m >= 0.75 ? 4 : x.c[k] / m >= 0.5 ? 3 : x.c[k] / m >= 0.25 ? 2 : 1}" style="width:${Math.round(x.c[k] / m * 100)}%"></i></div><b>${x.c[k]}/${m}</b></div>`).join('')}</div>
           ${x.w.pn ? `<div class="small muted">${esc(x.w.pn)}${x.w.wl ? ' · now in ' + esc(x.w.wl) : ''}${x.w.cs ? ' · ' + esc(x.w.cs) : ''}</div>` : ''}${evid(u)}</div>`; }).join('') || '<div class="note">No setup matches these filters. Loosen them, or check again after the next 3:45 PM refresh.</div>';
       $$('#tp-list .tpc').forEach((c) => { c.addEventListener('click', () => go(c.dataset.s)); c.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.target.closest('[data-star]')) go(c.dataset.s); }); });
@@ -902,7 +938,7 @@
       $('#em-list').innerHTML = top.map((it, k) => { const { u, x, w, sc, conf } = it, st = EM.STATES[x.st];
         return `<details class="em-r"><summary>
           <div class="em-h"><span class="em-k">${k + 1}</span><div class="em-n"><span class="sym">${esc(u.s)}</span><span class="nm">${esc((u.n || '').slice(0, 34))}</span></div>
-            <div class="em-p">₹<bdi${LP(u.s)}>${fmt(u.p)}</bdi>${ok(u.chg) ? ` <small${LC(u.s)} class="${u.chg >= 0 ? 'pos' : 'neg'}">${spct(u.chg, 2)}</small>` : ''}</div></div>
+            <div class="em-p">₹<bdi>${px(u.p)}</bdi>${ok(u.chg) ? ` <small class="${u.chg >= 0 ? 'pos' : 'neg'}">${spct(u.chg, 2)}</small>` : ''}${LQ(u.s)}</div></div>
           <div class="em-b">${toneBadge(st[0].replace('EMA', emaName(x)), st[1])}${toneBadge(it.cls[0], it.cls[1])}${conf.label ? `<span class="tag tag-inf">${esc(conf.label)}</span>` : ''}${cohBadge(u)}${liqBadge(u)}</div>
           <div class="em-g"><div><em>${esc(emaName(x))}</em><b>₹${fmt(x.ema)}</b></div><div><em>Distance</em><b class="${x.dist >= 0 ? 'pos' : 'neg'}">${x.dist >= 0 ? '+' : ''}${num(x.dist, 2)}%</b></div><div><em>ATR distance</em><b>${num(x.atrd, 2)}</b></div>
             <div><em>EMA slope</em><b>${slopeW(x)}</b></div><div><em>Since last touch</em><b>${x.since == null ? '—' : x.since === 0 ? 'touching now' : x.since + ' ' + EM.TFU[x.tf] + (x.since > 1 ? 's' : '')}</b></div>
@@ -1047,11 +1083,14 @@
     $$('[data-clr]', el).forEach((b) => b.addEventListener('click', () => { scr.f.preset = ''; screenerPage(wlOnly); }));
   }
   function downloadCSV(rows) {
-    const head = ['Symbol', 'Company', 'Price', 'Day change %', 'Market cap (Rs Cr)', 'PE', 'PB', 'ROE %', 'ROCE %', 'Debt/Equity', 'Sales 3y %', 'Profit 3y %', 'Quality score', 'Daily wave', 'Weekly wave', 'Monthly wave', 'Research status', 'Trigger', 'Invalidation', 'Target 1', 'R/R', 'Data date'];
+    const head = ['Symbol', 'Company', 'Close', 'Close date', 'Day change at close %', 'Latest quote', 'Quote change %', 'Quote last trade (IST)', 'Quote mode', 'Market cap (Rs Cr)', 'PE', 'PB', 'ROE %', 'ROCE %', 'Debt/Equity', 'Sales 3y %', 'Profit 3y %', 'Quality score', 'Daily wave', 'Weekly wave', 'Monthly wave', 'Research status', 'Trigger', 'Invalidation', 'Target 1', 'R/R', 'Data date'];
+    const now = Date.now(); let held = 0;
     const p = (v) => (ok(v) ? (v * 100).toFixed(2) : ''), w = (x) => (x ? `${x.pn || x.l} (${x.dr || ''}, ${x.cs || ''})` : '');
-    const lines = rows.map((x) => { const s = selW(x) || {}; return [x.s, x.n, x.p, p(x.chg), x.mc, x.pe, x.pb, p(x.roe), p(x.roce), x.de, p(x.sg), p(x.pg), x.q, w(x.wd), w(x.ww), w(x.wm), x.v ? x.v.l : '', s.tr, s.inv, s.t1, s.rr, x.d].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','); });
+    const lines = rows.map((x) => { const s = selW(x) || {}; const q = pxMode === 'close' ? null : LIVE.get(x.s), qm = q ? WQ.mode(q, now) : null; if (q) held++; return [x.s, x.n, x.p, x.d, p(x.chg), q ? q.p : '', q ? p(q.chg) : '', q && ok(q.t) ? WQ.istDay(q.t) + ' ' + WQ.clock(q.t, true) : '', qm ? qm.short : '', x.mc, x.pe, x.pb, p(x.roe), p(x.roce), x.de, p(x.sg), p(x.pg), x.q, w(x.wd), w(x.ww), w(x.wm), x.v ? x.v.l : '', s.tr, s.inv, s.t1, s.rr, x.d].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','); });
     const qv = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`, act = Object.keys(scr.cf).map((k) => CF.core.describe(SF[k], scr.cf[k])), pr = PRESETS.find((q) => q.id === scr.f.preset);
-    const meta = [['WaveFolio screen'], ['Data as of', universe.built || ''], ['Wave columns use the chart', { wd: 'Daily', ww: 'Weekly', wm: 'Monthly' }[scr.f.tf]], ['Default', scr.f.pe0 ? 'Profitable only (PE > 0)' : 'All listed stocks'], ['Scan', pr ? pr.t : 'None'], ['Filters (all must hold)', act.length ? act.join(' AND ') : 'None'], ['Rows', rows.length], ['Units', 'Percentages in percent; market cap in INR crore. Blank = unavailable, never zero.'], []].map((m) => m.map(qv).join(',')).join('\n');
+    const older = rows.filter((x) => x.d && closeDay() && x.d < closeDay()).length;
+    const meta = [['WaveFolio screen'], ['Price basis', 'Settled close. Rows are matched, ordered and counted on the Close column only.'], ['Close date (list cutoff)', closeDay() || ''], ['Rows with an older close date', older], ['List built (IST)', universe.built ? WQ.istDay(Date.parse(universe.built)) + ' ' + WQ.clock(Date.parse(universe.built), true) : ''], ['Exported (IST)', WQ.istDay(now) + ' ' + WQ.clock(now, true)],
+      ['Latest quote coverage', pxMode === 'close' ? 'Switched off' : `${held} of ${rows.length} rows (quotes are held only for rows that were on screen; blank = not held, never zero)`], ['Latest quotes read (IST)', held && live.at ? WQ.clock(live.at, true) : ''], ['Quote source', 'Yahoo Finance quote feed; it can lag the exchange and is not an exchange feed'], ['Wave columns use the chart', { wd: 'Daily', ww: 'Weekly', wm: 'Monthly' }[scr.f.tf]], ['Default', scr.f.pe0 ? 'Profitable only (PE > 0)' : 'All listed stocks'], ['Scan', pr ? pr.t : 'None'], ['Filters (all must hold)', act.length ? act.join(' AND ') : 'None'], ['Rows', rows.length], ['Units', 'Percentages in percent; market cap in INR crore. Blank = unavailable, never zero.'], []].map((m) => m.map(qv).join(',')).join('\n');
     const blob = new Blob(['\ufeff' + meta + '\n' + head.join(',') + '\n' + lines.join('\n')], { type: 'text/csv' }), a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = `wavefolio-screen-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
@@ -1063,7 +1102,7 @@
       if (sym && a.sym !== sym) return;
       const px = sym ? price : uniMap.get(a.sym)?.p, when = sym ? asOf : (universe.built ? Date.parse(universe.built) : null);
       if (!ok(px)) return;
-      a.lastPrice = px; a.checked = when || Date.now();
+      a.lastPrice = px; a.checked = when || Date.now(); a.ran = Date.now(); a.src = sym ? 'page' : 'list'; a.srcDay = sym ? null : (uniMap.get(a.sym) || {}).d || null;
       if (a.status === 'pending') {
         const hit = a.type === 'above' ? px >= a.level : a.type === 'below' ? px <= a.level : Math.abs(px / a.level - 1) <= 0.03;
         if (hit) { a.status = 'fired'; a.firedAt = a.checked; a.firedPrice = px; changed = true; }
@@ -1077,13 +1116,14 @@
   async function alertsPage() {
     await uniReady; evalAlerts();
     const rows = alerts.slice().sort((a, b) => (a.status === 'fired' ? 0 : 1) - (b.status === 'fired' ? 0 : 1) || b.created - a.created);
-    app.innerHTML = `<div class="hero"><div><h1>Alerts</h1><p>Price alerts you created on stock pages. They are stored in this browser and checked whenever you open WaveFolio. There are no push notifications or emails.</p></div></div>
-      ${rows.length ? `<div class="tablewrap"><table><thead><tr><th>Stock</th><th>Condition</th><th>Why</th><th>Status</th><th class="n">Last price checked</th><th>Checked</th><th>Created</th><th></th></tr></thead><tbody>
+    app.innerHTML = `<div class="hero"><div><h1>Alerts</h1><p>Price levels you saved on stock pages. They live in this browser only and are checked only while WaveFolio is open in it. Nothing is sent: no push notification, email or message, and nothing runs when the site is closed.</p></div></div>
+      ${rows.length ? `<div class="tablewrap"><table><thead><tr><th>Stock</th><th>Condition</th><th>Why</th><th>Status</th><th class="n">Price it was checked against</th><th>Check last ran</th><th>Created</th><th></th></tr></thead><tbody>
       ${rows.map((a) => `<tr><td><a href="#/s/${encodeURIComponent(a.sym)}"><b class="mono">${esc(a.sym)}</b></a></td><td>${alertText(a)}</td><td class="muted">${esc(a.label)}</td>
         <td>${toneBadge(a.status === 'fired' ? 'Fired' : a.status === 'stale' ? 'Stale' : 'Pending', a.status === 'fired' ? 'buy' : a.status === 'stale' ? 'neutral' : 'watch')}${a.status === 'fired' ? ` <span class="dim small">at ₹${fmt(a.firedPrice)}</span>` : ''}</td>
-        <td class="n">${ok(a.lastPrice) ? '₹' + fmt(a.lastPrice) : '—'}</td><td class="muted">${dt(a.checked, true)}</td><td class="muted">${dt(a.created)}</td><td><button class="btn" data-del="${a.id}">Remove</button></td></tr>`).join('')}
+        <td class="n">${ok(a.lastPrice) ? '₹' + fmt(a.lastPrice) : '—'}<span class="dim small al-src">${a.src === 'page' ? 'last settled close on the stock page' : a.srcDay ? 'close of ' + dShort(a.srcDay) + ' (list)' : 'closing price from the list'}</span></td><td class="muted">${a.ran ? dt(a.ran, true) : a.checked ? dt(a.checked, true) : 'Not yet'}</td><td class="muted">${dt(a.created)}</td><td><button class="btn" data-del="${a.id}">Remove</button></td></tr>`).join('')}
       </tbody></table></div>` : '<div class="note">No alerts yet. Open a stock and press “Create alert”.</div>'}
-      <div class="note"><b>Source:</b> the screener list price (as of ${universe.built ? dt(universe.built, true) : '—'}), or the fresh quote when you open that stock’s page. <b>Pending</b> = not reached. <b>Fired</b> = condition met at the last check. <b>Stale</b> = pending for more than 45 days.<br>
+      <div class="note warn" id="al-honest"><b>What these alerts can and cannot do.</b> A check runs only when this browser opens WaveFolio: the list’s closing price (list built ${universe.built ? dt(universe.built, true) : '—'}) is compared with your level, and again with the last settled close when you open that stock’s page. Intraday quotes, day highs and day lows are <b>not</b> evaluated. So a level that was touched during a session and closed back on the other side, or was reached on a day you did not open the site and then reversed, <b>can be missed</b>. “Pending” means “not reached at any close this browser has checked”, not “never reached”. Do not rely on this page to watch a level.</div>
+      <div class="note"><b>Pending</b> = not reached at a checked close. <b>Fired</b> = condition met at the close shown. <b>Stale</b> = pending for more than 45 days.<br>
       <b>Not available yet</b> (they need a server that runs when the site is closed, and verified news feeds): alerts on wave-count changes, timeframe-alignment changes, earnings, concalls, order-book updates, score changes and PE thresholds.</div>`;
     alerts.forEach((a) => { if (a.status === 'fired') a.seen = true; }); saveAlerts();
     $$('[data-del]').forEach((b) => b.addEventListener('click', () => { alerts = alerts.filter((a) => a.id !== b.dataset.del); saveAlerts(); alertsPage(); }));
@@ -1106,14 +1146,14 @@
   function stockEma(A) { const ch = {}; TFS.forEach((tf, i) => { const c = A.charts[i]; ch[tf] = c && !c.error ? c.bars : []; }); return EM.all(ch); }
   function stockAdv(A) { const b = ((A.charts[0] || {}).bars || []).slice(-20).filter((x) => x.v > 0); return b.length >= 10 ? b.reduce((m, x) => m + x.c * x.v, 0) / b.length / 1e7 : null; }
   // nearest average on each timeframe, one short line each
-  function emaLines(em) {
+  function emaLines(em, sym) {
     return TFS.map((tf) => { const a = em[tf].filter((x) => x.ok).sort((p, q) => p.atrd - q.atrd)[0]; if (!a) return `<div><em>${EM.TFN[tf]}</em><b class="dim">Insufficient data</b></div>`;
-      return `<div><em>${EM.TFN[tf]} · nearest EMA ${a.n}</em><b>${num(a.atrd, 2)} ATR ${a.dist >= 0 ? 'above' : 'below'}, ${slopeW(a)}</b><span class="dim small">${esc(EM.STATES[a.st][0])}</span></div>`; }).join('');
+      return `<div><em>${EM.TFN[tf]} · nearest EMA ${a.n}</em><b>${num(a.atrd, 2)} ATR ${a.dist >= 0 ? 'above' : 'below'} at the close (${a.dist >= 0 ? '+' : ''}${num(a.dist, 2)}%), ${slopeW(a)}</b><span class="dim small">${esc(EM.STATES[a.st][0])}${sym ? ' ' + LD(sym, a.ema, 'pl') : ''}</span></div>`; }).join('');
   }
   function renderWorkspace(sym, A, u, daily, isIdx, kind) {
     const em = stockEma(A), conf = EM.confluence(em), adv = isIdx && kind !== 'etf' ? null : stockAdv(A), lq = EM.liq(adv), ci = EM.cohort(u.mc), o = A.overall;
     const src = A.res[o.from] || TFS.map((t) => A.res[t]).find((r) => !r.error), p = src && src.primary, lv = p && p.check && p.check.ok ? p.levels : {};
-    const fr = freshness(daily), nb = TFS.map((t, i) => { const ch = A.charts[i], qy = ch && ch.quality; return `${NW.TF[t].name} ${ch && ch.bars ? ch.bars.length : 0}${qy && qy.rebuilt ? ' (' + (/daily/.test(qy.basis) ? 'rebuilt from daily' : /approx/.test(qy.basis) ? 'approximate' : 'merged') + ')' : ''}${qy && qy.check && !qy.check.ok ? ' ⚠' : ''}`; }).join(' · ');
+    const fr = freshness(daily, kind, isIdx), nb = TFS.map((t, i) => { const ch = A.charts[i], qy = ch && ch.quality; return `${NW.TF[t].name} ${ch && ch.bars ? ch.bars.length : 0}${qy && qy.rebuilt ? ' (' + (/daily/.test(qy.basis) ? 'rebuilt from daily' : /approx/.test(qy.basis) ? 'approximate' : 'merged') + ')' : ''}${qy && qy.check && !qy.check.ok ? ' ⚠' : ''}`; }).join(' · ');
     const F = (l, v, cls = '') => `<div class="${cls}"><em>${l}</em><b>${v}</b></div>`;
     const facts = [
       F('NSE symbol', esc(sym)), F('Sector', `<span class="js-sec">${isIdx ? 'Not applicable' : NA}</span>`), F('Industry', `<span class="js-ind">${isIdx ? 'Not applicable' : NA}</span>`),
@@ -1121,7 +1161,7 @@
       F('Liquidity', ok(adv) ? `${lq.label} <span class="dim small">₹${num(adv, adv < 10 ? 2 : 0)} Cr/day</span>` : isIdx ? 'Not applicable' : NA), F('Data quality', `${esc(fr.k)} <span class="dim small">candles: ${nb}</span>`),
     ].join('');
     const hf = $('#wsfacts'); if (hf) hf.innerHTML = facts;
-    const es = $('#emastrip'); if (es) es.innerHTML = `<div class="ws-el"><span class="eyebrow">EMA status</span>${conf.label ? `<span class="tag tag-inf">${esc(conf.label)}</span>` : '<span class="dim small">price is not near any of the 12 averages</span>'}</div><div class="ws-eg">${emaLines(em)}</div>`;
+    const es = $('#emastrip'); if (es) es.innerHTML = `<div class="ws-el"><span class="eyebrow">EMA status</span>${conf.label ? `<span class="tag tag-inf">${esc(conf.label)}</span>` : '<span class="dim small">price is not near any of the 12 averages</span>'}</div><div class="ws-eg">${emaLines(em, sym)}</div>`;
     const mon = (o.change || []).slice(0, 4);
     const ov = $('#ovc'); if (ov) ov.innerHTML = `<h3>Overview</h3>
       <div class="ws-facts ws-of">${facts}</div>
@@ -1138,13 +1178,13 @@
       </div>`;
     // EMA Radar section for this stock
     const ec = $('#emac'); if (ec) {
-      const row = (x) => (!x.ok ? `<tr><td>EMA ${x.n || ''}</td><td colspan="6" class="dim">Insufficient data${x.need ? ` (needs ${x.need} candles, has ${x.have})` : ''}</td></tr>`
-        : `<tr><td><b>EMA ${x.n}</b></td><td class="n">${fmt(x.ema)}</td><td class="n ${x.dist >= 0 ? 'pos' : 'neg'}">${x.dist >= 0 ? '+' : ''}${num(x.dist, 2)}%</td><td class="n">${num(x.atrd, 2)}</td><td>${slopeW(x)}</td><td>${toneBadge(EM.STATES[x.st][0], EM.STATES[x.st][1])}</td><td>${x.touches ? `${x.touches}: held ${x.held}, gave way ${x.gave}` : 'none'}${x.since != null ? ` <span class="dim small">last ${x.since === 0 ? 'now' : x.since + ' ago'}</span>` : ''}</td></tr>`);
+      const row = (x) => (!x.ok ? `<tr><td>EMA ${x.n || ''}</td><td colspan="7" class="dim">Insufficient data${x.need ? ` (needs ${x.need} candles, has ${x.have})` : ''}</td></tr>`
+        : `<tr><td><b>EMA ${x.n}</b></td><td class="n">${fmt(x.ema)}</td><td class="n ${x.dist >= 0 ? 'pos' : 'neg'}">${x.dist >= 0 ? '+' : ''}${num(x.dist, 2)}%</td><td class="n">${LD(sym, x.ema, 'pl')}</td><td class="n">${num(x.atrd, 2)}</td><td>${slopeW(x)}</td><td>${toneBadge(EM.STATES[x.st][0], EM.STATES[x.st][1])}</td><td>${x.touches ? `${x.touches}: held ${x.held}, gave way ${x.gave}` : 'none'}${x.since != null ? ` <span class="dim small">last ${x.since === 0 ? 'now' : x.since + ' ago'}</span>` : ''}</td></tr>`);
       const nearS = conf.near.slice().sort((p2, q2) => p2.atrd - q2.atrd).slice(0, 3);
       ec.innerHTML = `<h3>EMA Radar · ${esc(sym)}</h3>
         <p class="small" style="margin:0 0 8px">${conf.label ? `<span class="tag tag-inf">${esc(conf.label)}</span> ` : ''}${nearS.length ? nearS.map((x) => esc(EM.sentence(x))).join(' ') + ' An average is a potential support or resistance zone, subject to confirmation.' : 'Price is not near any of the twelve averages (default zone: 1.5% or 0.75 ATR).'}</p>
-        ${TFS.map((tf) => `<h4>${EM.TFN[tf]}</h4><div class="tablewrap flat"><table class="scr ema-t"><thead><tr><th>Average</th><th class="n">Value</th><th class="n">Distance %</th><th class="n">ATR distance</th><th>Slope</th><th>State</th><th>Touches, last ${EM.LOOKN[tf]}</th></tr></thead><tbody>${em[tf].map(row).join('')}</tbody></table></div>`).join('')}
-        <p class="dim small" style="margin:8px 0 0"><span class="tag tag-calc">Calculated</span> Distance % = (Close − EMA) ÷ EMA × 100. ATR distance = |Close − EMA| ÷ 14-candle ATR of that timeframe. Calculated in your browser from the candles on this page (${esc(EM.VERSION)}). <a href="#/ema">Open the EMA Radar for all stocks</a></p>`;
+        ${TFS.map((tf) => `<h4>${EM.TFN[tf]}</h4><div class="tablewrap flat"><table class="scr ema-t"><thead><tr><th>Average</th><th class="n">Value</th><th class="n">Close vs EMA</th><th class="n">Latest quote vs EMA</th><th class="n">ATR distance</th><th>Slope</th><th>State</th><th>Touches, last ${EM.LOOKN[tf]}</th></tr></thead><tbody>${em[tf].map(row).join('')}</tbody></table></div>`).join('')}
+        <p class="dim small" style="margin:8px 0 0"><span class="tag tag-calc">Calculated</span> Close vs EMA = (last settled close − EMA) ÷ EMA × 100. Latest quote vs EMA uses the same frozen EMA and the latest quote, when one dated today is held; it is a reference only and does not change the state shown. ATR distance = |Close − EMA| ÷ 14-candle ATR of that timeframe. Calculated in your browser from the candles on this page (${esc(EM.VERSION)}). <a href="#/ema">Open the EMA Radar for all stocks</a></p>`;
     }
     wsSticky();
     return { em, conf, adv };
@@ -1167,7 +1207,7 @@
     el.innerHTML = `<h3>Signal history · ${esc(sym)}</h3>
       <div class="tablewrap flat"><table class="scr"><thead><tr><th>Group</th><th class="n">Signals</th><th class="n">Target first</th><th class="n">Invalidation first</th><th class="n">Pending</th><th>Accuracy</th></tr></thead><tbody>${line('<b>NeoWave research signals</b>', tw)}${byTf}${line('<b>EMA setups</b>', te)}</tbody></table></div>
       <p class="dim small" style="margin:6px 0 12px">One stock rarely has enough resolved signals for a meaningful percentage, so accuracy is quoted only from 20 resolved. Pending signals are not counted as wins or losses. Wave log since ${esc(j.started || '—')}; EMA log since ${esc((j.ema && j.ema.started) || 'the next refresh')}.</p>
-      <h4>NeoWave signals</h4>${W.length ? `<div class="tablewrap flat"><table class="scr"><thead><tr><th>Date</th><th>Setup</th><th class="n">Price</th><th class="n">1 day</th><th class="n">1 week</th><th class="n">1 month</th><th class="n">Since</th><th>Outcome</th><th>Replay</th></tr></thead><tbody>${W.map((r) => `<tr><td class="muted">${esc(r.d)}</td><td>${esc((PK[r.k] || [r.k])[0])}${r.i ? ' <span class="dim small">start cohort</span>' : ''}</td><td class="n">${fmt(r.p)}</td><td class="n"${LP(r.s)}>${ok((uniMap.get(r.s) || {}).p) ? fmt(uniMap.get(r.s).p) : '<span class="dim">—</span>'}</td>${rc(r.r1)}${rc(r.r5)}${rc(r.r21)}${rc(r.rl)}<td>${r.t1 == null ? '<span class="dim">no levels</span>' : out(r)}</td><td><button class="btn sm" data-replay="${esc(r.d)}">Replay</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="na">No research signal has been logged for this stock.</div>'}
+      <h4>NeoWave signals</h4>${W.length ? `<div class="tablewrap flat"><table class="scr"><thead><tr><th>Date</th><th>Setup</th><th class="n">Price</th><th class="n">1 day</th><th class="n">1 week</th><th class="n">1 month</th><th class="n">Since</th><th>Outcome</th><th>Replay</th></tr></thead><tbody>${W.map((r) => `<tr><td class="muted">${esc(r.d)}</td><td>${esc((PK[r.k] || [r.k])[0])}${r.i ? ' <span class="dim small">start cohort</span>' : ''}</td><td class="n">${fmt(r.p)}</td><td class="n">${ok((uniMap.get(r.s) || {}).p) ? fmt(uniMap.get(r.s).p) : '<span class="dim">—</span>'}</td>${rc(r.r1)}${rc(r.r5)}${rc(r.r21)}${rc(r.rl)}<td>${r.t1 == null ? '<span class="dim">no levels</span>' : out(r)}</td><td><button class="btn sm" data-replay="${esc(r.d)}">Replay</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="na">No research signal has been logged for this stock.</div>'}
       <h4 style="margin-top:14px">EMA setups</h4>${E.length ? `<div class="tablewrap flat"><table class="scr"><thead><tr><th>Date</th><th>Setup</th><th class="n">Price</th><th class="n">ATR dist.</th><th class="n">5 days</th><th class="n">21 days</th><th class="n">63 days</th><th class="n">Worst move against</th><th>Outcome</th><th>Replay</th></tr></thead><tbody>${E.map((r) => `<tr><td class="muted">${esc(r.d)}</td><td>${esc(EM.STATES[r.k][0].replace('EMA', TFL[r.tf] + ' EMA ' + r.n))}</td><td class="n">${fmt(r.p)}</td><td class="n">${num(r.ad, 2)}</td>${rc(r.r5)}${rc(r.r21)}${rc(r.r63)}<td class="n neg">${ok(r.dd) ? pct(r.dd, 1) : '—'}</td><td>${out(r)}</td><td><button class="btn sm" data-replay="${esc(r.d)}">Replay</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="na">No EMA setup has been logged for this stock yet. Logging began with the EMA Radar; setups are written from the following refresh onward.</div>'}
       <p class="dim small" style="margin:10px 0 0">Replay redraws the chart using only candles up to the signal date, with today’s engine version. It shows what the data looked like then; it cannot restore an older engine’s exact count.</p>`;
     $$('#sperf [data-replay]').forEach((b) => b.addEventListener('click', () => startReplay(sym, A, b.dataset.replay)));
@@ -1186,12 +1226,34 @@
   // ---------- stock page ----------
   const view = { tf: prefs.tf, scen: 0, ov: Object.assign({ labels: true, swings: true, cloud: false, ma: true, vol: true, fib: true, levels: true }, store.get('overlays', {})), log: null };
   const scenarios = (r) => [r.primary, ...(r.alternates || [])].filter(Boolean);
+  // Does this page (candles fetched now) stand on the same session as the list (snapshot built at the last refresh)?
+  // Each cause gets its own sentence: an older or newer session, a rebuilt day, a changed candle, a different engine.
+  function syncNote(sym, u, daily, A) {
+    const q = daily.quality || {}, pageD = daily.asOf || (daily.lastBar ? WQ.istDay(daily.lastBar) : null), out = [];
+    if ((q.repaired || []).length) out.push(['', `<b>Rebuilt candle.</b> The provider’s daily row for ${q.repaired.map((x) => dShort(x.d)).join(', ')} was empty. It has been rebuilt from that session’s own intraday candles (open, high, low and volume from them; close: ${esc(q.repaired[0].close)}). Nothing was estimated.`]);
+    if ((q.missing || []).length) out.push(['warn', `<b>Missing session.</b> The provider has a dated row with no prices for ${q.missing.map(dShort).join(', ')} and no intraday candles for it, so that session is absent from this chart. Counts and levels here do not include it.`]);
+    if (u && u.d && pageD) {
+      const lv = u.v && u.v.l, same = u.v && u.v.c === A.overall.code;
+      if (pageD < u.d) out.push(['warn', `<b>This page is on older data than the list.</b> Its last accepted candle is ${dShort(pageD)}; the list was calculated on the close of ${dShort(u.d)}${lv ? `, where the verdict was “${esc(lv)}”` : ''}. The provider is not supplying the ${dShort(u.d)} session to this page at the moment. The verdict below is as of ${dShort(pageD)} and is not a current confirmation.`]);
+      else if (pageD > u.d) out.push(['', `<b>This page is one step ahead of the list.</b> It includes the session of ${dShort(pageD)}; the list still shows the close of ${dShort(u.d)}${lv && !same ? ` (verdict there: “${esc(lv)}”)` : ''} and catches up at its next refresh.`]);
+      else if (lv && !same) {
+        const why = [];
+        if (universe.engine && universe.engine !== NW.VERSION) why.push(`the list was built by ${esc(universe.engine)} and this page runs ${esc(NW.VERSION)}`);
+        if (NW.config().duration !== 'baseline') why.push('an experimental duration policy is switched on in this tab');
+        if (ok(u.p) && ok(daily.price) && Math.abs(daily.price / u.p - 1) > 0.0005) why.push(`the provider now gives a different close for ${dShort(u.d)} (${px(daily.price)} here, ${px(u.p)} in the list)`);
+        if (ok(u.nb) && u.nb !== daily.bars.length) why.push(`the daily series differs (${daily.bars.length.toLocaleString('en-IN')} accepted candles here, ${u.nb.toLocaleString('en-IN')} when the list was built)`);
+        if ((q.repaired || []).length) why.push('a candle on this page was rebuilt from intraday candles, so its high, low or close can differ slightly from what the list saw');
+        out.push(['warn', `<b>Same closing date, different verdict.</b> List: “${esc(lv)}”. This page: “${esc(A.overall.label)}”. Both are as of ${dShort(u.d)}. ${why.length ? 'Reason found: ' + why.join('; ') + '.' : 'No difference in engine version, close or candle count was found; the provider has probably revised an earlier candle (high or low) since the list was built.'} Treat the verdict as unsettled until the next refresh.`]);
+      }
+    }
+    return out.map(([c, t]) => `<div class="note ${c} syncn">${t}</div>`).join('');
+  }
   async function stockPage(sym) {
     await uniReady;
     const u = uniMap.get(sym) || { s: sym };
     document.title = `${sym} · WaveFolio`;
     if (u.po) { app.innerHTML = `<div class="about"><div class="shead"><div><h1>${esc(u.n)}</h1><div class="sub">Index${u.g ? ' · ' + esc(u.g) : ''} · <b class="mono">${esc(sym)}</b> · values are index points</div>
-      <div class="price"><bdi${LP(u.s)}>${fmt(u.p)}</bdi>${ok(u.chg) ? `<small${LC(u.s)} class="${u.chg >= 0 ? 'pos' : 'neg'}">${spct(u.chg, 2)}</small>` : ''}</div><div class="sub small">Close of ${esc(u.d || '—')} · Source: Yahoo Finance</div></div></div>
+      <div class="price"><bdi>${px(u.p)}</bdi>${ok(u.chg) ? `<small class="${u.chg >= 0 ? 'pos' : 'neg'}">${spct(u.chg, 2)}</small>` : ''}</div><div class="sub small">Last value of ${esc(u.d || '—')} · Source: Yahoo Finance</div><div class="sub small lqline">${LQ(u.s, 'big')}</div></div></div>
       <div class="note warn"><b>Chart and wave count: ${NA}.</b> Yahoo Finance gives this index a current value but no price history, so there is nothing to count waves on. No chart is drawn rather than an estimated one. <a href="#/indices">Back to all indices</a></div></div>`; return; }
     app.innerHTML = `<div class="loading">Analysing ${esc(sym)} on daily, weekly and monthly charts…</div>`;
     let A;
@@ -1202,18 +1264,19 @@
     view.tf = TFS.includes(prefs.tf) && !A.res[prefs.tf].error ? prefs.tf : TFS.find((t) => !A.res[t].error) || '1d'; view.scen = 0; view.log = null;
     const prev = daily.prevClose, chg = prev ? (daily.price - prev) / prev : null;
     const kind = kindOf(u, sym), isIdx = !!u.idx || !!kind || sym.startsWith('^') || /^NIFTY/.test(sym), cur = kind === 'cmd' ? '$' : kind === 'etf' || !isIdx ? '₹' : '';
-    const name = (isIdx && u.n) || daily.name || u.n || sym, fr = freshness(daily);
+    const name = (isIdx && u.n) || daily.name || u.n || sym, fr = freshness(daily, kind, isIdx);
     const lo = daily.low52, hi = daily.high52, p52 = hi > lo ? Math.min(1, Math.max(0, (daily.price - lo) / (hi - lo))) : null;
     const short = TFS.filter((t) => A.res[t].error);
-    evalAlerts(sym, daily.price, daily.marketTime || daily.lastBar);
+    evalAlerts(sym, daily.price, daily.lastBar);
     const changes = recordAudit(sym, A);
+    const sync = syncNote(sym, u, daily, A);
     app.innerHTML = `
       <div class="shead ws">
         <div>
           <h1>${esc(name)}</h1>
           <div class="sub">${kind === 'cmd' ? `Commodity · global futures contract <b class="mono">${esc(sym)}</b> · price in US dollars, not the MCX rupee price` : kind === 'etf' ? `ETF on NSE · <b class="mono">${esc(sym)}</b> · ${esc(u.g || '')} · price in rupees per unit` : isIdx ? `Index${u.g ? ' · ' + esc(u.g) : ''} · <b class="mono">${esc(sym)}</b> · values are index points, not rupees` : `NSE: <b class="mono">${esc(sym)}</b> · <span id="secind">Sector and industry: ${NA}</span>${ok(u.mc) ? ` · Market cap ₹${num(u.mc, 0)} Cr <span class="dim">(list data)</span>` : ''}`}</div>
-          <div class="price">${cur}<bdi${LP(sym)}>${fmt(daily.price)}</bdi><small${LC(sym)} class="${chg != null ? (chg >= 0 ? 'pos' : 'neg') : ''}">${chg != null ? spct(chg, 2) : ''}</small></div>
-          <div class="sub small lvnote"${LT(sym)} hidden></div>
+          <div class="price" title="Last settled close: the basis of the chart, the wave count and every level on this page">${cur}<bdi>${px(daily.price)}</bdi><small class="${chg != null ? (chg >= 0 ? 'pos' : 'neg') : ''}">${chg != null ? spct(chg, 2) : ''}</small><span class="px-b">close ${esc(dShort(daily.asOf || WQ.istDay(daily.lastBar)))}</span></div>
+          <div class="sub small lqline">${LQ(sym, 'big')}</div>
           ${isIdx ? '' : '<div id="why" class="why" hidden></div>'}
           <div class="sub small">${toneBadge(fr.k, fr.cls)} <span class="tag tag-fact">Observed</span> Closing price of ${dt(daily.lastBar)} (end of day, not a live quote) · Source: Yahoo Finance</div>
           ${p52 != null ? `<div class="range52"><div class="bar"><div class="dot" style="left:calc(${(p52 * 100).toFixed(1)}% - 2px)"></div></div><div class="lbl"><span>52w low ${fmt(lo)}</span><span>52w high ${fmt(hi)}</span></div></div>` : ''}
@@ -1223,6 +1286,7 @@
         </div>
         <div class="card verdict" id="verdict"></div>
       </div>
+      ${sync}
       ${short.length ? `<div class="note warn">Not enough price history for: ${short.map((t) => NW.TF[t].name).join(', ')} (${esc(A.res[short[0]].error)}). This is normal for a recently listed stock. Those timeframes are left out of the verdict.</div>` : ''}
       <div class="align al-${A.overall.align.color}" id="align"><b>${A.overall.align.color === 'green' ? '●' : A.overall.align.color === 'red' ? '▲' : '◆'} ${esc(A.overall.align.label)}</b><span>${esc(A.overall.align.text)}</span></div>
       <div class="card ws-ema" id="emastrip"></div>
@@ -1343,7 +1407,7 @@
       const lv = p.check.ok ? p.levels : {}, d = p.direction;
       return `<div class="card tfcard ${t === view.tf ? 'on' : ''}" data-t="${t}" tabindex="0">
         <div class="tfhead"><span class="tfn">${r.name}</span><span class="wb wb-${d}"><i aria-hidden="true">${ICON[d]}</i>${d[0].toUpperCase() + d.slice(1)}</span></div>
-        <div class="mthline">${r.method === 'EW' ? '<b class="mth mth-e">Elliott Wave</b> <span class="dim small">No clean NEoWave count here, so classic Elliott rules are used.</span>' : '<b class="mth mth-n">NEoWave</b> <span class="dim small">All Neely rules met, straight wave lines.</span>'}</div>
+        <div class="mthline">${r.method === 'EW' ? '<b class="mth mth-e">Elliott Wave</b> <span class="dim small">No clean NEoWave count here, so classic Elliott rules are used.</span>' : `<b class="mth mth-n">NEoWave</b> <span class="dim small" title="Counts only the checks this engine implements (listed in the rule register and in the rule table below), not every rule in the source books. Straight wave lines are required.">${esc(ruleCoverage(p))}</span>`}</div>
         <div class="pat">${esc(p.name)}</div>
         <dl class="kvl">
           <div><dt>Current wave</dt><dd>${esc(p.waveLabel)}</dd></div>
@@ -1369,6 +1433,7 @@
       : o.code === 'BEAR' ? 'Avoid for now' : o.code === 'NODATA' ? 'Avoid / insufficient evidence' : good ? 'Research candidate (no wave setup yet)' : 'No setup';
     const src = A.res[o.from] || A.res['1d'] && !A.res['1d'].error && A.res['1d'] || TFS.map((t) => A.res[t]).find((r) => !r.error);
     const p = src && src.primary, lv = p && p.check.ok ? p.levels : {};
+    const vsym = String(daily.symbol || '').replace(/\.NS$/, '');
     const loading = f === null, isIdx = /^\^|^NIFTY/.test(daily.symbol || ''), cur = /=F$/.test(daily.symbol || '') ? '$' : isIdx ? '' : '₹';
     $('#verdict').innerHTML = `
       <div class="vtop"><span class="eyebrow">Research verdict</span><span class="dim small">not a buy or sell recommendation</span></div>
@@ -1379,8 +1444,8 @@
         <div><dt>Fundamental score</dt><dd>${loading ? '<span class="dim">loading…</span>' : sc && sc.total != null ? `<b>${sc.total}/100</b> ${esc(sc.grade)} <span class="dim">· ${esc(sc.dims.filter((d) => d.score != null).sort((a, b) => b.score - a.score).slice(0, 1).map((d) => 'best: ' + d.name.toLowerCase()).join(''))}${sc.dims.some((d) => d.score != null && d.score < 50) ? ', weak: ' + esc(sc.dims.filter((d) => d.score != null && d.score < 50).map((d) => d.name.toLowerCase()).join(', ')) : ''}</span>` : isIdx ? 'Not applicable (index)' : NA}</dd></div>
         <div><dt>Wave view</dt><dd>${p ? `${esc(src.name)}: ${esc(p.name)}, <span class="cf cf-${p.confidence}">${p.confidence}</span> confidence, ${p.confirm}` : 'No rule-valid count'}</dd></div>
         <div><dt>Timeframes</dt><dd><span class="al-dot al-${o.align.color}"></span>${esc(o.align.label)}</dd></div>
-        <div><dt>${p && p.dir ? esc(src.name) + (p.dir === 1 ? ' bullish' : ' bearish') + ' trigger' : 'Trigger'}</dt><dd>${p && ok(lv.trigger) && !p.stage1 ? `${cur}${fmt(lv.trigger)} <span class="dim">(${spct(lv.trigger / daily.price - 1)}; ${p.dir === 1 ? 'a close above confirms the bullish count' : 'a close below confirms the bearish count'})</span>` : p && p.stage1 && !p.done ? 'Already triggered' : '—'}</dd></div>
-        <div><dt>Invalidation${p && p.dir && ok(lv.invalidation) ? ' of the ' + (p.dir === 1 ? 'bullish' : 'bearish') + ' count' : ''}</dt><dd>${p && ok(lv.invalidation) ? `${cur}${fmt(lv.invalidation)} <span class="dim">(${spct(lv.invalidation / daily.price - 1)})</span>` : '—'}</dd></div>
+        <div><dt>${p && p.dir ? esc(src.name) + (p.dir === 1 ? ' bullish' : ' bearish') + ' trigger' : 'Trigger'}</dt><dd>${p && ok(lv.trigger) && !p.stage1 ? `${cur}${fmt(lv.trigger)} <span class="dim">(${spct(lv.trigger / daily.price - 1)} from the close of ${esc(dShort(daily.asOf || WQ.istDay(daily.lastBar)))}${LD(vsym, lv.trigger, 'lp') ? '; ' + LD(vsym, lv.trigger, 'lp') : ''}; ${p.dir === 1 ? 'only a close above confirms the bullish count' : 'only a close below confirms the bearish count'})</span><div class="note warn small ltouch" data-ltouch="${esc(vsym)}" data-lv="${lv.trigger}" data-side="${p.dir === 1 ? 'above' : 'below'}" data-name="the trigger (which needs a close beyond it to count)" hidden></div>` : p && p.stage1 && !p.done ? 'Already triggered' : '—'}</dd></div>
+        <div><dt>Invalidation${p && p.dir && ok(lv.invalidation) ? ' of the ' + (p.dir === 1 ? 'bullish' : 'bearish') + ' count' : ''}</dt><dd>${p && ok(lv.invalidation) ? `${cur}${fmt(lv.invalidation)} <span class="dim">(${spct(lv.invalidation / daily.price - 1)} from the close of ${esc(dShort(daily.asOf || WQ.istDay(daily.lastBar)))}${LD(vsym, lv.invalidation, 'lp') ? '; ' + LD(vsym, lv.invalidation, 'lp') : ''}; tested on the high or low)</span><div class="note warn small ltouch" data-ltouch="${esc(vsym)}" data-lv="${lv.invalidation}" data-side="${p.dir === 1 ? 'below' : 'above'}" data-name="the invalidation level" hidden></div>` : '—'}</dd></div>
         <div><dt>Next review</dt><dd>${p ? esc(p.next) : 'When a new swing forms.'}</dd></div>
       </dl>
       ${(() => { const e = o.evidence; if (!e) return '';
@@ -1457,11 +1522,11 @@
     const tr = (x) => (x == null ? '—' : x >= 1 / 3 ? `${num(x, 2)}` : `<b class="neg">${num(x, 2)}</b>`);
     el.innerHTML = `${head}
       ${mode !== 'baseline' ? `<div class="note warn"><b>Experimental duration policy in use: ${esc((DUR_MODES.find(([v]) => v === mode) || [0, mode])[1])}.</b> Model: ${esc(NW.VERSION)} + duration:${esc(mode)}. Not validated; stock pages in this tab only, until reload.</div>` : ''}
-      ${p.weakLeg ? `<div class="note warn"><b>Short-leg warning.</b> Leg ${esc(p.weakLeg.label)} lasts ${p.weakLeg.iv} interval${p.weakLeg.iv === 1 ? '' : 's'}, under one third of the neighbouring leg (${esc(p.weakLeg.other)}). By the similarity-and-balance guideline it may belong to a smaller degree, so this count is held at Low confidence and cannot produce a confirmed verdict.</div>` : p.shortLegs ? `<div class="note"><b>${p.shortLegs} short leg${p.shortLegs > 1 ? 's' : ''}</b> (1 to 4 intervals), in proportion to the neighbouring legs. Flagged for attention, not rejected.</div>` : ''}
+      ${p.weakLeg ? `<div class="note warn"><b>Short-leg warning.</b> ${esc(p.weakLeg.text.charAt(0).toUpperCase() + p.weakLeg.text.slice(1))}. By the similarity-and-balance guideline the shorter leg may belong to a smaller degree, so this count is held at Low confidence and cannot produce a confirmed verdict.</div>` : p.shortLegs ? `<div class="note"><b>${p.shortLegs} short leg${p.shortLegs > 1 ? 's' : ''}</b> (1 to 4 intervals), in proportion to the neighbouring legs. Flagged for attention, not rejected.</div>` : ''}
       <div class="tablewrap flat"><table class="scr coh wi"><thead><tr><th>Leg</th><th>Start</th><th>End</th><th class="n">Elapsed intervals</th><th class="n">Bars incl. both ends</th><th class="n">Calendar days</th><th class="n">Move</th><th class="n">ATR multiple</th><th class="n">Time vs neighbour</th><th>End pivot known from</th><th>Note</th></tr></thead><tbody>
-      ${L.map((x) => `<tr class="wi-r ${x.short ? 'wi-s' : ''}" data-a="${x.i0}" data-z="${x.i1}" tabindex="0" title="Show these candles on the chart"><td><b>${esc(x.label)}</b>${x.short ? ' <span class="tag tag-warn">short</span>' : ''}</td><td class="muted">${x.d0} · ${fmt(x.p0)}</td><td class="muted">${x.d1} · ${fmt(x.p1)}</td><td class="n"><b>${x.iv}</b> <span class="dim small">${unit}</span></td><td class="n">${x.bars}</td><td class="n">${x.calDays}</td><td class="n ${x.move > 0 ? 'pos' : 'neg'}">${spct(x.move)}</td><td class="n">${ok(x.atrMult) ? num(x.atrMult, 1) + '×' : '—'}</td><td class="n">${tr(x.timeRatio)}</td><td class="muted">${x.knownD ? x.knownD : '<span class="tag tag-warn">provisional</span>'}</td><td class="small">${esc(x.note || '')}</td></tr>`).join('')}
+      ${L.map((x) => `<tr class="wi-r ${x.short ? 'wi-s' : ''}" data-a="${x.i0}" data-z="${x.i1}" tabindex="0" title="Show these candles on the chart"><td><b>${esc(x.label)}</b>${x.short ? ' <span class="tag tag-warn">short</span>' : ''}</td><td class="muted">${x.d0} · ${fmt(x.p0)}</td><td class="muted">${x.d1} · ${fmt(x.p1)}</td><td class="n"><b>${x.iv}</b> <span class="dim small">${x.iv === 1 ? unit.replace(/s$/, '') : unit}</span></td><td class="n">${x.bars}</td><td class="n">${x.calDays}</td><td class="n ${x.move > 0 ? 'pos' : 'neg'}">${spct(x.move)}</td><td class="n">${ok(x.atrMult) ? num(x.atrMult, 1) + '×' : '—'}</td><td class="n">${tr(x.timeRatio)}${x.ratioText ? ` <span class="dim small">${esc(x.ratioText)} vs ${esc(x.ratioWith)}</span>` : ''}</td><td class="muted">${x.knownD ? x.knownD + (x.knownHow && x.knownHow !== 'base swing size' ? ` <span class="dim small">${/next pivot/.test(x.knownHow) ? 'fixed by the next pivot' : 'at this count’s swing size'}</span>` : '') : '<span class="tag tag-warn">still moving</span>'}</td><td class="small">${esc(x.note || '')}</td></tr>`).join('')}
       </tbody></table></div>
-      <p class="dim small" style="margin:8px 0 0">Elapsed intervals = end bar number minus start bar number, counted in traded ${unit}, never calendar days: two neighbouring candles are 1 interval and 2 bars. Time vs neighbour = shorter ÷ longer duration against the adjacent leg (under 0.33 fails similarity and balance). ATR multiple = the move in % ÷ the 14-bar ATR % at the start of the leg. “Known from” is the first bar on which price had reversed from the pivot by the base swing size, so the pivot could not have been known earlier; a provisional pivot can still move. Confirmation is tested on the ${view.tf === '1d' ? 'daily' : view.tf === '1wk' ? 'weekly' : 'monthly'} close against a line that moves each bar; invalidation is tested on the high or low. State: <b>${esc(p.confirm)}</b>${p.winLeft && p.confirm === 'unconfirmed' ? `, ${p.winLeft} more bar${p.winLeft === 1 ? '' : 's'} in the confirmation window` : ''}. Confidence: <b>${esc(p.confidence)}</b> (${esc((p.confidenceWhy || []).join('; '))}).${q ? ` Input: ${q.bars} bars, ${esc(q.basis || 'provider')}${q.check && !q.check.ok ? ' · <b class="neg">data check failed: ' + esc(q.check.issues.join('; ')) + '</b>' : ''}.` : ''}</p>${exp}`;
+      <p class="dim small" style="margin:8px 0 0">Elapsed intervals = end bar number minus start bar number, counted in traded ${unit}, never calendar days: two neighbouring candles are 1 interval and 2 bars. Time vs neighbour = shorter ÷ longer duration of the adjacent pair with the lowest ratio, shown with the two interval counts and the leg it was measured against. The shorter leg of a pair fails similarity and balance when it is strictly under one third of the longer one (3 × shorter &lt; longer; exactly one third passes). ATR multiple = the move in % ÷ the 14-bar ATR % at the start of the leg. “Known from” is the first bar on which price had reversed from the pivot by the base swing size, or, if this count was found on a finer swing size, by that size; a pivot that never reversed that far by itself is dated by the next pivot of the count, which fixes it. Only the last pivot can be “still moving”: nothing has reversed from it yet. Confirmation is tested on the ${view.tf === '1d' ? 'daily' : view.tf === '1wk' ? 'weekly' : 'monthly'} close against a line that moves each bar; invalidation is tested on the high or low. State: <b>${esc(p.confirm)}</b>${p.winLeft && p.confirm === 'unconfirmed' ? `, ${p.winLeft} more bar${p.winLeft === 1 ? '' : 's'} in the confirmation window` : ''}. Confidence: <b>${esc(p.confidence)}</b> (${esc((p.confidenceWhy || []).join('; '))}).${q ? ` Input: ${esc(barsNote(c))}${q.check && !q.check.ok ? ' · <b class="neg">data check failed: ' + esc(q.check.issues.join('; ')) + '</b>' : ''}.` : ''}</p>${exp}`;
     wire();
     $$('#winsp tr.wi-r').forEach((row) => { const f = () => { $$('#winsp tr.wi-r').forEach((x) => x.classList.toggle('on', x === row)); if (activeChart) { const a = +row.dataset.a, z = +row.dataset.z, pad = Math.max(6, Math.round((z - a) * 0.8)); activeChart.timeScale().setVisibleLogicalRange({ from: a - pad, to: z + pad }); const cc = $('#chartcard'); if (cc && cc.scrollIntoView) cc.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } }; row.addEventListener('click', f); row.addEventListener('keydown', (e) => { if (e.key === 'Enter') f(); }); });
     try { fitTables(); } catch { /* layout helper */ }
@@ -1754,15 +1819,18 @@
     app.innerHTML = `<div class="about wide"><h1>Data sources and freshness</h1>
       <p class="muted">Every number on WaveFolio comes from one of these sources or is calculated from them. Nothing is demo data. Where no verified source exists, the item is marked unavailable.</p>
       <div class="tablewrap"><table class="src"><thead><tr><th>Item</th><th>Source</th><th>Refresh</th><th>Quality</th><th>Notes</th></tr></thead><tbody>
-      ${row('Stock prices and candles (stock page)', 'Yahoo Finance chart API', 'On every page load. During market hours today’s forming candle is left out; it is added after 3:45 PM IST', toneBadge('End-of-day', 'neutral'), 'Settled closing candles only, so counts do not change during the session. About 15 minutes behind NSE in market hours. End-of-day after close. Not a real-time feed.')}
-      ${row('Screener list (prices, ratios, wave badges)', 'Calculated at build time from Yahoo data', 'Every weekday at 3:45 PM IST, and on each site update', toneBadge('End-of-day', 'neutral'), `Last build: ${universe.built ? dt(universe.built, true) : '—'}. Open a stock for fresh numbers.`)}
-      ${row('NSE stock list', 'NSE archives (EQUITY_L.csv), series EQ, BE, BZ', 'Each build', toneBadge('End-of-day', 'neutral'), 'PE > 0 filter applied on top. Loss-making companies and those without earnings data are excluded by default.')}
+      ${row('Stock candles (stock page)', 'Yahoo Finance chart API', 'Read when you open the page. A candle dated today is left out until 3:45 PM IST', toneBadge('End-of-day', 'neutral'), 'Settled candles only, so counts do not change during the session. 3:45 PM is when today’s candle is first <b>accepted</b>; it is not proof that the provider’s close is final, and a later correction by the provider is picked up at the next read. If the provider sends a dated row with no prices, the candle is rebuilt from that day’s own 15-minute candles and marked “Rebuilt candle”; if that is not possible the day is reported as missing. No candle is ever invented.')}
+      ${row('Screener list (closes, ratios, wave badges)', 'Calculated at build time from Yahoo data', 'A refresh is attempted every weekday at 3:45 PM IST, and on each site update', toneBadge('End-of-day', 'neutral'), `List built: ${universe.built ? dt(universe.built, true) : '—'}. Each row carries its own closing date, because one refresh can hold different dates for different stocks. Filters, sorting, ranks and exports use these closes only. A stale answer from the provider never replaces a newer close already published. Rows that are older, rebuilt, missing a day or corrected are listed in <a href="/data/exceptions.json">the exceptions file</a>${universe.dataCheck ? ` (${Object.values(universe.dataCheck.counts || {}).reduce((a, b) => a + (+b || 0), 0).toLocaleString('en-IN')} at the last full refresh)` : ''}.`)}
+      ${row('Three different times', 'Shown separately wherever they matter', '—', toneBadge('Read me', 'neutral'), '<b>Close date</b>: the session a settled close belongs to. <b>Built or calculated</b>: when this site last read and processed it (list: at the refresh; stock page: when you opened it). <b>Quote time</b>: the trade time the provider attaches to an intraday quote, shown next to when your browser received it. They are never merged into one “updated” time.')}
+      ${row('NSE stock list', 'NSE archives (EQUITY_L.csv), series EQ, BE, BZ', 'Each build', toneBadge('End-of-day', 'neutral'), 'Every listed equity is kept. The Screener’s default view shows trailing PE above 0 only; that is a view filter you can switch off, not a rule for being on the site. The Coverage table below shows each page’s total.')}
       ${row('Financial statements and ratios', 'Yahoo Finance fundamentals time series', 'Fetched on page load; cached 6 hours', toneBadge('Reported', 'neutral'), 'Annual and recent quarterly figures as standardised by Yahoo. USD reporters are converted to INR. Can differ from annual reports, especially for banks and after mergers.')}
       ${row('Wave counts, confidence, levels', `${esc(NW.VERSION)} running in your browser`, 'Recalculated on every visit', toneBadge('Model output', 'watch'), 'Algorithmic. Not reviewed by an analyst. Confidence is a rule-based grade, not a probability.')}
-      ${row('Backtest statistics', 'Our own test: Nifty 50, 10 years, daily candles', 'One-time (Dec 2026)', toneBadge('Limited scope', 'watch'), 'Only the completed zigzag/flat long setup beat random entries. Not tested on other stocks or timeframes.')}
-      ${row('Index ticker at the top of each page', 'Yahoo Finance quote feed', 'Every 20 seconds while NSE is open', toneBadge('Follows the feed', 'watch'), 'The only part of the site that moves during the day. The label is RECENT, never live or real-time: this is not an exchange-certified feed. The time beside it is the feed’s own quote time; it can run behind the exchange, and it is labelled DELAYED when the quote is over 20 minutes old. Charts and wave counts do not use it.')}
+      ${row('Old Nifty 50 backtest (historical)', 'Our own test: Nifty 50, 10 years, daily candles', 'One-time (Dec 2026), on an earlier engine version', toneBadge('Historical', 'watch'), 'Kept for the record only. It was run before the current engine and has not been repeated, so it says nothing about today’s counts. The Performance page is the forward record.')}
+      ${row('Index ticker at the top of each page', 'Yahoo Finance quote feed', 'This site asks every 20 seconds, 9:10 AM to 3:50 PM IST', toneBadge('Follows the feed', 'watch'), '20 seconds is how often this site asks, not how often the provider updates. Labelled RECENT when the provider’s quote time is under 3 minutes old, DELAYED up to 20 minutes, STALE beyond that, CLOSED outside the session. Never live or real-time: this is not an exchange-certified feed.')}
+      ${row('Latest quote beside a stock’s close', 'Yahoo Finance quote feed (batched)', 'This site asks every 25 seconds, 9:15 AM to 3:35 PM IST, for the rows on screen only', toneBadge('Follows the feed', 'watch'), 'The second part of the site that moves during the day. Shown only when “Close + latest quote” is chosen in the status bar. Each quote carries the provider’s trade time and the time your browser received it. It never changes a filter, sort order, rank, wave count, signal or export basis, and a quote that arrives late or out of order is dropped. “Distance now” to a level is measured from this quote to the same frozen level and is marked provisional; a level touched intraday is a <b>provisional touch</b> until a settled candle confirms it.')}
       ${row('Fundamentals tab (scores, lenses, traits)', 'Calculated in your browser from the screener list', 'Every weekday at 3:45 PM IST', toneBadge('Model output', 'watch'), 'Scores are percentile ranks against other profitable NSE companies, built on four to five years of accounts. A ranking of past numbers, not a forecast. Method and research sources are on the Fundamentals page.')}
-      ${row('Market open / closed', 'Timetable (Mon–Fri 9:15–15:30 IST)', 'Live clock', toneBadge('Approximate', 'neutral'), 'Exchange holidays are not checked.')}
+      ${row('Market open / closed', 'Timetable (Mon–Fri 9:15–15:30 IST)', 'Clock in your browser', toneBadge('Approximate', 'neutral'), 'Exchange holidays and special sessions are not in the timetable, so the open/closed label can be wrong on those days. Research data does not depend on it: a session exists only when the provider returns a dated candle for it, on any day of the week.')}
+      ${row('Indices, ETFs and commodities', 'Yahoo Finance', 'Indices and ETFs with the daily refresh; commodity futures trade into the night', toneBadge('Per instrument', 'neutral'), 'Each of these shows its own last-trade date. Commodity futures (MCX hours run to late evening) and global indices do not follow the 9:15 to 3:30 NSE session, so their “close” is the provider’s latest settled daily bar, which may be a different date from the stocks.')}
       ${row('Sector, shareholding, concalls, order book, bank ratios, corporate actions, estimates', '—', '—', '<span class="na">Unavailable</span>', 'No verified source connected. Links to NSE and BSE are provided on each stock page.')}
       </tbody></table></div>
       <h2 id="coverage">Coverage and data health</h2>
@@ -1857,7 +1925,7 @@
     const byLiq = (a) => EM.LIQ.map((c, i) => cohRow(`${c[1]} liquidity <span class="dim small">${i === 0 ? '≥ ₹50 Cr/day' : i === 1 ? '₹5–50 Cr/day' : i === 2 ? '₹1–5 Cr/day' : 'under ₹1 Cr/day'}</span>`, a.filter((r) => EM.liq(r.adv).i === i))).concat([cohRow('Traded value unknown', a.filter((r) => EM.liq(r.adv).i < 0))]);
     // which cohort drags, which has the strongest evidence: only among cohorts with 20 or more resolved
     const verdict = (a, what) => { const c = EM.COHORTS.map((x, i) => [x[2], emaTally(a.filter((r) => EM.cohort(r.mc) === i))]).filter(([, t]) => t.res >= 20); if (c.length < 2) return `${what}: no two market-cap cohorts have 20 resolved signals yet, so the weakest and strongest cohort cannot be named.`;
-      const lo = c.slice().sort((p, q) => p[1].acc - q[1].acc)[0], hi = c.slice().sort((p, q) => q[1].res - p[1].res)[0]; return `${what}: main accuracy drag is ${lo[0]} (${pct(lo[1].acc, 0)} of ${lo[1].res}); strongest evidence is ${hi[0]} (${hi[1].res} resolved, ${pct(hi[1].acc, 0)}, ${hi[1].label}).`; };
+      const lo = c.slice().sort((p, q) => p[1].acc - q[1].acc)[0], hi = c.slice().sort((p, q) => q[1].res - p[1].res)[0]; return `${what}: main accuracy drag is ${lo[0]} (${pct(lo[1].acc, 0)} of ${lo[1].res}); largest resolved sample is ${hi[0]} (${hi[1].res} resolved, ${pct(hi[1].acc, 0)}, ${hi[1].label}). A larger sample is not validation: every signal here is at most a few sessions old.`; };
     // EMA setup cards
     const keys = [...new Set(E.map((r) => r.tf + '|' + r.n + '|' + (r.sd === 1 ? 'B' : 'S')))].sort();
     const TFL = { D: 'Daily', W: 'Weekly', M: 'Monthly' };
@@ -1873,7 +1941,7 @@
       <p class="muted small" style="margin:0 0 10px">Small companies stay in the research universe, but their results are shown in their own rows so they cannot quietly pull the headline number up or down. <b>Tap any row to list the companies in it</b>, with the signal each one gave, the entry price, the price now and the outcome. Accuracy is quoted only where 20 or more signals are resolved; pending signals are never counted as wins or losses. <b>Core-investable</b> = market cap of ₹1,000 Cr or more and ₹1 Cr or more traded per day. <b>Microcap</b> = under ₹500 Cr. <b>Multibagger research</b> = ₹100–5,000 Cr.</p>
       ${cohTable('Headline groups', [cohRow('<b>NeoWave setups</b>, all universe', gw.all), cohRow('NeoWave, core-investable', gw.core), cohRow('NeoWave, microcap', gw.micro), cohRow('NeoWave, multibagger research', gw.multi),
         cohRow('<b>EMA setups</b>, all universe', ge.all), cohRow('EMA, core-investable', ge.core), cohRow('EMA, microcap', ge.micro), cohRow('EMA, multibagger research', ge.multi), cohRow('EMA + NeoWave alignment', align, 'EMA setups whose wave count on the same timeframe pointed the same way that day')],
-        `${est.n ? `${est.n.toLocaleString('en-IN')} NeoWave signals logged before 21 Dec 2026 did not store market cap; they are grouped by the latest market cap, which is an approximation. Records from 21 Dec onward store it on the signal day. ` : ''}EMA setups are logged from ${esc(emaSig.started || 'the next refresh')}; the first day only sets the baseline, so setups appear from the following refresh.`)}
+        `${est.n ? `<b>Market cap used for grouping:</b> ${(W.length - est.n).toLocaleString('en-IN')} of these ${W.length.toLocaleString('en-IN')} NeoWave signals carry the market cap recorded on the signal day; the other ${est.n.toLocaleString('en-IN')} (logged before 21 Dec 2026) did not store it and are placed by TODAY’S market cap, which is a proxy and can put a stock in a cohort it was not in on the signal day. The “MCap at signal” filter in the signal log never uses the proxy: it treats those signals as “Not recorded”. ` : ''}EMA setups are logged from ${esc(emaSig.started || 'the next refresh')}; the first day only sets the baseline, so setups appear from the following refresh.`)}
       ${cohTable('NeoWave setups by market-cap cohort', byCoh(W))}
       ${cohTable('NeoWave setups by liquidity', byLiq(W))}
       ${cohTable('EMA setups by market-cap cohort', byCoh(E))}
@@ -1910,9 +1978,10 @@
     const base = () => L.sig.filter((r) => (!perf.newOnly || !r.i) && (!perf.noFlag || !r.mq));
     const nFlag = L.sig.filter((r) => r.mq).length;
     const nInit = L.sig.filter((r) => r.i).length;
-    const cell = (st) => (!st.n ? '<b class="dim">Pending</b><span>No signal is old enough yet</span>'
-      : st.n < MINN ? `<b class="dim" style="font-size:14px">Insufficient sample</b><span>only ${st.n} signal${st.n > 1 ? 's' : ''}: not statistically meaningful</span>`
-      : `<b class="${st.win >= 0.5 ? 'pos' : 'neg'}">${pct(st.win, 0)}</b><span>share with a gain · n = ${st.n.toLocaleString('en-IN')}</span><span>expectancy ${spct(st.avg)} · median ${spct(st.med)}</span><span>avg win ${spct(st.aw)} · avg loss ${spct(st.al)}${ok(st.pf) ? ' · profit factor ' + num(st.pf, 2) : ''}</span>`);
+    const mat = (st, N) => `<span class="pf-mat">measured ${st.n.toLocaleString('en-IN')} of ${N.toLocaleString('en-IN')} · ${(N - st.n).toLocaleString('en-IN')} pending</span>`;
+    const cell = (st, N) => (!st.n ? `<b class="dim">Pending</b><span>No signal is old enough yet</span>${mat(st, N)}`
+      : st.n < MINN ? `<b class="dim" style="font-size:14px">Insufficient sample</b><span>only ${st.n} signal${st.n > 1 ? 's' : ''}: not statistically meaningful</span>${mat(st, N)}`
+      : `<b class="${st.win >= 0.5 ? 'pos' : 'neg'}">${pct(st.win, 0)}</b><span>share with a gain · n = ${st.n.toLocaleString('en-IN')}</span>${mat(st, N)}<span>expectancy ${spct(st.avg)} · median ${spct(st.med)}</span><span>avg win ${spct(st.aw)} · avg loss ${spct(st.al)}${ok(st.pf) ? ' · profit factor ' + num(st.pf, 2) : ''}</span>`);
     const CFN = { H: 'High', M: 'Medium', L: 'Low' };
     const pc = (v) => (ok(v) ? +(v * 100).toFixed(8) : null); // percent as a number; 8 decimals removes binary noise so 10% is exactly 10
     const SIGNED = 'Signed by signal direction: after a bearish signal a fall in price is a gain. Enter 10 to mean 10%. A return that is still pending never matches a number.';
@@ -1959,12 +2028,20 @@
     };
     const draw = () => {
       const all = base();
+      { // accounting: the parts must add up to the whole, in full view
+        const by = (f) => all.filter(f).length, kinds = Object.entries(PK).map(([k, [name]]) => [name, by((r) => r.k === k)]), T = by((r) => r.o === 'T'), I = by((r) => r.o === 'I'), O = by((r) => !r.o && r.t1 != null), Z = by((r) => !r.o && r.t1 == null);
+        const ksum = kinds.reduce((m, x) => m + x[1], 0), okk = ksum === all.length && T + I + O + Z === all.length, nn = (v) => v.toLocaleString('en-IN');
+        const fresh = by((r) => !r.i && !r.rc), st0 = by((r) => r.i), rc = by((r) => r.rc), sess = Math.max(0, ...all.map((r) => r.n || 0));
+        $('#pf-acct').innerHTML = `<b>${nn(all.length)} signals</b> = ${kinds.map(([n2, v]) => `${nn(v)} ${esc(n2.toLowerCase())}`).join(' + ')}. <b>Outcomes:</b> ${nn(T)} target first + ${nn(I)} invalidated first + ${nn(O)} open + ${nn(Z)} without levels = ${nn(T + I + O + Z)}. ${T + I ? `Resolved: ${nn(T + I)}; target first in ${pct(T / (T + I), 1)} of the resolved, with ${pct((O) / Math.max(1, T + I + O), 0)} of the signals that have levels still open.` : ''} <b>How they entered the log:</b> ${nn(fresh)} new signals + ${nn(st0)} start cohort + ${nn(rc)} re-counts = ${nn(fresh + st0 + rc)}. ${okk ? '<span class="pos">The parts add up.</span>' : '<b class="neg">The parts do not add up: report this.</b>'}
+          <span class="dim">The oldest signal is ${sess} trading session${sess === 1 ? '' : 's'} old, so this is a short forward log, not evidence that the method works. Fixed-horizon returns, the target-first count and what a trader could really have executed are three different things; only the first two are measured here.</span>`;
+      }
       $('#pf-sum').innerHTML = Object.entries(PK).map(([k, [name, tone]]) => {
         const rows = all.filter((r) => r.k === k), t = rows.filter((r) => r.o === 'T').length, iv = rows.filter((r) => r.o === 'I').length;
         return `<div class="card pfcard v-${tone}">
           <div class="pf-h">${toneBadge(name, tone)}<span class="muted">${rows.length.toLocaleString('en-IN')} signals logged</span></div>
-          <div class="pf-g">${HZ.map(([key, lab]) => `<div><em>After ${lab}</em>${cell(stat(rows, key))}</div>`).join('')}</div>
-          <div class="pf-o small muted">Reached target 1 first: <b class="pos">${t}</b> · Hit invalidation first: <b class="neg">${iv}</b> · Neither yet: <b>${rows.filter((r) => !r.o && r.t1 != null).length}</b>${t + iv ? ` · Target-first rate <b>${pct(t / (t + iv), 0)}</b>` : ''}</div>
+          <div class="pf-g">${HZ.map(([key, lab]) => `<div><em>After ${lab}</em>${cell(stat(rows, key), rows.length)}</div>`).join('')}</div>
+          ${(() => { const open = rows.filter((r) => !r.o && r.t1 != null).length, nol = rows.filter((r) => !r.o && r.t1 == null).length, lev = t + iv + open;
+            return `<div class="pf-o small muted">Outcome of the ${lev.toLocaleString('en-IN')} signals that have levels: target 1 first <b class="pos">${t.toLocaleString('en-IN')}</b> · invalidation first <b class="neg">${iv.toLocaleString('en-IN')}</b> · still open <b>${open.toLocaleString('en-IN')}</b>${lev ? ` (${pct(open / lev, 0)} of them)` : ''}${nol ? ` · ${nol.toLocaleString('en-IN')} more have no levels` : ''}.${t + iv ? ` Among the <b>${(t + iv).toLocaleString('en-IN')} resolved</b>, target came first in <b>${pct(t / (t + iv), 1)}</b> (${t.toLocaleString('en-IN')} of ${(t + iv).toLocaleString('en-IN')}). This is not a profit figure: it ignores how far price moved, entry and exit prices, costs, and every signal that is still open.` : ''}</div>`; })()}
         </div>`;
       }).join('');
       const rows = CF.core.apply(all, F, perf.cf);
@@ -1975,13 +2052,15 @@
       const vis = COLS.filter(([k]) => perf.cols.includes(k)), from = perf.page * perf.per, shown = rows.slice(from, from + perf.per);
       $('#pf-head').innerHTML = vis.map(([k, t, n], i) => CF.th(cfg, k, t, { num: n, fx: i === 0 })).join('');
       const active = Object.keys(perf.cf), hid = active.filter((k) => !perf.cols.includes(k));
-      $('#pf-rows').innerHTML = shown.map((r) => `<tr data-s="${esc(r.s)}" tabindex="0">${vis.map(([k, t, n], i) => `<td class="${n ? 'n' : ''} ${i === 0 ? 'fx' : ''}"${k === 'pn' ? LP(r.s) : ''}>${CELL[k](r)}</td>`).join('')}</tr>`).join('')
+      $('#pf-rows').innerHTML = shown.map((r) => `<tr data-s="${esc(r.s)}" tabindex="0">${vis.map(([k, t, n], i) => `<td class="${n ? 'n' : ''} ${i === 0 ? 'fx' : ''}">${CELL[k](r)}</td>`).join('')}</tr>`).join('')
         || `<tr><td colspan="${vis.length}" class="muted" style="padding:22px">No signals match ${active.length ? 'these filters together. Remove one of them in the row above, or use “Clear filters”.' : 'yet.'}</td></tr>`;
       $$('#pf-rows tr[data-s]').forEach((tr) => { tr.addEventListener('click', () => go(tr.dataset.s)); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(tr.dataset.s); }); });
       $('#pf-chips').innerHTML = CF.chips(cfg) + (hid.length ? `<span class="dim small">${hid.length} filter${hid.length > 1 ? 's are' : ' is'} on a hidden column: ${hid.map((k) => esc(F[k].label)).join(', ')}</span>` : '');
       $('#pf-fbtn').innerHTML = `${CF.ICON.funnel} Filters (${active.length})`;
       const sel = active.some((k) => ['out', 'r1', 'r5', 'r21', 'rl', 'raw'].includes(k));
       $('#pf-count').innerHTML = `<b>${rows.length.toLocaleString('en-IN')}</b> matching signals${rows.length ? `, showing ${(from + 1).toLocaleString('en-IN')} to ${(from + shown.length).toLocaleString('en-IN')}` : ''} · ${all.length.toLocaleString('en-IN')} in the log${perf.newOnly ? ' (new signals only)' : ''}${perf.noFlag ? ' (flagged signals left out)' : ''}`;
+      { const RET = ['r1', 'r5', 'r21', 'rl', 'raw'].filter((k) => perf.cf[k]), parts = RET.map((k) => { const rest = Object.assign({}, perf.cf); delete rest[k]; const pool = CF.core.apply(all, F, rest), pend = pool.filter((r) => F[k].get(r) == null).length, hit = CF.core.apply(pool, { [k]: F[k] }, { [k]: perf.cf[k] }).length; return `${esc(F[k].label)}: <b>${hit.toLocaleString('en-IN')} measured</b> match${hit === 1 ? 'es' : ''}, ${(pool.length - pend - hit).toLocaleString('en-IN')} measured do not, <b>${pend.toLocaleString('en-IN')} pending</b> (too young to have this figure; never counted as zero)`; });
+        const el = $('#pf-pend'); if (el) { el.hidden = !parts.length; el.innerHTML = parts.length ? 'Of the signals matching your other filters — ' + parts.join(' · ') + '.' : ''; } }
       $('#pf-bias').hidden = !sel;
       $('#pf-pg').textContent = `Page ${perf.page + 1} of ${pages}`; $('#pf-prev').disabled = perf.page === 0; $('#pf-next').disabled = perf.page >= pages - 1;
       perf._rows = rows;
@@ -1995,8 +2074,14 @@
       <p class="muted small" style="margin:0 0 12px">Tracking began <b>${esc(L.started)}</b>. Prices up to the close of <b>${esc(L.asOf || '—')}</b>. A signal is logged on the day a stock’s research status first becomes one of the three below, at that day’s closing price. Returns are signed by direction: a bearish signal counts as a gain when the price falls. The percentage shown is the share of signals with a gain at that point, always with its sample size. ${nInit ? `${nInit.toLocaleString('en-IN')} stocks were already in a setup on the first day (marked “start cohort”); their setups began earlier, so judge the method mainly on new signals.` : ''} When price breaks a signal’s invalidation level, the waves are re-counted: the stock’s status changes, or if it stays the same it is logged again with the new levels (marked “re-count”).</p>
       ${L.sig.filter((r) => ok(r.r21)).length < MINN ? '<div class="note warn"><b>Insufficient sample size — performance is not statistically meaningful.</b> Fewer than ' + MINN + ' signals have a full month of history. Read the numbers below as a log, not as proof that the method works.</div>' : ''}
       <h2 class="cohh">Summary <small class="muted" style="font-weight:400">all logged signals; not changed by the Signal log filters below</small></h2>
+      <div class="note" id="pf-acct" style="margin-bottom:12px"></div>
       <div class="pfsum" id="pf-sum"></div>
       <div id="pf-coh"></div>
+      ${(() => { const lg = (L.log || []).slice(-12).reverse(), WHY = { 'opened-and-closed-same-date': 'opened and closed on the same data date', 'rejoined-to-earlier-signal': 'joined back to the earlier signal of the same setup', 'exact-duplicate': 'exact duplicate', 'replaced-by-same-date-record': 'replaced by another record of the same data date' };
+        return `<details class="note" style="margin-bottom:12px" id="pf-chg"><summary><b>Ledger change log</b> <span class="dim small">what each refresh added, removed or restated</span></summary>
+        ${lg.length ? `<div class="tablewrap flat" style="margin-top:8px"><table class="scr coh"><thead><tr><th>Refresh (IST)</th><th>Closes to</th><th class="n">Total</th><th class="n">Added</th><th class="n">Removed</th><th class="n">Setups ended</th><th class="n">Re-counts</th><th class="n">Flagged</th><th class="n">Rebased (split or bonus)</th><th>Removed because</th></tr></thead><tbody>${lg.map((e) => { const w = {}; (e.removedIds || []).forEach((x) => { w[x.why] = (w[x.why] || 0) + 1; });
+          return `<tr><td class="muted">${esc(dt(e.at, true))}${e.reruns ? ` <span class="dim small">+${e.reruns} re-run${e.reruns > 1 ? 's' : ''}, no change</span>` : ''}</td><td class="muted">${esc(e.asOf || '—')}</td><td class="n">${(e.total || 0).toLocaleString('en-IN')}</td><td class="n">${e.added}</td><td class="n">${e.removed}</td><td class="n">${e.closed}</td><td class="n">${e.recount}</td><td class="n">${e.flagged}</td><td class="n">${e.rebased}</td><td class="small">${Object.entries(w).map(([k, v]) => `${v} ${esc(WHY[k] || k)}`).join('; ') || '—'}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="small" style="margin:8px 0 0">The change log starts with the next full refresh. Until then, the only recorded restatement is the clean-up noted under “Engine changes” below.</p>'}
+        <p class="small muted" style="margin:8px 0 0">A signal is identified by stock, data date and verdict. A refresh never edits the date, verdict or first levels of an existing signal. It can add signals, end a setup, re-count after an invalidation, and remove a record only for one of the reasons listed, each of which is written here with the signal’s identity. After a split or bonus the entry price and levels are rebased by the same factor and the price first logged is kept. Running the same refresh twice on the same data adds nothing.</p></details>`; })()}
       <details class="note" style="margin-bottom:12px"><summary><b>Method and known biases</b> (read before trusting any number here)</summary>
         <ul class="ul" style="margin:8px 0 0">
         <li><b>Entry rule:</b> the closing price on the day a stock’s research status first becomes one of the three tracked states. The status is calculated after the close, so in practice you could only act at the next day’s open. Entry at the signal-day close is therefore slightly optimistic.</li>
@@ -2017,12 +2102,13 @@
         <button class="btn sm" id="pf-csv" type="button" title="Download every matching signal as CSV, with the filters used">Download CSV</button>
         <span class="sp"></span><span id="pf-count" class="muted small"></span><button class="btn sm" id="pf-prev" aria-label="Previous page">‹ Prev</button><span id="pf-pg" class="muted small"></span><button class="btn sm" id="pf-next" aria-label="Next page">Next ›</button></div>
       <div id="pf-chips" class="cf-chiprow"></div>
+      <div class="note" id="pf-pend" hidden></div>
       <div class="note warn" id="pf-bias" hidden><b>Matching signals only.</b> You are filtering by result, so this list is a selected group. It is not the method’s overall accuracy; that is in the Summary above, which always covers every logged signal.</div>
       <div class="tablewrap" id="pf-wrap" data-keep="1"><table class="scr cf-t"><thead><tr id="pf-head"></tr></thead><tbody id="pf-rows"></tbody></table></div>
       <div class="note">This is a record of what happened after each signal, not a forecast and not investment advice. 1 week means 5 trading days and 1 month means 21 trading days after the signal date, using daily closing prices. Costs, slippage and position sizing are not included. Outcome compares the first touch of target 1 or the invalidation level using daily highs and lows; if both are touched on the same day it is counted as invalidated. A signal stops updating about three months after it was logged.</div>`;
     perfCohorts(L);
     CF.bind($('#pf-tbar'), cfg); CF.bind($('#pf-chips'), cfg); CF.bind($('#pf-wrap'), cfg);
-    $('#pf-jump').addEventListener('click', () => { $('#pf-log').scrollIntoView({ behavior: 'smooth', block: 'start' }); $('#pf-fbtn').focus({ preventScroll: true }); });
+    $('#pf-jump').addEventListener('click', () => { const hop = () => { const el = $('#pf-log'); if (el) el.scrollIntoView({ block: 'start', behavior: 'instant' }); }; hop(); setTimeout(hop, 300); const fb = $('#pf-fbtn'); if (fb) fb.focus({ preventScroll: true }); }); // instant: on a phone the log is many screens down and a smooth scroll stopped short of it
     $('#pf-new').addEventListener('change', (e) => { perf.newOnly = e.target.checked; perf.page = 0; draw(); });
     if ($('#pf-noflag')) $('#pf-noflag').addEventListener('change', (e) => { perf.noFlag = e.target.checked; perf.page = 0; draw(); });
     $('#pf-prev').addEventListener('click', () => { if (perf.page > 0) { perf.page--; draw(); } });
@@ -2082,34 +2168,68 @@
   // ---------- index ticker (top of every page) ----------
   // Follows the quote feed while the market is open. Charts and wave counts are separate and stay on settled closes.
   const tk = { q: [], at: null, session: false, timer: null, built: '' };
-  // ---------- live prices on every list: one batched request for the symbols on screen, every 25 seconds in market hours ----------
-  // Only the price and day-change cells are touched. Wave counts, levels, scores and every calculation stay on the settled close.
-  const LIVE = new Map(), live = { timer: null, at: 0, n: 0, busy: false };
-  const lvKey = (s) => (s == null || s === '' ? '' : ` data-lp="${esc(s)}"`);
-  function LP(s) { return lvKey(s); }
-  function LC(s) { return s == null || s === '' ? '' : ` data-lc="${esc(s)}"`; }
-  function LK(s, lot, lk) { return s == null || s === '' || !ok(lot) ? '' : ` data-lk="${esc(s)}" data-lm="${lot}"${lk ? ' data-ll="1"' : ''}`; }
-  function LT(s) { return ` data-lt="${esc(s)}"`; }
-  const istClock = (t) => new Date(t + 19800e3).toISOString().slice(11, 16);
+  // ---------- latest quotes: shown BESIDE the settled close, never instead of it ----------
+  // One batched request for the symbols on screen, every 25 seconds while a session is scheduled. A quote fills its own
+  // small element next to the close. It never changes a close, a filter, the order of a list, a count or an export, so a
+  // row cannot move in or out of a list between two refreshes. Quotes are held only for rows on screen: there is no
+  // universe-wide intraday ranking.
+  const LIVE = new Map(), live = { timer: null, at: 0, n: 0, busy: false, via: '' };
+  let pxMode = store.get('pxMode', 'both') === 'close' ? 'close' : 'both';
+  const closeDay = () => universe.cutoff || universe._cut || (universe._cut = (universe.stocks || []).reduce((m, x) => (x.d && x.d > m ? x.d : m), '')) || '';
+  const dShort = (iso) => (iso ? new Date(String(iso).slice(0, 10) + 'T00:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : '—');
+  const istClock = (t) => WQ.clock(t);
+  const lqTitle = (q, m) => `${m.label}. Last trade ${ok(q.t) ? WQ.clock(q.t, true) + ' IST on ' + dShort(WQ.istDay(q.t)) : 'time not given'} (the provider's time). Read by this page at ${WQ.clock(q.rx, true)} IST.${ok(q.pc) ? ' Change is against the previous close ' + px(q.pc) + '.' : ''} Source: Yahoo Finance quote feed, which can lag the exchange. Not used for filters, order, wave counts or the signal log.`;
+  // text of one quote element. kind: 'row' (compact, lists) or 'big' (stock page header)
+  function lqInner(s, kind) {
+    if (pxMode === 'close') return '';
+    const q = LIVE.get(s); if (!q) return '';
+    const now = Date.now(), m = WQ.mode(q, now), u = uniMap.get(s);
+    if (m.k === 'closed' && u && u.d && ok(q.t) && WQ.istDay(q.t) <= u.d && kind !== 'big') return ''; // market closed and the close already shows this session
+    const word = m.k === 'recent' ? 'now' : m.k === 'delayed' ? 'delayed' : m.k === 'stale' ? 'stale' : m.k === 'closed' ? 'last trade' : 'quote';
+    const chg = ok(q.chg) ? ` <i class="${q.chg > 0 ? 'pos' : q.chg < 0 ? 'neg' : ''}">${spct(q.chg, 2)}</i>` : '';
+    if (kind === 'big') return `<span class="lq-k lq-${m.k}">${esc(m.label)}</span> <b>${px(q.p)}</b>${chg}<span class="lq-w"> · last trade ${ok(q.t) ? WQ.clock(q.t) + ' IST' + (WQ.istDay(q.t) !== WQ.istDay(now) ? ', ' + dShort(WQ.istDay(q.t)) : '') : 'time not given'}${ok(q.h) && ok(q.l) ? ` · day range ${px(q.l)} to ${px(q.h)}` : ''} · read ${WQ.clock(q.rx, true)}</span>`;
+    return `<span class="lq-k lq-${m.k}">${word}</span> <b>${px(q.p)}</b>${chg}${m.k === 'recent' ? '' : ` <span class="lq-w">${ok(q.t) ? WQ.clock(q.t) : ''}</span>`}`;
+  }
+  function LQ(s, kind) { return s == null || s === '' ? '' : `<span class="lq${kind ? ' lq-' + kind : ''}" data-lq="${esc(s)}"${kind ? ` data-lqk="${kind}"` : ''}>${lqInner(s, kind)}</span>`; }
+  // distance from the latest quote to a FROZEN level. form 'pl' = price against level (EMA distance); 'lp' = level against price (trigger, invalidation, target)
+  function ldInner(s, level, form) {
+    if (pxMode === 'close' || !ok(level)) return '';
+    const q = LIVE.get(s), u = uniMap.get(s); if (!q) return '';
+    const m = WQ.mode(q, Date.now()); if (!['recent', 'delayed', 'stale'].includes(m.k) || WQ.istDay(q.t) !== WQ.istDay(Date.now())) return '';
+    if (u && ok(u.p) && !WQ.comparable(q, u.p)) return '';
+    const v = form === 'lp' ? WQ.dist(level, q.p) : WQ.dist(q.p, level);
+    return `<span class="lq-k lq-${m.k}">${m.k === 'recent' ? 'now' : m.short}</span> ${spct(v)}`;
+  }
+  function LD(s, level, form) { return !ok(level) || s == null ? '' : `<span class="ld" data-ld="${esc(s)}" data-lv="${level}" data-lf="${form || 'pl'}" title="Distance from the latest quote to the same level. The level itself is frozen at the last settled close.">${ldInner(s, level, form || 'pl')}</span>`; }
   function liveApply() {
-    if (!LIVE.size) return;
-    const set = (el, txt, flash) => { if (el.textContent === txt) return; const up = flash > 0; el.textContent = txt; if (flash) { el.classList.remove('lv-up', 'lv-dn'); void el.offsetWidth; el.classList.add(up ? 'lv-up' : 'lv-dn'); } };
-    $$('[data-lp]').forEach((el) => { const q = LIVE.get(el.dataset.lp); if (!q) return; const old = parseFloat(el.textContent.replace(/,/g, '')); set(el, fmt(q.p), ok(old) ? Math.sign(q.p - old) : 0); el.title = `Recent quote, ${istClock(q.t || live.at)} IST. Not an exchange feed.`; });
-    $$('[data-lc]').forEach((el) => { const q = LIVE.get(el.dataset.lc); if (!q || !ok(q.chg)) return; set(el, spct(q.chg, 2), 0); el.classList.toggle('pos', q.chg > 0); el.classList.toggle('neg', q.chg < 0); });
-    $$('[data-lk]').forEach((el) => { const q = LIVE.get(el.dataset.lk); if (!q) return; const v = q.p * +el.dataset.lm; set(el, el.dataset.ll ? '₹' + (v >= 1e7 ? num(v / 1e7, 2) + ' Cr' : num(v / 1e5, 2) + ' L') : num(v, 0), 0); });
-    $$('[data-lt]').forEach((el) => { const q = LIVE.get(el.dataset.lt); if (!q) return; el.hidden = false; set(el, `Price above: recent quote at ${istClock(q.t || live.at)} IST${ok(q.h) && ok(q.l) ? `, day range ${fmt(q.l)} to ${fmt(q.h)}` : ''}. It follows the Yahoo feed, which can lag the exchange. The chart, wave count and levels below use the last settled close.`, 0); });
-    const st = $('#lvst'); if (st) { const ms = marketState(), age = Date.now() - live.at; st.textContent = ms.open && age < 90000 ? ` · prices: recent quotes, ${istClock(live.at)} IST, refreshed every 25 seconds` : live.at ? ` · prices: last quotes read ${istClock(live.at)} IST` : ''; }
+    const set = (el, html) => { if (el.innerHTML !== html) el.innerHTML = html; };
+    $$('[data-lq]').forEach((el) => { const q = LIVE.get(el.dataset.lq); set(el, lqInner(el.dataset.lq, el.dataset.lqk)); if (q) el.title = lqTitle(q, WQ.mode(q, Date.now())); });
+    $$('[data-ld]').forEach((el) => set(el, ldInner(el.dataset.ld, +el.dataset.lv, el.dataset.lf)));
+    $$('[data-ltouch]').forEach((el) => {
+      const q = LIVE.get(el.dataset.ltouch), lv = +el.dataset.lv, side = el.dataset.side, today = q && ok(q.t) && WQ.istDay(q.t) === WQ.istDay(Date.now());
+      const hit = pxMode !== 'close' && today && WQ.touched(q, lv, side) === true; el.hidden = !hit;
+      if (hit) set(el, `<b>Provisional, not final:</b> today's range (${ok(q.l) ? px(q.l) : px(q.p)} to ${ok(q.h) ? px(q.h) : px(q.p)}, read ${WQ.clock(q.rx)} IST) has touched ${esc(el.dataset.name || 'this level')} at ${px(lv)}. The research verdict, the wave count and the signal log do not change during the day; they are re-read on the settled close.`);
+    });
+    const st = $('#lvst');
+    if (st) {
+      const held = [...LIVE.values()], ss = WQ.session([...held, ...tk.q], Date.now());
+      const mk = $('#mkt-t'); if (mk) { mk.textContent = ss.text; const dot = $('#mkt .dotc'); if (dot) dot.classList.toggle('on', ss.k === 'open'); }
+      st.textContent = pxMode === 'close' ? ' · latest quotes are switched off: closes only' : !held.length ? '' : ` · latest quotes for ${live.n} row${live.n === 1 ? '' : 's'} on screen: newest trade ${ss.newest ? WQ.clock(ss.newest) + ' IST' + (WQ.istDay(ss.newest) !== WQ.istDay(Date.now()) ? ' on ' + dShort(WQ.istDay(ss.newest)) : '') : 'unknown'}, read ${WQ.clock(live.at, true)}${ss.k === 'open' ? ', asked again every 25 seconds' : ''}`;
+    }
   }
   async function livePoll() {
-    if (live.busy) return; live.busy = true;
+    if (live.busy || pxMode === 'close') return; live.busy = true;
     try {
-      const seen = new Set(); $$('[data-lp]').forEach((el) => { if (seen.size < 240) seen.add(el.dataset.lp); });
+      const seen = new Set(); $$('[data-lq],[data-ld],[data-ltouch]').forEach((el) => { if (seen.size < 240) seen.add(el.dataset.lq || el.dataset.ld || el.dataset.ltouch); });
       const syms = [...seen].filter(Boolean).sort(); live.n = syms.length;
+      const got = {}; let rx = 0;
       for (let i = 0; i < syms.length; i += 60) {
         const r = await fetch(API + '/live?s=' + encodeURIComponent(syms.slice(i, i + 60).join(',')), { cache: 'no-store' }); if (!r.ok) continue;
         const j = await r.json(); if (!j || !j.q) continue;
-        for (const [s, q] of Object.entries(j.q)) LIVE.set(s, q); live.at = j.fetchedAt || Date.now();
+        Object.assign(got, j.q); rx = Math.max(rx, j.fetchedAt || Date.now()); live.via = j.via || '';
       }
+      // one atomic update: every answer of this round is merged first, then the page is touched once
+      if (rx) { WQ.merge(LIVE, got, rx); live.at = Math.max(live.at, rx); }
       liveApply();
     } catch { /* keep the last values */ } finally { live.busy = false; }
   }
@@ -2119,9 +2239,11 @@
     const active = wd && m >= 555 && m <= 935; // 9:15 AM to 3:35 PM IST
     livePoll(); live.timer = setTimeout(liveLoop, active ? 25000 : 600000);
   }
+  function setPxMode(v) { pxMode = v === 'close' ? 'close' : 'both'; store.set('pxMode', pxMode); document.documentElement.dataset.px = pxMode; headerStatus(); liveApply(); if (pxMode === 'both') livePoll(); }
+  document.documentElement.dataset.px = pxMode;
   let lvT = 0, lvKeys = '';
-  // a page was drawn or re-drawn: show the quotes already held at once, and fetch straight away if new symbols appeared
-  new MutationObserver(() => { clearTimeout(lvT); lvT = setTimeout(() => { liveApply(); const k = [...new Set($$('[data-lp]').slice(0, 480).map((el) => el.dataset.lp))].filter((s) => s && !LIVE.has(s)).join(','); if (k && k !== lvKeys) { lvKeys = k; livePoll(); } }, 250); }).observe(app, { childList: true, subtree: true });
+  // a page was drawn or re-drawn: quotes already held are part of the drawn HTML; fetch only if new symbols appeared
+  new MutationObserver(() => { clearTimeout(lvT); lvT = setTimeout(() => { const k = [...new Set($$('[data-lq],[data-ld]').slice(0, 480).map((el) => el.dataset.lq || el.dataset.ld))].filter((s) => s && !LIVE.has(s)).join(','); if (k && k !== lvKeys) { lvKeys = k; livePoll(); } }, 250); }).observe(app, { childList: true, subtree: true });
   document.addEventListener('visibilitychange', liveLoop);
   uniReady.then(() => setTimeout(liveLoop, 800));
 
@@ -2143,11 +2265,11 @@
       });
     }
     const st = $('#tk-state'), open = marketState().open, newest = Math.max(0, ...tk.q.map((x) => x.t || 0));
-    const fresh = newest && Date.now() - newest < 20 * 60e3;
+    const tkAge = newest ? Date.now() - newest : Infinity, fresh = tkAge <= WQ.RECENT;
     const hhmm = newest ? new Date(newest).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '';
     st.className = 'tk-tag ' + (open && fresh ? 'live' : '');
-    st.innerHTML = open && fresh ? `<i></i>RECENT<small>${hhmm}</small>` : open ? `<i></i>DELAYED<small>${hhmm}</small>` : `<i></i>CLOSED<small>last close</small>`;
-    st.title = open ? 'Index values follow the Yahoo quote feed and refresh every 20 seconds. The time shown is the feed\'s own quote time; it can lag the exchange. Charts and wave counts use settled closes only.' : 'Market closed: showing the last closing values.';
+    st.innerHTML = open && fresh ? `<i></i>RECENT<small>${hhmm}</small>` : open && tkAge <= WQ.DELAYED ? `<i></i>DELAYED<small>${hhmm}</small>` : open ? `<i></i>STALE<small>${hhmm || 'no quote'}</small>` : `<i></i>CLOSED<small>last close</small>`;
+    st.title = open ? 'Index values follow the Yahoo quote feed. This site asks every 20 seconds; the provider may update less often. The time shown is the provider\'s own quote time and can lag the exchange. Charts, wave counts, filters and signals use settled closes only.' : 'Market closed: showing the last closing values.';
   }
   async function tkPoll() {
     try {
@@ -2171,7 +2293,7 @@
   });
 
   // ---------- fundamentals ----------
-  const fnd = { lens: 'all', mc: '', fin: true, txt: '', page: 0, per: 50, rated: null };
+  const fnd = { lens: 'all', fin: true, txt: '', page: 0, per: 50, rated: null };
   const g5 = (x) => x.sg5 ?? x.sg, p5 = (x) => x.pg5 ?? x.pg;
   const peg = (x) => (x.pe > 0 && p5(x) > 0 ? x.pe / (p5(x) * 100) : null);
   const invPE = (x) => (x.pe > 0 ? 1 / x.pe : null);
@@ -2252,7 +2374,6 @@
     const rowsNow = () => {
       const L = LENSES.find((l) => l.id === fnd.lens), t = fnd.txt.trim().toUpperCase();
       let a = RA.list.filter((r) => L.fn(r) && (fnd.fin || !r.x.fin) && (!t || r.x.s.includes(t) || (r.x.n || '').toUpperCase().includes(t)));
-      if (fnd.mc === 'L') a = a.filter((r) => r.x.mc >= 50000); else if (fnd.mc === 'M') a = a.filter((r) => r.x.mc >= 10000 && r.x.mc < 50000); else if (fnd.mc === 'S') a = a.filter((r) => r.x.mc >= 1000 && r.x.mc < 10000); else if (fnd.mc === 'X') a = a.filter((r) => r.x.mc < 1000);
       a = a.filter((r) => fpass(fnd, FDK, r.x));
       if (L.sort) a = a.slice().sort(L.sort);
       return a;
@@ -2293,14 +2414,13 @@
     app.innerHTML = `
       <div class="hbar"><h1>Fundamentals</h1>
         <input class="hfind" id="fd-txt" type="search" placeholder="Filter by name" aria-label="Filter by name" value="${esc(fnd.txt)}">
-        <label class="hsort show">Size <select id="fd-mc" aria-label="Company size"><option value="">All sizes</option><option value="L">Large (₹50,000 Cr+)</option><option value="M">Mid (₹10,000 to 50,000 Cr)</option><option value="S">Small (₹1,000 to 10,000 Cr)</option><option value="X">Micro (under ₹1,000 Cr)</option></select></label>
         <label class="hsort show chk"><input type="checkbox" id="fd-fin" ${fnd.fin ? 'checked' : ''}> Banks and lenders</label>
         <span class="sp"></span><span class="muted small" id="fd-count"></span></div>
       <div class="lens" role="group" aria-label="Ranking lens">${LENSES.map((l) => `<button class="chip" data-lens="${l.id}">${l.t}</button>`).join('')}</div>
       <p class="muted small" id="fd-lens-d" style="margin:0 0 10px"></p>
       <div class="tablewrap fd-table"><table class="scr"><thead><tr><th class="n">#</th><th class="fx">Company</th><th class="n" title="Overall score, 0 to 100">Score</th><th title="Profitability, Growth, Strength, Cash, Valuation">P G S C V</th><th class="n" title="Return on capital employed (return on equity for lenders)">ROCE</th><th class="n">Sales growth</th><th class="n">Profit growth</th><th class="n">Debt/equity</th><th class="n" title="Free cash flow as a share of market value">FCF yield</th><th class="n">PE</th><th class="n" title="Strength test: tests passed out of those that could be checked">Strength</th><th class="n" title="Multibagger traits met, out of 8">Traits</th><th class="n">MCap ₹Cr</th></tr></thead><tbody id="fd-rows"></tbody></table></div>
       <div class="fd-cards" id="fd-cards"></div>
-      <div class="tbar foot2"><button class="btn sm" id="fd-prev">Previous</button><span id="fd-pg"></span><button class="btn sm" id="fd-next">Next</button><span class="sp"></span><span class="dim small">${RA.list.length.toLocaleString('en-IN')} of ${RA.pool.toLocaleString('en-IN')} profitable companies rated${RA.deep < RA.list.length ? ` · cash-flow and strength figures loaded for ${RA.deep.toLocaleString('en-IN')} so far, the rest fill in at the next 3:45 PM refresh` : ''}</span></div>
+      <div class="tbar foot2"><button class="btn sm" id="fd-prev">Previous</button><span id="fd-pg"></span><button class="btn sm" id="fd-next">Next</button><span class="sp"></span><span class="dim small">${RA.list.length.toLocaleString('en-IN')} of ${RA.pool.toLocaleString('en-IN')} companies rated (price, market cap, PE of 3 or more and positive net worth; <a href="#/sources">why page totals differ</a>)${RA.deep < RA.list.length ? ` · cash-flow and strength figures loaded for ${RA.deep.toLocaleString('en-IN')} so far, the rest fill in at the next 3:45 PM refresh` : ''}</span></div>
       <div class="card fd-how">
         <h3>How the score is built</h3>
         <p style="margin-top:0">Each company is compared with every other profitable NSE company on five pillars. A pillar score of 80 means the company beats 80% of the others on that pillar. The overall score is the weighted average. Banks and lenders are compared only with each other, on three pillars. Left out of the ranking: loss-making companies, companies with negative net worth, and companies with a PE under 3, where a one-off gain usually inflates the profit.</p>
@@ -2311,10 +2431,8 @@
         <div class="srcs">${SRC.map(([t, u, d]) => `<div><a target="_blank" rel="noopener" href="${u}">${t}</a><p class="muted small">${d}</p></div>`).join('')}</div>
         <div class="note warn" style="margin-top:12px"><b>Read this before using the list.</b> A high score describes the last few years of reported numbers. It does not forecast the share price, and it is not a recommendation. The multibagger studies looked back at winners, mostly in the US, and most companies with the same traits did not become multibaggers. Only four to five years of accounts are available from the data feed, so "consistent" here means consistent over that period. Management quality, promoter holding and pledges, and sector outlook are not in the data and are not rated. Figures come from Yahoo Finance and can contain errors: check the annual report before acting.</div>
       </div>`;
-    $('#fd-mc').value = fnd.mc;
     $$('[data-lens]').forEach((b) => b.addEventListener('click', () => { fnd.lens = b.dataset.lens; fnd.page = 0; draw(); }));
     $('#fd-txt').addEventListener('input', (e) => { fnd.txt = e.target.value; fnd.page = 0; draw(); });
-    $('#fd-mc').addEventListener('change', (e) => { fnd.mc = e.target.value; fnd.page = 0; draw(); });
     $('#fd-fin').addEventListener('change', (e) => { fnd.fin = e.target.checked; fnd.page = 0; draw(); });
     $('#fd-prev').addEventListener('click', () => { if (fnd.page > 0) { fnd.page--; draw(); app.scrollIntoView(); } });
     $('#fd-next').addEventListener('click', () => { fnd.page++; draw(); app.scrollIntoView(); });

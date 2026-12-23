@@ -58,63 +58,141 @@ export function periodCheck(bars, interval) {
   return { ok: !issues.length, periods: seen.size, issues };
 }
 
-export async function getChart(symbol, interval = '1d') {
-  const sym = ySymbol(symbol);
-  const range = RANGE[interval] || '5y';
-  const j = await yget(`/v8/finance/chart/${encodeURIComponent(sym)}?range=${range}&interval=${interval}&includePrePost=false&events=div%2Csplit`);
+// ---------- settled daily series: pure helpers (no network, no clock of their own) ----------
+// 3:45 PM IST. Before this time a candle dated today (exchange date) is still forming and is left out of every settled
+// calculation. The rule looks at the candle's own date, not at the weekday, so special sessions (a Saturday or Sunday
+// session, Muhurat trading) are treated like any other day, and a holiday simply has no candle to remove.
+export const SETTLE_MIN = 945;
+export const istDate = istDay;
+const istMinute = (t) => { const d = new Date(t + 19800e3); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
+// Reads one provider chart result into candles. A row whose prices are empty is NOT turned into a candle: its date is
+// reported in nullDays so the caller can repair it from real intraday candles or show it as missing. If the provider
+// repeats a date, the later row replaces the earlier one (volumes are never added twice).
+export function parseRows(r) {
+  const q = r?.indicators?.quote?.[0] || {}, ts = r?.timestamp || [], bars = [], nullDays = []; let dup = 0;
+  for (let i = 0; i < ts.length; i++) {
+    const t = ts[i] * 1000, o = q.open?.[i], h = q.high?.[i], l = q.low?.[i], c = q.close?.[i];
+    if (o == null || h == null || l == null || c == null || !(h > 0)) { nullDays.push(istDay(t)); continue; }
+    const bar = { t, o, h, l, c, v: q.volume?.[i] ?? 0 };
+    if (bars.length && istDay(bars[bars.length - 1].t) === istDay(t)) { bars[bars.length - 1] = bar; dup++; } else bars.push(bar);
+  }
+  const have = new Set(bars.map((x) => istDay(x.t)));
+  return { bars, nullDays: [...new Set(nullDays)].filter((d) => !have.has(d)), dup };
+}
+// Leaves out today's forming candle. It removes at most ONE candle, only the last one, and only when that candle is dated
+// today and the clock is before 3:45 PM IST. A series that has no candle for today is returned unchanged.
+export function settleDaily(bars, now = Date.now()) {
+  const last = bars[bars.length - 1];
+  if (last && istDay(last.t) === istDay(now) && istMinute(now) < SETTLE_MIN) return { bars: bars.slice(0, -1), held: true };
+  return { bars: bars.slice(), held: false };
+}
+// Fills days the provider left empty in its daily series, using the provider's own intraday candles for that session.
+// Nothing is invented: a day with no intraday candles stays missing. `intra` = { bars, prevClose, marketDay }.
+// The close of the session just before the provider's current market day is the provider's published previous close
+// (the exchange's official close); for an older day it is the last intraday candle, flagged as approximate.
+export function repairDaily(bars, nullDays, intra, now = Date.now()) {
+  const out = bars.slice(), repaired = [], missing = [];
+  const byDay = new Map(); for (const x of (intra && intra.bars) || []) { const d = istDay(x.t); (byDay.get(d) || byDay.set(d, []).get(d)).push(x); }
+  const today = istDay(now);
+  for (const d of nullDays) {
+    const c = byDay.get(d);
+    if (d === today && istMinute(now) < SETTLE_MIN) continue; // today's forming candle is not a gap
+    if (!c || c.length < 2) { missing.push(d); continue; }
+    const bar = { t: Date.parse(d + 'T03:45:00Z'), o: c[0].o, h: Math.max(...c.map((x) => x.h)), l: Math.min(...c.map((x) => x.l)), c: c[c.length - 1].c, v: c.reduce((n, x) => n + (x.v || 0), 0), rp: 1 };
+    const laterDay = [...byDay.keys()].filter((k) => k > d).sort()[0] || null;
+    let close = 'last intraday candle (approximate: the official close can differ slightly)';
+    if (intra.prevClose > 0 && intra.marketDay && laterDay === intra.marketDay && !out.some((x) => istDay(x.t) > d && istDay(x.t) < intra.marketDay) && intra.prevClose >= bar.l * 0.98 && intra.prevClose <= bar.h * 1.02) {
+      bar.c = intra.prevClose; bar.h = Math.max(bar.h, bar.c); bar.l = Math.min(bar.l, bar.c); close = "provider's published previous close";
+    }
+    out.push(bar); repaired.push({ d, candles: c.length, close });
+  }
+  out.sort((a, b) => a.t - b.t);
+  return { bars: out, repaired, missing };
+}
+// Makes the last weeks or months of a weekly or monthly series agree with the settled daily series: every period that the
+// daily candles cover from its first day is rebuilt from them, and a period that has no settled daily candle yet is dropped.
+export function alignPeriods(bars, daily, interval) {
+  if (!daily || !daily.length || !bars.length) return { bars, rebuilt: 0 };
+  const firstKey = periodKey(daily[0].t, interval), lastKey = periodKey(daily[daily.length - 1].t, interval);
+  const full = aggregateBars(daily, interval).bars.filter((x) => periodKey(x.t, interval) > firstKey); // the first period may be cut short by the daily range
+  const fromKey = full.length ? periodKey(full[Math.max(0, full.length - 3)].t, interval) : null; // last three periods
+  if (!fromKey) return { bars: bars.filter((x) => periodKey(x.t, interval) <= lastKey), rebuilt: 0 };
+  const keep = bars.filter((x) => periodKey(x.t, interval) < fromKey), add = full.filter((x) => periodKey(x.t, interval) >= fromKey);
+  return { bars: [...keep, ...add], rebuilt: add.length };
+}
+async function intraday(sym) {
+  const j = await yget(`/v8/finance/chart/${encodeURIComponent(sym)}?range=1mo&interval=15m&includePrePost=false`);
+  const r = j?.chart?.result?.[0], m = r?.meta || {};
+  return { bars: parseRows(r).bars, prevClose: m.previousClose ?? null, marketDay: m.regularMarketTime ? istDay(m.regularMarketTime * 1000) : null };
+}
+// Settled, repaired daily candles for a symbol. Shared by the daily chart and by the weekly and monthly charts, so that all
+// three timeframes end on the same accepted session.
+async function dailySettled(sym, range, now = Date.now()) {
+  const j = await yget(`/v8/finance/chart/${encodeURIComponent(sym)}?range=${range}&interval=1d&includePrePost=false&events=div%2Csplit`);
   const r = j?.chart?.result?.[0];
   if (!r) throw new Error(j?.chart?.error?.description || 'No data for ' + sym);
-  const q = r.indicators.quote[0], ts = r.timestamp || [];
-  const bars = [];
-  for (let i = 0; i < ts.length; i++) {
-    const o = q.open[i], h = q.high[i], l = q.low[i], c = q.close[i];
-    if (o == null || h == null || l == null || c == null || h <= 0) continue;
-    bars.push({ t: ts[i] * 1000, o, h, l, c, v: q.volume?.[i] ?? 0 });
+  const p = parseRows(r); let bars = p.bars, repaired = [], missing = [];
+  const recent = p.nullDays.filter((d) => Date.parse(d) > now - 30 * 864e5 && !(d === istDay(now) && istMinute(now) < SETTLE_MIN));
+  const old = p.nullDays.filter((d) => !recent.includes(d) && d !== istDay(now));
+  if (recent.length) {
+    try { const fix = repairDaily(bars, recent, await intraday(sym), now); bars = fix.bars; repaired = fix.repaired; missing = fix.missing; }
+    catch { missing = recent; }
   }
-  // The provider does not always honour the requested interval: for range=max on a short history it returns WEEKLY bars
-  // when monthly were asked for (seen 22 Dec 2026 on every stock listed after about 2017), and it can append a partial
-  // duplicate of the current period. So weekly and monthly series are always re-keyed here: one bar per ISO week or per
-  // calendar month in exchange time (Asia/Kolkata). Open = first, high = max, low = min, close = last, volume = sum.
-  const m = r.meta || {};
-  const raw = bars.length; let agg = interval === '1d' ? { bars: bars.slice(), merged: 0 } : aggregateBars(bars, interval), basis = 'provider';
-  if (interval === '1mo' && agg.merged > 2) {
-    // finer-than-monthly input: a week can straddle two months, so months are rebuilt exactly from the full daily history
-    basis = 'approximate: rebuilt from weekly bars, a week that straddles two months is counted in the month it starts';
+  const s = settleDaily(bars, now);
+  return { meta: r.meta || {}, raw: (r.timestamp || []).length, bars: s.bars, held: s.held, dup: p.dup, repaired, missing, emptyOlder: old.length };
+}
+
+export async function getChart(symbol, interval = '1d', opts = {}) {
+  const sym = ySymbol(symbol), now = Date.now();
+  const range = RANGE[interval] || '5y';
+  let bars, m, raw, held = false, basis = 'provider', merged = 0, dq = null;
+  if (interval === '1d') {
+    const d = await dailySettled(sym, range, now);
+    bars = d.bars; m = d.meta; raw = d.raw; held = d.held; dq = d;
+  } else {
+    const j = await yget(`/v8/finance/chart/${encodeURIComponent(sym)}?range=${range}&interval=${interval}&includePrePost=false&events=div%2Csplit`);
+    const r = j?.chart?.result?.[0];
+    if (!r) throw new Error(j?.chart?.error?.description || 'No data for ' + sym);
+    m = r.meta || {}; const p = parseRows(r); raw = (r.timestamp || []).length;
+    // The provider does not always honour the requested interval: for range=max on a short history it returns WEEKLY bars
+    // when monthly were asked for (seen 22 Dec 2026 on every stock listed after about 2017), and it can append a partial
+    // duplicate of the current period. So weekly and monthly series are always re-keyed here: one bar per ISO week or per
+    // calendar month in exchange time (Asia/Kolkata). Open = first, high = max, low = min, close = last, volume = sum.
+    let agg = aggregateBars(p.bars, interval);
+    if (interval === '1mo' && agg.merged > 2) {
+      // finer-than-monthly input: a week can straddle two months, so months are rebuilt exactly from the full daily history
+      basis = 'approximate: rebuilt from weekly bars, a week that straddles two months is counted in the month it starts';
+      try {
+        // explicit start and end: with range=max the provider coarsens the bars, with period1/period2 it returns true daily bars
+        const dj = await yget(`/v8/finance/chart/${encodeURIComponent(sym)}?period1=0&period2=${Math.floor(now / 1000) + 86400}&interval=1d&includePrePost=false`);
+        const days = parseRows(dj?.chart?.result?.[0]).bars;
+        const gaps = days.slice(1).map((x, k) => x.t - days[k].t).sort((x, y) => x - y);
+        if (days.length > 20 && gaps[gaps.length >> 1] < 4 * 864e5 && days[0].t <= p.bars[0].t + 8 * 864e5) { agg = aggregateBars(days, '1mo'); basis = 'rebuilt from daily bars'; }
+      } catch { /* keep the weekly-based rebuild, flagged as approximate */ }
+    } else if (agg.merged) basis = 'provider bars with a repeated period merged';
+    merged = agg.merged; bars = agg.bars;
+    // The current week and month always come from the settled daily candles (the same ones the daily chart uses), so the
+    // three timeframes agree on the last accepted session and a day the provider left empty is not lost from the week.
     try {
-      // explicit start and end: with range=max the provider coarsens the bars, with period1/period2 it returns true daily bars
-      const dj = await yget(`/v8/finance/chart/${encodeURIComponent(sym)}?period1=0&period2=${Math.floor(Date.now() / 1000) + 86400}&interval=1d&includePrePost=false`);
-      const dr = dj?.chart?.result?.[0], dq = dr?.indicators?.quote?.[0], dts = dr?.timestamp || [], days = [];
-      for (let i = 0; i < dts.length; i++) { const o = dq.open[i], h = dq.high[i], l = dq.low[i], c = dq.close[i]; if (o == null || h == null || l == null || c == null || h <= 0) continue; days.push({ t: dts[i] * 1000, o, h, l, c, v: dq.volume?.[i] ?? 0 }); }
-      const gaps = days.slice(1).map((x, k) => x.t - days[k].t).sort((x, y) => x - y);
-      if (days.length > 20 && gaps[gaps.length >> 1] < 4 * 864e5 && days[0].t <= bars[0].t + 8 * 864e5) { agg = aggregateBars(days, '1mo'); basis = 'rebuilt from daily bars'; }
-    } catch { /* keep the weekly-based rebuild, flagged as approximate */ }
-  } else if (agg.merged) basis = 'provider bars with a repeated period merged';
-  bars.length = 0; bars.push(...agg.bars);
-  const quality = { basis, requested: interval, providerGranularity: m.dataGranularity || null, rawBars: raw, bars: bars.length, merged: agg.merged, rebuilt: agg.merged > 0, check: periodCheck(bars, interval) };
-  // Settled candles only: while the NSE session is running (until 3:45 PM IST, when the delayed feed has the final close)
-  // today's forming candle is left out, so counts do not change during the day.
-  let held = false;
-  if (inSession() && bars.length > 2) {
-    const today = istDay(Date.now());
-    if (interval === '1d') { if (istDay(bars.at(-1).t) === today) { bars.pop(); held = true; } }
-    else if (m.regularMarketTime && istDay(m.regularMarketTime * 1000) === today) {
-      const last = bars.at(-1);
-      const dj = await yget(`/v8/finance/chart/${encodeURIComponent(sym)}?range=3mo&interval=1d&includePrePost=false`);
-      const dr = dj?.chart?.result?.[0], dq = dr?.indicators?.quote?.[0], dts = dr?.timestamp || [];
-      const ds = [];
-      for (let i = 0; i < dts.length; i++) { const t = dts[i] * 1000; if (t >= last.t - 6 * 3600e3 && istDay(t) < today && dq.close[i] != null && dq.high[i] > 0) ds.push({ o: dq.open[i], h: dq.high[i], l: dq.low[i], c: dq.close[i], v: dq.volume?.[i] ?? 0 }); }
-      if (ds.length) Object.assign(last, { o: ds[0].o, h: Math.max(...ds.map((x) => x.h)), l: Math.min(...ds.map((x) => x.l)), c: ds.at(-1).c, v: ds.reduce((n, x) => n + x.v, 0) });
-      else bars.pop();
-      held = true;
-    }
+      let daily = opts.daily;
+      if (!daily) { dq = await dailySettled(sym, '6mo', now); daily = dq.bars; held = dq.held; }
+      else held = !!opts.held;
+      const al = alignPeriods(bars, daily, interval); bars = al.bars;
+    } catch { /* provider bars kept as they are */ }
   }
+  const quality = { basis, requested: interval, providerGranularity: m.dataGranularity || null, rawBars: raw, bars: bars.length, merged, rebuilt: merged > 0, check: periodCheck(bars, interval),
+    held, duplicates: dq ? dq.dup : 0, repaired: dq ? dq.repaired : (opts.repaired || []), missing: dq ? dq.missing : (opts.missing || []), emptyOlder: dq ? dq.emptyOlder : 0 };
+  const last = bars[bars.length - 1], qt = m.regularMarketTime ? m.regularMarketTime * 1000 : null;
   return {
     symbol: sym, interval, currency: m.currency, name: m.longName || m.shortName || sym, settled: true, todayHeld: held,
-    price: held ? bars.at(-1)?.c : m.regularMarketPrice ?? bars.at(-1)?.c, prevClose: (interval === '1d' && bars.length > 1 ? bars[bars.length - 2].c : null) ?? m.previousClose ?? m.chartPreviousClose,
+    // price = close of the last ACCEPTED candle (the research basis). The provider's latest trade is reported separately.
+    price: last ? last.c : null, prevClose: bars.length > 1 ? bars[bars.length - 2].c : null,
+    asOf: last ? istDay(last.t) : null,
+    quote: m.regularMarketPrice > 0 ? { p: m.regularMarketPrice, t: qt, pc: m.previousClose ?? null } : null,
     high52: m.fiftyTwoWeekHigh, low52: m.fiftyTwoWeekLow, exchange: m.fullExchangeName, bars,
-    marketTime: held ? null : m.regularMarketTime ? m.regularMarketTime * 1000 : null, fetchedAt: Date.now(),
-    source: 'Yahoo Finance chart API (NSE closing prices; today is added after 3:45 PM IST)',
-    firstBar: bars[0]?.t ?? null, lastBar: bars.at(-1)?.t ?? null, quality,
+    marketTime: held ? null : qt, providerTime: qt, fetchedAt: now,
+    source: 'Yahoo Finance chart API (NSE daily candles; today is added after 3:45 PM IST)',
+    firstBar: bars[0]?.t ?? null, lastBar: last?.t ?? null, quality,
   };
 }
 

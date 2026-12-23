@@ -377,10 +377,12 @@
     const straight = (c) => { if (EW) return true; for (let k = 1; k < c.P.length; k++) if (bodyCuts(bars, c.P[k - 1], c.P[k])) return false; return !(c.livePt && c.livePt.i > c.P[c.P.length - 1].i && bodyCuts(bars, c.P[c.P.length - 1], c.livePt)); };
     // optional length floor (currently off: the course sets no minimum number of candles)
     const longEnough = (c) => { const endI = Math.max(c.P[c.P.length - 1].i, c.livePt ? c.livePt.i : 0); if (endI - c.P[0].i < MIN_SPAN) return false; for (let k = 1; k < c.P.length; k++) if (c.P[k].i - c.P[k - 1].i < MIN_LEG) return false; return true; };
-    const add = (c, tag) => { if (c && longEnough(c) && durationOK(c) && straight(c)) { c.method = EW ? 'EW' : 'NEO'; c.span = Math.abs(Math.log(Math.max(...c.P.map((x) => x.p)) / Math.min(...c.P.map((x) => x.p)))); c.tag = tag; cands.push(c); } };
+    let SW = 1; // swing-size multiple (of the base size) of the pivot set being searched
+    const add = (c, tag) => { if (c && longEnough(c) && durationOK(c) && straight(c)) { c.sw = SW; c.method = EW ? 'EW' : 'NEO'; c.span = Math.abs(Math.log(Math.max(...c.P.map((x) => x.p)) / Math.min(...c.P.map((x) => x.p)))); c.tag = tag; cands.push(c); } };
     // Compaction: pick k+1 pivots from the last 16 swing points so every skipped swing stays inside its segment.
     // Done on a finer swing set too, because straight clean legs are often found only among smaller swings.
     for (const m of [0.3, 0.5, 0.75, 1]) {
+    SW = m;
     const base = m === 1 ? degrees[0].piv : zigzag(bars, thr.map((x) => x * m)).piv, N = base.length;
     const W = base.slice(Math.max(0, N - 24)), off = N - W.length;
     const okSeg = (a, z) => { const lo = Math.min(W[a].p, W[z].p), hi = Math.max(W[a].p, W[z].p); for (let q = a + 1; q < z; q++) if (W[q].p < lo - 1e-9 || W[q].p > hi + 1e-9) return false; return (z - a) % 2 === 1; };
@@ -393,11 +395,11 @@
     for (const P of combos(4)) if (endsNow(P)) add(impulseLive(bars, P), 'c');
     }
     for (const dg of degrees) {
-      const pv = dg.piv, m = pv.length;
+      const pv = dg.piv, m = pv.length; SW = dg.mult;
       if (dg.di === 1 && m >= 5) { add(impulseLive(bars, pv.slice(m - 4)), 'd'); add(impulseLive(bars, pv.slice(m - 5)), 'd'); }
     }
     for (const dg of degrees) {
-      const piv = dg.piv, n = piv.length;
+      const piv = dg.piv, n = piv.length; SW = dg.mult;
       if (n >= 4) add(waveThree(bars, piv, n - 1), 'd'); add(waveTwo(bars, piv), 'd'); add(diametric(bars, piv, n - 1), 'd');
     }
     // de-duplicate identical pivot sets found at several degrees
@@ -492,26 +494,54 @@
   // Adds current wave label, structure, degree, confirmation state, level-order check, risk/reward, confidence and next event.
   // One row per leg of a count: dates, elapsed intervals (end bar index minus start bar index), endpoint-inclusive bars,
   // calendar days, move, ATR multiple, time against the neighbouring legs, and when the end pivot first became knowable.
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  // Time comparison of two adjacent legs, on whole elapsed intervals (never rounded): shorter ÷ longer.
+  // Policy: the shorter leg FAILS similarity and balance when it is strictly under one third of the longer one, i.e.
+  // 3 × shorter < longer. Exactly one third (1 against 3) passes. A leg of zero intervals is a separate case.
+  function legPair(iv, other) {
+    const lo = Math.min(iv, other), hi = Math.max(iv, other);
+    return { lo, hi, ratio: hi > 0 ? lo / hi : null, under: hi > 0 && 3 * lo < hi, zero: lo === 0 };
+  }
   function legInfo(p, b, interval) {
-    const cfg = TF[interval] || TF['1d'], atr = atrPct(b), P = p.P, n = b.length, rows = [];
-    const thrAt = (j) => Math.max(cfg.min, (atr[j] || cfg.min / cfg.k) * cfg.k) / 100;
-    // earliest bar on which the base swing size was reversed from the pivot: before that bar the pivot could not be known
-    const knownAt = (q, up, lim) => { for (let j = q.i + 1; j <= Math.min(n - 1, lim); j++) { const t = thrAt(j); if (up ? b[j].h >= q.p * (1 + t) : b[j].l <= q.p * (1 - t)) return j; } return null; };
+    const cfg = TF[interval] || TF['1d'], atr = atrPct(b), P = p.P, n = b.length, rows = [], sw = p.sw || 1;
+    const thrAt = (j, m) => Math.max(cfg.min, (atr[j] || cfg.min / cfg.k) * cfg.k) * m / 100;
+    // earliest bar on which a swing of the given size was reversed from the pivot: before that bar the pivot could not be known
+    const knownAt = (q, up, lim, m) => { for (let j = q.i + 1; j <= Math.min(n - 1, lim); j++) { const t = thrAt(j, m); if (up ? b[j].h >= q.p * (1 + t) : b[j].l <= q.p * (1 - t)) return j; } return null; };
     const iso = (i) => new Date(b[Math.min(i, n - 1)].t + 19800e3).toISOString().slice(0, 10);
+    const lab = (k) => `${p.labels[k - 1]}→${p.labels[k]}`;
+    const ivOf = (k) => P[k].i - P[k - 1].i;
     for (let k = 1; k < P.length; k++) {
-      const a = P[k - 1], z = P[k], iv = z.i - a.i, mv = z.p / a.p - 1, at = atr[a.i] || atr[z.i] || null;
-      const nxt = P[k + 1] || p.livePt || null, kI = knownAt(z, mv < 0, nxt ? Math.max(nxt.i, z.i + 1) : n - 1);
-      const prevIv = k > 1 ? P[k - 1].i - P[k - 2].i : null, nextIv = k + 1 < P.length ? P[k + 1].i - z.i : null;
-      const ratios = [prevIv, nextIv].filter((v) => v != null).map((v) => Math.min(iv, v) / Math.max(iv, v, 1));
-      const lab = `${p.labels[k - 1]}→${p.labels[k]}`;
-      rows.push({ k, label: lab, to: p.labels[k], i0: a.i, i1: z.i, d0: iso(a.i), d1: iso(z.i), p0: a.p, p1: z.p, iv, bars: iv + 1, calDays: Math.round((b[z.i].t - b[a.i].t) / 864e5), move: mv,
-        atrMult: at ? Math.abs(mv) * 100 / at : null, prevIv, nextIv, timeRatio: ratios.length ? Math.min(...ratios) : null, short: iv <= SHORT_MAX,
-        knownI: kI, knownD: kI != null ? iso(kI) : null, provisional: kI == null,
-        note: iv <= SHORT_MAX ? (ratios.length && Math.min(...ratios) < 1 / 3 ? 'Short leg, and under one third of a neighbouring leg in time: weak evidence of a same-degree wave.' : 'Short leg, but in proportion to its neighbours.') : '' });
+      const a = P[k - 1], z = P[k], iv = ivOf(k), mv = z.p / a.p - 1, at = atr[a.i] || atr[z.i] || null;
+      const prevIv = k > 1 ? ivOf(k - 1) : null, nextIv = k + 1 < P.length ? ivOf(k + 1) : null;
+      // each adjacent pair is kept with the leg it was measured against, so a warning can name the real comparison
+      const pairs = [];
+      if (prevIv != null) pairs.push({ with: lab(k - 1), other: prevIv, ...legPair(iv, prevIv) });
+      if (nextIv != null) pairs.push({ with: lab(k + 1), other: nextIv, ...legPair(iv, nextIv) });
+      const worst = pairs.slice().sort((x, y) => (x.ratio ?? 9) - (y.ratio ?? 9))[0] || null;
+      // this leg is the weak one only where IT is the shorter side of a pair that is under one third
+      const weakVs = pairs.filter((x) => x.under && iv < x.other).sort((x, y) => x.ratio - y.ratio)[0] || null;
+      // when did the end pivot become knowable? (1) reversed by the base swing size, (2) reversed by the swing size this
+      // count was found on, (3) not reversed by itself but fixed once a later pivot of the count existed, (4) still moving.
+      const later = k + 1 < P.length ? P[k + 1] : (p.livePt && p.livePt.i > z.i ? p.livePt : null);
+      const lim = later ? Math.max(later.i, z.i + 1) : n - 1, up = mv < 0;
+      let kI = knownAt(z, up, lim, 1), how = kI != null ? 'base swing size' : null;
+      if (kI == null && sw !== 1) { kI = knownAt(z, up, lim, sw); if (kI != null) how = `${sw}× base swing size (the size this count was found on)`; }
+      if (kI == null && later) { kI = later.i; how = 'fixed by the next pivot of this count'; }
+      const short = iv <= SHORT_MAX;
+      rows.push({ k, label: lab(k), to: p.labels[k], i0: a.i, i1: z.i, d0: iso(a.i), d1: iso(z.i), p0: a.p, p1: z.p, iv, bars: iv + 1, calDays: Math.round((b[z.i].t - b[a.i].t) / 864e5), move: mv,
+        atrMult: at ? Math.abs(mv) * 100 / at : null, prevIv, nextIv, pairs, timeRatio: worst ? worst.ratio : null, ratioWith: worst ? worst.with : null, ratioText: worst ? `${worst.lo}/${worst.hi}` : null,
+        short, zero: iv === 0, weakVs: weakVs ? { with: weakVs.with, other: weakVs.other, ratio: weakVs.ratio } : null,
+        knownI: kI, knownD: kI != null ? iso(kI) : null, knownHow: how, provisional: kI == null, moving: kI == null,
+        note: iv === 0 ? 'Zero-length leg: both ends are on the same candle, so their order inside the candle cannot be known from this timeframe.'
+          : [short ? (weakVs ? `Short leg, and under one third of the neighbouring leg ${weakVs.with} in time (${iv}/${weakVs.other}): weak evidence of a same-degree wave.` : 'Short leg, but not under one third of a neighbouring leg.') : '',
+            pairs.some((x) => x.under && iv > x.other) ? `Its neighbour ${pairs.filter((x) => x.under && iv > x.other).map((x) => x.with).join(' and ')} is under one third of this leg in time.` : ''].filter(Boolean).join(' ') });
     }
     const bal = timeBalance(P), shortRows = rows.filter((r) => r.short);
-    const w = shortRows.filter((r) => r.timeRatio != null && r.timeRatio < 1 / 3 - 1e-9).sort((x, y) => x.timeRatio - y.timeRatio)[0];
-    return { rows, short: shortRows.length, bal, weak: w ? { label: w.label, iv: w.iv, other: `${Math.max(w.prevIv || 0, w.nextIv || 0)} intervals` } : null };
+    // the weakest short leg: the shorter side of the worst adjacent pair. A zero-length leg is reported on its own terms.
+    const w = shortRows.filter((r) => r.weakVs).sort((x, y) => x.weakVs.ratio - y.weakVs.ratio)[0];
+    const weak = w ? { label: w.label, iv: w.iv, zero: w.iv === 0, otherLabel: w.weakVs.with, otherIv: w.weakVs.other, ratio: w.weakVs.ratio, ratioText: `${w.iv}/${w.weakVs.other}`, other: `${w.weakVs.with}, ${plural(w.weakVs.other, 'interval')}`,
+      text: w.iv === 0 ? `leg ${w.label} starts and ends on the same candle (0 intervals), so the order of its two ends cannot be known on this timeframe` : `leg ${w.label} lasts ${plural(w.iv, 'interval')} against ${w.weakVs.other} for the neighbouring leg ${w.weakVs.with} (${w.iv}/${w.weakVs.other} = ${(w.weakVs.ratio).toFixed(2)}, under one third)` } : null;
+    return { rows, short: shortRows.length, bal, weak };
   }
   function enrich(p, b, interval, close, alts) {
     const d = p.dir, lv = p.levels, T = p.type;
@@ -571,7 +601,7 @@
     // leg-by-leg evidence, and the short-leg guard: a leg of 1 to 4 intervals that is also under one third of its neighbour's
     // duration is not good evidence of a same-degree wave (similarity and balance), so such a count can never rate above Low
     const LI = legInfo(p, b, interval); p.legsInfo = LI.rows; p.shortLegs = LI.short; p.balance = LI.bal; p.weakLeg = LI.weak;
-    if (LI.weak) { sc = Math.min(sc, 1); why.push(`leg ${LI.weak.label} lasts ${LI.weak.iv} interval${LI.weak.iv === 1 ? '' : 's'}, under one third of the neighbouring leg (${LI.weak.other}), so it may belong to a smaller degree`); }
+    if (LI.weak) { sc = Math.min(sc, 1); why.push(`${LI.weak.text}, so it may belong to a smaller degree`); }
     p.confidence = sc >= 3 ? 'High' : sc >= 2 ? 'Medium' : 'Low'; p.confidenceWhy = why;
     // next decision point
     const up = d === 1, side = up ? 'above' : 'below', other = up ? 'below' : 'above';
@@ -693,6 +723,6 @@
       tr: ok && lv.trigger != null && !p.stage1 ? r2(lv.trigger) : null, inv: ok ? r2(lv.invalidation) : null, t1: ok ? r2(lv.t1) : null, rr: r2(p.check.rr) };
   }
 
-  const api = { VERSION, setConfig, config: () => ({ ...CFG }), intervalsOf, timeBalance, SHORT_MAX, cleanPath, bodyCuts, analyze, overall, stageOf, atrPct, ichimoku, zigzag, fmt, TF };
+  const api = { legPair, legInfo, VERSION, setConfig, config: () => ({ ...CFG }), intervalsOf, timeBalance, SHORT_MAX, cleanPath, bodyCuts, analyze, overall, stageOf, atrPct, ichimoku, zigzag, fmt, TF };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.NeoWave = api;
 })(typeof window !== 'undefined' ? window : globalThis);

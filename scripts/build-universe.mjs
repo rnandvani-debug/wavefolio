@@ -147,12 +147,21 @@ async function one({ s, n }) {
     Object.assign(row, { fy: r4(f.fcfYield), ey: r4(f.earningsYield), cfp: r2(f.cfoToProfit), ic: r2(f.interestCoverage), sg5: r4(f.salesCagr5), pg5: r4(f.profitCagr5),
       fs: f.fscore, fsn: f.fscoreOf, cmin: r4(f.minReturn), gy: f.growthYears, gyn: f.growthYearsOf, ag: r4(f.assetCagr3), eg: r4(f.ebitCagr3) });
     const pb2 = ch.bars.length > 1 ? ch.bars[ch.bars.length - 2].c : null; row.chg = pb2 ? r4(ch.price / pb2 - 1) : null;
-    row.d = ch.lastBar ? new Date(ch.lastBar + 19800e3).toISOString().slice(0, 10) : null;
+    row.d = ch.lastBar ? new Date(ch.lastBar + 19800e3).toISOString().slice(0, 10) : null; row.nb = ch.bars.length;
+    // A stale answer from the provider (its last candle is OLDER than the one already published) never replaces newer data.
+    const was = prev.get(s);
+    if (was && was.d && row.d && row.d < was.d) { EXC.push({ s, k: 'stale-response', d: row.d, had: was.d, note: 'provider answered with older data than the published row; published row kept' }); done++; return; }
+    // late correction: the provider now shows a different close for the session that was published last time
+    if (was && was.d && ok2(was.p)) { const b0 = ch.bars.find((x) => new Date(x.t + 19800e3).toISOString().slice(0, 10) === was.d); if (b0 && Math.abs(b0.c / was.p - 1) > 0.0005 && was.d !== row.d) EXC.push({ s, k: 'close-corrected', d: was.d, from: was.p, to: r2(b0.c), note: 'the close published for this session differs from the provider\'s later figure' }); }
+    const dq = ch.quality || {};
+    if ((dq.repaired || []).length) { row.rp = dq.repaired.map((x) => x.d); for (const x of dq.repaired) EXC.push({ s, k: 'repaired-day', d: x.d, note: `daily candle was empty at the provider; rebuilt from ${x.candles} intraday candles, close = ${x.close}` }); } else delete row.rp;
+    if ((dq.missing || []).length) { row.gap = dq.missing; for (const d of dq.missing) EXC.push({ s, k: 'missing-day', d, note: 'the provider has a dated row with no prices and no intraday candles; the session is absent, nothing was filled in' }); } else delete row.gap;
+    if (dq.duplicates) EXC.push({ s, k: 'duplicate-row', d: row.d, note: dq.duplicates + ' repeated date(s) from the provider; the later row was used' });
     // wave stage on daily (bars already fetched) and weekly charts
     const R = { '1d': NW.analyze(ch.bars, '1d') }, B = { '1d': ch.bars };
     row.wd = NW.stageOf(R['1d']);
     let coarseMonthly = false; // the provider sent finer-than-monthly candles for the monthly request, so months had to be rebuilt
-    for (const [k, tf] of [['ww', '1wk'], ['wm', '1mo']]) { try { const c = await getChart(s, tf); B[tf] = c.bars; if (tf === '1mo' && c.quality && /^(rebuilt from daily|approximate)/.test(c.quality.basis || '')) coarseMonthly = true; R[tf] = NW.analyze(B[tf], tf); row[k] = NW.stageOf(R[tf]); } catch { row[k] = null; } }
+    for (const [k, tf] of [['ww', '1wk'], ['wm', '1mo']]) { try { const c = await getChart(s, tf, { daily: ch.bars, held: ch.todayHeld }); B[tf] = c.bars; if (tf === '1mo' && c.quality && /^(rebuilt from daily|approximate)/.test(c.quality.basis || '')) coarseMonthly = true; R[tf] = NW.analyze(B[tf], tf); row[k] = NW.stageOf(R[tf]); } catch { row[k] = null; } }
     if (coarseMonthly) row.mq = 1; else delete row.mq;
     try { const v = NW.overall(R); row.v = { c: v.code, l: v.label, t: v.tone, a: v.align.color, m: v.method }; } catch { row.v = null; }
     try { auditLines(s, R, B); for (const tf of Object.keys(R)) { const r = R[tf]; if (r) for (const p of [r.primary, ...(r.alternates || [])]) auditCount(AU, NW, s, tf, B[tf], p); } } catch { /* audit only */ }
@@ -165,6 +174,8 @@ async function one({ s, n }) {
   done++;
   if (done % 100 === 0) console.log(`${done}/${list.length}  ${Math.round((Date.now() - t0) / 1000)}s`);
 }
+const ok2 = (v) => v != null && isFinite(v);
+const EXC = []; // data exceptions found in this run: written to public/data/exceptions.json
 const r2 = (v) => (v == null || !isFinite(v) ? null : Math.round(v * 100) / 100);
 const r4 = (v) => (v == null || !isFinite(v) ? null : Math.round(v * 10000) / 10000);
 
@@ -207,9 +218,9 @@ for (const [ys, n, g, k] of INDICES) {
     const ch = await getChart(ys, '1d');
     if (!ch.bars || ch.bars.length < 30) {
       // The feed has a quote for this index but no price history: show the value, and say the wave count is unavailable.
-      if (!(ch.price > 0)) throw new Error('no quote');
-      const pc = ch.bars.length > 1 ? ch.bars.at(-2).c : ch.prevClose;
-      indices.push({ s, n, g, ...(k ? { k, yn: ch.name } : {}), idx: 1, po: 1, p: r2(ch.price), chg: pc ? r4(ch.price / pc - 1) : null, d: new Date((ch.marketTime || ch.lastBar || Date.now()) + 19800e3).toISOString().slice(0, 10), u: Date.now() });
+      const qp = ch.quote && ch.quote.p; if (!(qp > 0)) throw new Error('no quote');
+      const pc = ch.bars.length > 1 ? ch.bars.at(-2).c : (ch.quote && ch.quote.pc) || ch.prevClose;
+      indices.push({ s, n, g, ...(k ? { k, yn: ch.name } : {}), idx: 1, po: 1, p: r2(qp), chg: pc ? r4(qp / pc - 1) : null, d: new Date((ch.providerTime || ch.lastBar || Date.now()) + 19800e3).toISOString().slice(0, 10), u: Date.now() });
       idxPriceOnly.push(n); continue;
     }
     const row = { s, n, g, ...(k ? { k, yn: ch.name } : {}), idx: 1, p: r2(ch.bars.at(-1).c), h52: r2(ch.high52), l52: r2(ch.low52), u: Date.now() };
@@ -217,7 +228,7 @@ for (const [ys, n, g, k] of INDICES) {
     row.d = new Date(ch.lastBar + 19800e3).toISOString().slice(0, 10);
     const yr = ch.bars.slice(-250); if (!(row.h52 > 0)) { row.h52 = r2(Math.max(...yr.map((b) => b.h))); row.l52 = r2(Math.min(...yr.map((b) => b.l))); }
     const R = { '1d': NW.analyze(ch.bars, '1d') }; row.wd = NW.stageOf(R['1d']);
-    for (const [k, tf] of [['ww', '1wk'], ['wm', '1mo']]) { try { R[tf] = NW.analyze((await getChart(ys, tf)).bars, tf); row[k] = NW.stageOf(R[tf]); } catch { row[k] = null; } }
+    for (const [k, tf] of [['ww', '1wk'], ['wm', '1mo']]) { try { R[tf] = NW.analyze((await getChart(ys, tf, { daily: ch.bars, held: ch.todayHeld })).bars, tf); row[k] = NW.stageOf(R[tf]); } catch { row[k] = null; } }
     try { const v = NW.overall(R); row.v = { c: v.code, l: v.label, t: v.tone, a: v.align.color, m: v.method }; } catch { row.v = null; }
     indices.push(row);
   } catch (e) { (k ? assetFailed : idxFailed).push(n); if (prevIdx.has(s)) indices.push(prevIdx.get(s)); }
@@ -256,7 +267,23 @@ catch (e) {
   else { try { fno = JSON.parse(await fs.readFile(new URL('./fno-seed.json', import.meta.url), 'utf8')); } catch { fno = null; } }
 }
 universe.fno = fno;
+// ---------- whole-universe data check: one cutoff date, and every stock that does not sit on it ----------
+// Written at every full refresh. A quick build (code push) republishes the live copy unchanged.
+const XOUT = new URL('../public/data/exceptions.json', import.meta.url);
+let exceptions = null;
+if (FAST) { try { const r = await fetch(process.env.URL + '/data/exceptions.json', { headers: { 'Cache-Control': 'no-cache' } }); if (r.ok) exceptions = await r.json(); } catch { /* none yet */ } if (!exceptions) exceptions = { pending: true, note: 'Written at the next full refresh.', rows: [] }; }
+else {
+  for (const x of stocks) if (x.p != null && x.d && latestD && x.d < latestD) EXC.push({ s: x.s, k: 'older-as-of', d: x.d, note: `last accepted candle is ${x.d}; the list cutoff is ${latestD}` + (x.adv != null && x.adv < 0.05 ? ' (very thinly traded: possibly no trade)' : '') });
+  const by = EXC.reduce((m, e) => { m[e.k] = (m[e.k] || 0) + 1; return m; }, {});
+  exceptions = { built: universe.built, cutoff: latestD || null, engine: NW.VERSION, checked: done, counts: by, kinds: { 'older-as-of': 'last accepted candle is older than the list cutoff', 'repaired-day': 'empty daily row rebuilt from the same session\'s intraday candles', 'missing-day': 'empty daily row that could not be rebuilt; the session is absent', 'stale-response': 'provider answered with older data than already published; published row kept', 'close-corrected': 'provider later changed the close of the previously published session', 'duplicate-row': 'provider repeated a date; later row used' }, rows: EXC.sort((a, b) => (a.k + a.s < b.k + b.s ? -1 : 1)) };
+  universe.cutoff = latestD || null; universe.dataCheck = { cutoff: latestD || null, counts: by, file: 'data/exceptions.json' };
+  console.log('Data check: cutoff', latestD, JSON.stringify(by));
+}
+if (FAST) { universe.cutoff = old.cutoff || null; universe.dataCheck = old.dataCheck || null; }
+// run log: when the data cutoff was and when the job actually finished (kept for the last 60 runs)
+universe.runs = [...(old.runs || []), { kind: FAST ? 'quick' : 'full', started: new Date(t0).toISOString(), finished: new Date().toISOString(), cutoff: FAST ? (old.cutoff || null) : (latestD || null), updated: done, failed, skipped: kept }].slice(-60);
 await fs.mkdir(new URL('../public/data/', import.meta.url), { recursive: true });
+await fs.writeFile(XOUT, JSON.stringify(exceptions));
 await fs.writeFile(OUT, JSON.stringify(universe));
 const dates = stocks.map((x) => x.d).filter(Boolean).sort();
 const L = FAST && ledgerRaw ? ledgerRaw : closeLedger(ledger, dates.length ? dates[dates.length - 1] : null);

@@ -117,7 +117,7 @@
   const liq = (adv) => (adv == null || !isFinite(adv) ? { i: -1, label: 'Unknown', score: null } : (() => { const i = LIQ.findIndex(([a]) => adv >= a); return { i, label: LIQ[i][1], score: LIQ[i][2] }; })());
   // Groups used in the performance tables. Core-investable needs both size and trading volume.
   const group = (mc, adv) => ({ core: mc >= 1000 && adv >= 1, micro: mc != null && mc < 500, multi: mc >= 100 && mc < 5000 });
-  const sample = (n) => (n < 20 ? 'Insufficient sample' : n < 50 ? 'Preliminary' : n < 100 ? 'Moderate evidence' : 'Stronger evidence');
+  const sample = (n) => (n < 20 ? 'Insufficient sample' : n < 50 ? 'Preliminary' : n < 100 ? 'Moderate sample' : 'Larger sample');
 
   const api = { VERSION, PERIODS, TFS, TFN, TFU, DEF, LOOKN, STATES, CODES, EVENTS, COHORTS, LIQ, ema, atr, analyze, all, pack, unpack, confluence, sentence, cohort, liq, group, sample };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.EMAR = api;
