@@ -1,0 +1,31 @@
+const assert=require('node:assert/strict'),w=require('./wave-audit.js');
+const points=[[0,100],[2,120],[5,105],[7,125]].map(([bar,price])=>({bar,price}));
+assert.equal(w.startTest(3,3),'Equal time');
+assert.equal(w.startTest(4,3),'Faster');
+assert.equal(w.startTest(4,5),'Slower');
+assert.equal(w.startTest(4,null),'Unknown');
+assert.equal(w.similarity(1,3).pass,true);
+assert.equal(w.similarity(1,4).pass,false);
+assert.equal(w.similarity(0,4),null);
+const z=w.inspect({points,minimum:3});
+assert.equal(z.span,7);assert.equal(z.screen,false);assert.equal(z.legs[0].inclusive,3);
+assert.equal(z.pairs[0].strict,null);assert.equal(z.pairs[0].candidate,true);
+assert.throws(()=>w.inspect({points:[points[0],points[0],...points.slice(2)]}));
+const h=[{bar:0,price:2625},{bar:1,price:2759},{bar:11,price:2576},{bar:20,price:2785}];
+assert.equal(w.inspect({points:h}).pairs[0].candidate,null);
+let pair=w.inspect({points:h,coverage:[134,183,209]}).pairs[0];assert.equal(pair.candidate,true);assert.equal(pair.strict,false);
+const b1={bar:8,low:104,high:126,close:119},b2={bar:9,low:100,high:120,close:102};
+assert.equal(w.confirmABC(points,[b1]).line.state,'Pending');
+assert.equal(w.confirmABC(points,[b1],'extreme').line.state,'Met');
+assert.equal(w.confirmABC(points,[b1]).full.at,8);
+assert.equal(w.confirmABC(points,[b1,b2]).line.at,9);
+assert.equal(w.confirmABC(points,[b1,{...b1,bar:9},{...b2,bar:10}]).line.state,'Expired');
+assert.throws(()=>w.confirmABC(points,[b2]));
+const inv=p=>300-p;
+assert.equal(w.confirmABC(points.map(p=>({...p,price:inv(p.price)})),[b1,b2].map(b=>({...b,high:inv(b.low),low:inv(b.high),close:inv(b.close)}))).line.at,9);
+console.log('Duration, coverage, timing and confirmation assertions passed.');
+const fs=require('fs'),vm=require('vm'),html=fs.readFileSync('index.html','utf8'),js=html.split('<script>')[1].split('</script>')[0];
+let elems={};function get(id){return elems[id]??={value:id==='min'?'3':'0',add(){},set innerHTML(s){this.text=s;if(id==='inputs')for(let m of s.matchAll(/id="([bp][0-9])" value="([0-9.]+)"/g))get(m[1]).valueAsNumber=+m[2]}}}
+vm.runInNewContext(js,{WaveAudit:w,document:{getElementById:get},Option:function(){}});
+for(let i=0;i<8;i++){get('stock').value=i;get('stock').onchange();assert.ok(get('chart').text.includes('<svg'),get('out').textContent);assert.ok(get('pairs').text.includes('<table'));for(let n of [0,2,3,4,5,8]){get('min').value=n;get('min').onchange();assert.ok(get('legs').text.includes('<table'))}}
+console.log('Eight templates across six settings passed rendering logic checks.');

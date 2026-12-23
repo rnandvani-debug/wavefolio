@@ -1293,6 +1293,7 @@
       <nav class="wsnav" id="wsnav" role="tablist" aria-label="Stock sections">${WS_TABS.map(([k, t]) => `<button role="tab" data-t="${k}">${esc(t)}</button>`).join('')}</nav>
       <div id="ws">
       <div class="card" id="ovc" data-sec="ov"></div>
+      <div class="card" id="wc-ov" style="margin-top:16px" data-sec="ov"></div>
       <div class="note warn" id="replaybar" data-sec="tech" hidden></div>
       <div class="tfsum" id="tfsum" data-sec="ov tech"></div>
       <div class="main2" data-sec="tech">
@@ -1509,6 +1510,16 @@
 
   // Wave inspector: one row per leg of the selected count, with the evidence behind it. Clicking a row frames those candles.
   const DUR_MODES = [['baseline', 'Baseline (shipped): no minimum'], ['similar', 'Similar durations: adjacent legs within one third'], ['min2', 'Detailed: at least 2 intervals'], ['min3', 'Detailed: at least 3'], ['min5', 'Balanced: at least 5'], ['min8', 'Balanced: at least 8'], ['min10', 'Conservative: at least 10'], ['min15', 'Conservative: at least 15']];
+  // Course-informed checks for the selected count: its own block under the inspector, plus a short line on Overview.
+  function renderCourse(sym, r, p, bars, c, A) {
+    const UI = window.WFCourseUI, host = $('#winsp'); if (!UI || !host) return;
+    let el = $('#wc-host'); if (!el) { el = document.createElement('div'); el.id = 'wc-host'; host.appendChild(el); }
+    const hi = A && A.res ? TFS.slice(TFS.indexOf(view.tf) + 1).map((t) => { const x = A.res[t]; return x && !x.error && x.primary ? { tf: NW.TF[t].name, text: `${x.primary.name}, ${x.primary.direction}` } : null; }).filter(Boolean) : [];
+    try { UI.render({ el, ov: $('#wc-ov'), sym, p: p && p.P ? p : null, bars, tf: view.tf, NW, quality: c && c.quality, higher: hi, scenarios: scenarios(r), done: () => { try { fitTables(); } catch { /* layout helper */ } },
+      frame: (a, z) => { if (activeChart) { const pad = Math.max(6, Math.round((z - a) * 0.8)); activeChart.timeScale().setVisibleLogicalRange({ from: a - pad, to: z + pad }); } },
+      openTech: () => { try { wsTab('tech', sym, A); } catch { /* section switch */ } } }); } catch (e) { el.innerHTML = `<div class="na">Course-informed checks are unavailable for this count (${esc(String(e.message || e))}).</div>`; }
+    try { fitTables(); } catch { /* layout helper */ }
+  }
   function renderInspector(sym, r, p, bars, c) {
     const el = $('#winsp'); if (!el) return;
     const mode = NW.config().duration, q = c && c.quality;
@@ -1610,6 +1621,7 @@
       <p class="dim small" style="margin:8px 0 0">A pattern is only shown if every hard rule passes. Rules follow Glenn Neely’s NEoWave plus the course filters marked “(course)”.</p>` : '<div class="muted">Nothing to check.</div>'}`;
     // pivots
     renderInspector(sym, r, p, bars, c);
+    renderCourse(sym, r, p, bars, c, A);
     $('#pivots').innerHTML = `<h3>Swing pivots of the selected count</h3>${p ? `<table class="levels"><tr><th>Label</th><th>Date</th><th style="text-align:right">Price</th></tr>${p.P.map((q, k) => `<tr><td><b>${esc(p.labels[k])}</b></td><td class="muted">${dt(bars[q.i].t)}</td><td>${fmt(q.p)}</td></tr>`).join('')}${p.livePt ? `<tr><td><b>${esc(p.liveLabel)} (running)</b></td><td class="muted">${dt(bars[p.livePt.i].t)}</td><td>${fmt(p.livePt.p)}</td></tr>` : ''}</table><p class="dim small" style="margin:8px 0 0"><span class="tag tag-fact">Observed</span> Pivot prices are actual highs and lows. Labels are the model’s reading.</p>` : '<div class="muted">No count selected.</div>'}`;
     // notes
     const nk = 'note.' + sym, notes = store.get(nk, '');
