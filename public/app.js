@@ -1231,7 +1231,7 @@
   function syncNote(sym, u, daily, A) {
     const q = daily.quality || {}, pageD = daily.asOf || (daily.lastBar ? WQ.istDay(daily.lastBar) : null), out = [];
     if ((q.repaired || []).length) out.push(['', `<b>Rebuilt candle.</b> The provider’s daily row for ${q.repaired.map((x) => dShort(x.d)).join(', ')} was empty. It has been rebuilt from that session’s own intraday candles (open, high, low and volume from them; close: ${esc(q.repaired[0].close)}). Nothing was estimated.`]);
-    if ((q.missing || []).length) out.push(['warn', `<b>Missing session.</b> The provider has a dated row with no prices for ${q.missing.map(dShort).join(', ')} and no intraday candles for it, so that session is absent from this chart. Counts and levels here do not include it.`]);
+    if ((q.missing || []).length) out.push(['warn', `<b>No candle for ${q.missing.map(dShort).join(', ')}.</b> The provider has a dated row with no prices and no intraday candles for it. Either the stock did not trade that day, or the provider has not published the session yet; this page cannot tell which. The chart, counts and levels here do not include that date.`]);
     if (u && u.d && pageD) {
       const lv = u.v && u.v.l, same = u.v && u.v.c === A.overall.code;
       if (pageD < u.d) out.push(['warn', `<b>This page is on older data than the list.</b> Its last accepted candle is ${dShort(pageD)}; the list was calculated on the close of ${dShort(u.d)}${lv ? `, where the verdict was “${esc(lv)}”` : ''}. The provider is not supplying the ${dShort(u.d)} session to this page at the moment. The verdict below is as of ${dShort(pageD)} and is not a current confirmation.`]);

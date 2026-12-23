@@ -100,9 +100,10 @@ export function repairDaily(bars, nullDays, intra, now = Date.now()) {
     if (d === today && istMinute(now) < SETTLE_MIN) continue; // today's forming candle is not a gap
     if (!c || c.length < 2) { missing.push(d); continue; }
     const bar = { t: Date.parse(d + 'T03:45:00Z'), o: c[0].o, h: Math.max(...c.map((x) => x.h)), l: Math.min(...c.map((x) => x.l)), c: c[c.length - 1].c, v: c.reduce((n, x) => n + (x.v || 0), 0), rp: 1 };
-    const laterDay = [...byDay.keys()].filter((k) => k > d).sort()[0] || null;
     let close = 'last intraday candle (approximate: the official close can differ slightly)';
-    if (intra.prevClose > 0 && intra.marketDay && laterDay === intra.marketDay && !out.some((x) => istDay(x.t) > d && istDay(x.t) < intra.marketDay) && intra.prevClose >= bar.l * 0.98 && intra.prevClose <= bar.h * 1.02) {
+    const between = [...byDay.keys()].some((k) => k > d && k < intra.marketDay) || out.some((x) => istDay(x.t) > d && istDay(x.t) < intra.marketDay);
+    // the provider's previousClose belongs to the session just before its market day: usable only when that session is d
+    if (intra.prevClose > 0 && intra.marketDay && intra.marketDay > d && !between && intra.prevClose >= bar.l * 0.98 && intra.prevClose <= bar.h * 1.02) {
       bar.c = intra.prevClose; bar.h = Math.max(bar.h, bar.c); bar.l = Math.min(bar.l, bar.c); close = "provider's published previous close";
     }
     out.push(bar); repaired.push({ d, candles: c.length, close });
