@@ -5,10 +5,10 @@
 export const TOP_RULES = {
   version: 'top-archive v1 (23 Dec 2026)',
   universe: 'Core investable: market cap at least Rs 1,000 Cr and average traded value at least Rs 1 Cr a day',
-  eligibility: 'Tracked research status, levels that pass the shared validator, gross reward to risk of 1 or more measured from the settled close',
+  eligibility: 'Tracked research status, levels that pass the shared validator, and NET reward to risk of 1 or more measured from the settled close under the cost model below',
   order: ['setup score, high to low', 'gross reward to risk, high to low', 'fundamentals score, high to low', 'market cap, high to low', 'symbol, A to Z'],
   sizes: [10, 25, 50],
-  costModel: 'none applied to the ranking; net figures are computed separately with stated slippage and charges',
+  costModel: { slippagePctEachSide: 0.2, roundTripChargesPct: 0.25, note: 'An assumption fixed for the archive, not a broker quote. It removes setups whose reward does not cover the assumed costs; it does not change the order.' },
   fill: 'A list published after the close of day D can first be acted on at the next trading session. The close of day D is a reference, not an executable price.',
 };
 const r2 = (v) => (v == null || !isFinite(v) ? null : Math.round(v * 100) / 100);
@@ -22,12 +22,13 @@ export function rankTop(stocks, side, S, EM) {
     if (x.side !== side) { out.excluded.otherDirection++; continue; }
     if (!EM.group(u.mc, u.adv).core) { out.excluded.notCore++; continue; }
     if (!x.lv) { out.excluded.noValidLevels++; continue; }
-    if (!(x.rr >= 1)) { out.excluded.rewardToRiskUnder1++; continue; }
-    rows.push({ u, x });
+    const nt = S.net(u.p, x.inv, x.t1, TOP_RULES.costModel.slippagePctEachSide, TOP_RULES.costModel.roundTripChargesPct);
+    if (!nt || !(nt.net >= 1)) { out.excluded.rewardToRiskUnder1++; continue; }
+    rows.push({ u, x, nt });
   }
   rows.sort((a, b) => b.x.t - a.x.t || (b.x.rr || 0) - (a.x.rr || 0) || (b.u.q || 0) - (a.u.q || 0) || (b.u.mc || 0) - (a.u.mc || 0) || a.u.s.localeCompare(b.u.s));
   out.eligible = rows.length;
-  out.ranked = rows.slice(0, 50).map(({ u, x }, i) => ({ rank: i + 1, s: u.s, tf: x.tf, m: x.w.m || null, pn: x.w.pn || null, cf: x.cf, status: u.v.c, score: x.t, parts: x.c, rr: r2(x.rr), close: u.p, d: u.d, inv: r2(x.inv), t1: r2(x.t1), q: u.q ?? null, mc: u.mc ?? null, adv: u.adv ?? null,
+  out.ranked = rows.slice(0, 50).map(({ u, x, nt }, i) => ({ rank: i + 1, s: u.s, tf: x.tf, m: x.w.m || null, pn: x.w.pn || null, cf: x.cf, status: u.v.c, score: x.t, parts: x.c, rr: r2(x.rr), nrr: r2(nt.net), close: u.p, d: u.d, inv: r2(x.inv), t1: r2(x.t1), q: u.q ?? null, mc: u.mc ?? null, adv: u.adv ?? null,
     tiedWithPrev: i > 0 && rows[i - 1].x.t === x.t })); // a tie on score was broken by the later keys in TOP_RULES.order
   return out;
 }

@@ -936,3 +936,4 @@ tr.wc-r { cursor: pointer; } tr.wc-r:hover td { background: rgba(56,189,248,.10)
 .bk-t td:last-child { text-align: right; font-variant-numeric: tabular-nums; } .bk .card { margin-top: 14px; } .tp-calc { margin: 6px 0; } .tp-calc summary { cursor: pointer; }
 @media (max-width: 640px) { .bk-f input, .bk-f select, .bk .btn { min-height: 44px; } }
 .bk-t { width: 100%; table-layout: fixed; } .bk-t td { white-space: normal; overflow-wrap: anywhere; vertical-align: top; } .bk-t td:first-child { width: 55%; } .bk .levels td { white-space: normal; overflow-wrap: anywhere; }
+.ld-sep:not(:empty)::before { content: "; "; }
