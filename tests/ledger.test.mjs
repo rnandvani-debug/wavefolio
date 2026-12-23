@@ -70,3 +70,15 @@ test('accounting: verdict counts and outcome counts each add up to the total', (
   assert.equal(n((r) => !r.o && r.t1 == null), 6); // the six without levels are counted, not dropped
   assert.deepEqual(L.log[0].byKind, { CONF: 10, DEV: 10, BEAR: 10 });
 });
+
+// Seen in the real diff of the two 22 Dec 2026 ledgers: a new same-date record was withdrawn by a later run and the stock's
+// earlier signal was reopened. Fictional stock and prices.
+test('diff: a withdrawn same-date record is tied to the earlier signal that was reopened', async () => {
+  const { diffLedgers } = await import('../scripts/ledger-diff.mjs');
+  const A = { sig: [{ s: 'FICT', d: '2026-01-05', k: 'DEV', p: 10, x: '2026-01-09' }, { s: 'FICT', d: '2026-01-09', k: 'CONF', p: 11 }, { s: 'LOST', d: '2026-01-09', k: 'CONF', p: 5 }] };
+  const B = { sig: [{ s: 'FICT', d: '2026-01-05', k: 'DEV', p: 10 }] };
+  const d = diffLedgers(A, B), rem = d.rows.filter((r) => r.change === 'removed');
+  assert.match(rem.find((r) => r.s === 'FICT').reason, /withdrawn-earlier-signal-reopened/);
+  assert.equal(rem.find((r) => r.s === 'LOST').reason, 'UNEXPLAINED');
+  assert.equal(d.rows.find((r) => r.change === 'changed' && r.s === 'FICT').reason, 'rejoined-to-earlier-signal');
+});

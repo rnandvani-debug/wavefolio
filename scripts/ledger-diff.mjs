@@ -10,9 +10,11 @@ export function diffLedgers(A, B) {
   const a = new Map((A.sig || []).map((r) => [sigId(r), r])), b = new Map((B.sig || []).map((r) => [sigId(r), r]));
   const why = new Map(); for (const e of B.log || []) for (const x of e.removedIds || []) why.set(x.id, { why: x.why, by: x.by || '', at: e.at });
   const rows = [];
+  // stocks whose EARLIER signal had its end date cleared in the newer ledger: a same-date record that vanished there was withdrawn, not lost
+  const reopened = new Set(); for (const [id, r] of b) { const o = a.get(id); if (o && o.x != null && r.x == null) reopened.add(r.s); }
   for (const [id, r] of b) if (!a.has(id)) rows.push({ change: 'added', id, s: r.s, d: r.d, k: r.k, reason: r.rc ? 're-count-after-invalidation' : r.i ? 'start-cohort' : 'new-signal', detail: `entry ${r.p}` });
   for (const [id, r] of a) if (!b.has(id)) { const w = why.get(id); const same = [...b.values()].find((x) => x.s === r.s && x.d === r.d);
-    rows.push({ change: 'removed', id, s: r.s, d: r.d, k: r.k, reason: w ? w.why : same ? 'replaced-by-same-date-record (inferred: the newer ledger has ' + sigId(same) + ')' : r.x && r.x === r.d ? 'opened-and-closed-same-date (inferred)' : 'UNEXPLAINED', detail: w ? w.by : '' }); }
+    rows.push({ change: 'removed', id, s: r.s, d: r.d, k: r.k, reason: w ? w.why : same ? 'replaced-by-same-date-record (inferred: the newer ledger has ' + sigId(same) + ')' : reopened.has(r.s) ? 'same-date-record-withdrawn-earlier-signal-reopened (inferred)' : r.x && r.x === r.d ? 'opened-and-closed-same-date (inferred)' : 'UNEXPLAINED', detail: w ? w.by : '' }); }
   for (const [id, r] of b) { const o = a.get(id); if (!o) continue;
     for (const f of FIELDS) { const u = o[f] ?? null, v = r[f] ?? null; if (u === v) continue;
       const k = f === 'p' && u && v ? v / u : null;
