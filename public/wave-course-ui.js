@@ -71,7 +71,7 @@
     const fam = `<h4>Pattern timing checks <span class="dim small">${d.kind ? H(d.kind === 'ABC' ? 'A-B-C' : d.kind) : 'not run'}</span></h4>
       ${d.elliott ? '<div class="note">This count is labelled Elliott Wave. The NEoWave and course checks below are shown for comparison only and are not applied to it as rules.</div>' : ''}
       ${tests.length ? `<table class="levels">${tests.map((t) => `<tr><td>${H(t.label)}${/^Course/.test(t.label) || /timing/i.test(t.label) ? ' <span class="dim small">course filter</span>' : ''}</td><td>${yn(t.pass, 'Met', 'Not met')} <span class="muted">${H(t.evidence)}</span></td></tr>`).join('')}
-        ${d.bOverA ? `<tr><td>B against A</td><td>B is ${rs(d.bOverA.ratio * 100, 1)}% of A in price and took ${d.bOverA.bTime} against ${d.bOverA.aTime} ${H(u[1])}: ${H(d.bOverA.read)}.${d.bOverA.bTime < d.bOverA.aTime ? ' B is shorter in time than A: review whether B is unfinished or another family fits. No other shape is forced here.' : ''}</td></tr>` : ''}</table>` : `<div class="na">${H(d.reason || 'Not available for this count.')}</div>`}
+        ${d.bOverA ? `<tr><td>B against A</td><td>B is ${rs(d.bOverA.ratio * 100, 1)}% of A in price and took ${d.bOverA.bTime} against ${d.bOverA.aTime} ${H(u[1])}: ${H(d.bOverA.read)}.${d.bOverA.bTime < d.bOverA.aTime ? ' B is shorter in time than A: review whether B is unfinished or another family fits. No other shape is forced here.' : d.bOverA.bTime === d.bOverA.aTime ? ' B and A took equal time. The course asks for B to take more time than A, so equal time is a boundary case here and is left for review.' : ''}</td></tr>` : ''}</table>` : `<div class="na">${H(d.reason || 'Not available for this count.')}</div>`}
       <p class="dim small">Triangles, terminals, diametrics and symmetricals have no dedicated checks in this layer and are reported as not covered, not as passed. Connector waves are compared with both neighbours in the table above.</p>`;
 
     // ---- 7. channel
@@ -95,18 +95,19 @@
     const step = (n, t, v) => `<li><b>${H(n)}.</b> ${H(t)}: ${v}</li>`;
     const flow = `<h4>Review order</h4><ol class="wc-flow">
       ${step('Higher timeframe', 'context', higher && higher.length ? higher.map((h) => `${H(h.tf)} ${H(h.text)}`).join(' · ') : 'no higher timeframe count available')}
-      ${step('Starting point', 'candidate', z.own ? H(z.own.state) : 'Unknown')}
       ${step('Channel', 'touches', ch && ch.n ? `${ch.wick} wick, ${ch.body} body of ${ch.n} candles` : ch ? 'line measured' : 'not measured')}
       ${step('Family', 'pattern', `${H(pin.pattern)}${d.unsupported ? ' (not covered by this layer)' : ''}`)}
       ${step('Timing', 'checks', tests.length ? `${tests.filter((t) => t.pass === true).length} met, ${tests.filter((t) => t.pass === false).length} not met, ${tests.filter((t) => t.pass == null).length} informational` : 'not run')}
+      ${step('Starting point', 'candidate', z.own ? H(z.own.state) : 'Unknown')}
       ${step('Neighbours', 'pairs', d.pairs.length ? `${d.pairs.filter((x) => x.either).length} of ${d.pairs.length} pass on time or price, ${d.pairs.filter((x) => x.both).length} on both` : 'none')}
+      ${step('Ichimoku', 'context only', ic.state === 'Unknown' ? 'Unknown' : `close ${H(ic.state)} the cloud`)}
       ${step('Confirmation', 'evidence', cf && cf.kind === 'ABC' && !cf.close.unknown ? `line ${H(cf.close.line.state)}, full retrace ${H(cf.close.full.state)} (by close)` : cf && !cf.close.unknown ? `line ${H(cf.close.state)} (by close)` : 'not available')}
       ${step('Alternates', 'on this chart', `${Math.max(0, (scenarios || []).length - 1)} listed above the chart`)}</ol>`;
 
     el.innerHTML = `<section id="wcourse" class="wc"><h3>Course-informed checks ${tag('separate layer', 'tag-inf')}</h3>
       <p class="small muted">A second opinion on the count selected above, measured from the same settled candles. It does not change the count, the verdict, any ranking or the signal log. Leg duration is a description of the pattern, not a probability of profit. Rules here are paraphrased; no course material is reproduced.</p>
       ${pinHtml}${filt}${alts}${pz}${pairs}${fam}${chan}${conf}${ichi}${flow}
-      <p class="dim small">Not verified: the lesson recordings behind these filters were not available to this build, so the checks follow the written method notes and Glenn Neely's published guidance, and no minimum number of candles is treated as a rule. Research tool only. Not investment advice. No return or profit is guaranteed. Always verify data and use your own judgment.</p></section>`;
+      <p class="dim small">Basis: the course filters were checked against automated transcripts of the lessons, which are unclear in places, so ambiguous points are shown as boundary cases instead of rules. The passages checked state no minimum number of candles, and none is treated as a rule. Not every lesson was reviewed. Research tool only. Not investment advice. No return or profit is guaranteed. Always verify data and use your own judgment.</p></section>`;
 
     // ---- overview line
     if (ov) { const bits = [];
