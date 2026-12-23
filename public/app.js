@@ -206,6 +206,7 @@
     if (h === 'about') return aboutPage();
     if (h === 'sources') return sourcesPage();
     if (h === 'alerts') return alertsPage();
+    if (h === 'basket') return basketPage();
     if (h === 'watchlist') return screenerPage(true);
     return screenerPage(false);
   }
@@ -1526,6 +1527,12 @@
         : `<table class="levels"><tr><td>Risk budget</td><td>₹${num(budget, 0)}</td></tr><tr><td>Loss per share if invalidated, after slippage and charges</td><td>₹${fmt(perShare)}</td></tr><tr><td>${p.dir === 1 ? 'Shares' : 'Shares (short side: cash shorting is intraday only in India)'}</td><td><b>${qty.toLocaleString('en-IN')}</b></td></tr><tr><td>Position value</td><td>₹${num(val, 0)} <span class="dim">(${pct(ps.cap ? val / ps.cap : 0, 0)} of capital)</span></td></tr>${ok(rr) ? `<tr><td>Reward to risk to target 1, after costs</td><td>${num(rr, 2)}</td></tr>` : ''}${ok(advShare) ? `<tr><td>Share of an average day’s trading</td><td class="${advShare > 0.02 ? 'bad' : ''}">${pct(advShare, 2)}</td></tr>` : ''}</table>${val > ps.cap ? '<div class="note warn" style="margin-top:6px">The position would be larger than your capital. Lower the risk % or skip the setup.</div>' : ''}${ok(rr) && rr < 1 ? '<div class="note warn" style="margin-top:6px">After costs the reward to target 1 is smaller than the risk.</div>' : ''}`;
     };
     ['cap', 'risk', 'slip', 'cost'].forEach((k) => $('#ps-' + k).addEventListener('input', calc)); calc();
+    { const host = $('#ps-out'); if (host && p.dir === 1 && ck.v && ck.v.stopOk) { const wrap = document.createElement('p'); wrap.className = 'small'; wrap.style.margin = '10px 0 0';
+      wrap.innerHTML = `<button class="btn" id="bk-add" type="button">Add to paper basket</button> <span class="dim">This size is for one stock on its own. The <a href="#/basket">paper basket</a> checks it against one capital balance with your other positions.</span>`; host.after(wrap);
+      $('#bk-add').addEventListener('click', () => { const B = basketLoad(), sym = hashSym(), sec = ($('.js-sec') || {}).textContent || '', known = sec && !/unavailable|not applicable|loading/i.test(sec);
+        const it = { s: sym, tf: TFBACK[view.tf], dir: 1, ref: ck.entry, inv: lv.invalidation, t1: lv.t1 ?? null, sector: known ? sec.trim() : '', adv: ok(adv) ? adv : null, d: (uniMap.get(sym) || {}).d || '' };
+        const i = B.items.findIndex((x) => x.s === sym && x.tf === it.tf); if (i >= 0) B.items[i] = it; else B.items.push(it); store.set('basket', B);
+        $('#bk-add').textContent = 'Added. Open the paper basket'; $('#bk-add').addEventListener('click', () => { location.hash = '#/basket'; }, { once: true }); }, { once: true }); } }
   }
 
   // Wave inspector: one row per leg of the selected count, with the evidence behind it. Clicking a row frames those candles.
@@ -2002,6 +2009,46 @@
       el.addEventListener('click', (e) => { const tr = e.target.closest('tr.cohr'); if (tr) open(tr); });
       el.addEventListener('keydown', (e) => { const tr = e.target.closest('tr.cohr'); if (tr && e.target === tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(tr); } }); }
     if (typeof fitTables === 'function') try { fitTables(); } catch { /* layout helper */ }
+  }
+
+  // ---------- paper basket: several research setups against one capital balance (local, opt-in, no orders) ----------
+  const basketLoad = () => { const b = store.get('basket', null) || {}; return { cfg: Object.assign({}, window.WFBasket.DEF, { slip: 0.2, cost: 0.25 }, b.cfg || {}), items: Array.isArray(b.items) ? b.items : [], holdings: Array.isArray(b.holdings) ? b.holdings : [], pending: Array.isArray(b.pending) ? b.pending : [] }; };
+  async function basketPage() {
+    await uniReady; document.title = 'Paper basket · WaveFolio';
+    const WB = window.WFBasket, inr = (v) => (ok(v) ? '₹' + Math.round(v).toLocaleString('en-IN') : '—'), f2 = (v) => (ok(v) ? Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—');
+    const FIELDS = [['capital', 'Capital, ₹', 100000], ['reserved', 'Cash kept aside, ₹', 10000], ['perName', 'Most per stock, ₹', 10000], ['sectorPct', 'Most per sector, % of capital', 1], ['lossPct', 'Loss budget if every invalidation is hit, % of capital', 0.5], ['partPct', 'Most of a day\'s traded value, %', 0.5], ['slip', 'Slippage each side, %', 0.05], ['cost', 'Round-trip charges, %', 0.05]];
+    const draw = () => { const B = basketLoad(), R = WB.allocate(B.cfg, B.items, B.holdings, B.pending), cap = B.cfg.capital;
+      const pc = (v) => (ok(v) && cap > 0 ? ` <span class="dim">(${num(v / cap * 100, 2)}% of capital)</span>` : '');
+      app.innerHTML = `<div class="about bk"><div class="hbar"><h1>Paper basket</h1><span class="tag tag-warn">Simulation · research only</span><span class="sp"></span></div>
+        <p class="muted small">A what-if on paper, kept in this browser only. It never places an order and does not recommend any stock or size. It answers one question: if these setups were all taken from <b>one</b> pool of money, what fits, what does not, and what could be lost. The starting figures are an editable example.</p>
+        <div class="card"><h3>Your limits <span class="dim small">all editable; nothing leaves this browser</span></h3><div class="bk-f">${FIELDS.map(([k, l, st]) => `<label>${l}<input type="number" inputmode="decimal" min="0" step="${st}" data-bk="${k}" value="${B.cfg[k] ?? ''}"></label>`).join('')}
+          <label>Order of allocation<select data-bk="order"><option value="listed" ${B.cfg.order === 'listed' ? 'selected' : ''}>As listed below</option><option value="risk" ${B.cfg.order === 'risk' ? 'selected' : ''}>Smallest distance to invalidation first</option></select></label></div>
+          <p class="dim small">Charges vary by broker, segment and date and are your assumption here; stamp duty, taxes on gains and impact cost beyond the slippage figure are not modelled. An empty limit makes the assessment incomplete.</p></div>
+        ${R.warnings.map((w) => `<div class="note warn">${esc(w)}</div>`).join('')}${!R.complete ? '<div class="note warn"><b>Assessment incomplete.</b> At least one input is missing (see the notes on each line). This is not a clearance.</div>' : ''}
+        <div class="card"><h3>Before and after</h3><table class="levels bk-t">
+          <tr><td>Cash available before these setups</td><td>${inr(R.cashStart)}</td></tr><tr><td>Asked for, one stock at a time</td><td>${inr(R.wantedValue)}${R.overAllocated ? ' <b class="neg">more than the cash available</b>' : ''}</td></tr>
+          <tr><td>Deployed after limits</td><td><b>${inr(R.deployed)}</b>${pc(R.deployed)}</td></tr><tr><td>Entry slippage and charges</td><td>${inr(R.entryCosts)}</td></tr><tr><td>Cash left</td><td>${inr(R.cashLeft)}</td></tr>
+          <tr><td>Total exposure including holdings and pending orders</td><td>${ok(R.exposurePct) ? num(R.exposurePct * 100, 1) + '% of capital' : '—'}</td></tr>
+          <tr><td>Loss if every position exits exactly at its invalidation</td><td><b class="neg">${inr(R.lossAtInv)}</b>${pc(R.lossAtInv)}</td></tr>
+          <tr><td>Loss if every exit fills ${num((1 - B.cfg.stress) * 100, 0)}% beyond the invalidation</td><td><b class="neg">${inr(R.lossBeyond)}</b>${pc(R.lossBeyond)}</td></tr>
+          <tr><td>Loss if no exit is possible at all</td><td><b class="neg">${inr(R.lossNoFill)}</b>${pc(R.lossNoFill)}</td></tr>
+          <tr><td>Sectors</td><td>${R.diversified == null ? 'Unknown for at least one position: no statement about diversification' : R.diversified + ' sector' + (R.diversified === 1 ? '' : 's') + ' (a count, not a measure of how alike the stocks move)'}</td></tr></table>
+          <p class="dim small">These are scenarios, not maximum losses. An invalidation is a research boundary: a gap, a halt or a price band can put the real exit well beyond it, and all positions can fall together.</p></div>
+        <div class="card"><h3>Setups in the basket <span class="dim small">${B.items.length} added</span></h3>${B.items.length ? `<div class="tablewrap flat" role="region" aria-label="Paper basket lines" tabindex="0"><table class="scr coh wi"><thead><tr><th>Stock</th><th>Chart</th><th class="n">Reference</th><th class="n">Invalidation</th><th class="n">Shares</th><th class="n">Value</th><th class="n">Loss at invalidation</th><th class="n">Share of a day's traded value</th><th class="n">Days to exit at your cap</th><th>What limited it</th><th></th></tr></thead><tbody>
+          ${R.lines.map((l) => `<tr><td><a href="#/s/${encodeURIComponent(l.s)}${l.tf ? '?tf=' + l.tf : ''}"><b class="mono">${esc(l.s)}</b></a></td><td>${esc({ D: 'Daily', W: 'Weekly', M: 'Monthly' }[l.tf] || '')}</td><td class="n">${f2(l.ref)}</td><td class="n">${f2(l.inv)}</td><td class="n"><b>${l.qty.toLocaleString('en-IN')}</b>${ok(l.wanted) && l.wanted !== l.qty ? ` <span class="dim small">of ${l.wanted.toLocaleString('en-IN')}</span>` : ''}</td><td class="n">${inr(l.value)}</td><td class="n">${l.qty ? inr(l.lossAtInv) : '—'}</td><td class="n">${ok(l.advShare) ? num(l.advShare * 100, 1) + '%' : 'Unknown'}</td><td class="n">${ok(l.exitDays) ? num(l.exitDays, 1) : 'Unknown'}</td><td class="small">${[...l.binding, ...l.notes].map(esc).join('; ') || '<span class="dim">nothing: full size</span>'}</td><td><button class="btn sm" type="button" data-rm="${esc(l.s)}|${esc(l.tf)}" aria-label="Remove ${esc(l.s)} from the paper basket">Remove</button></td></tr>`).join('')}
+          </tbody></table></div><p class="dim small">Traded value is the 20-session average of close × volume from the site's daily candles, taken when the stock was added. It says nothing about spread, order-book depth or circuit limits, which are unknown here. Mixed timeframes are different horizons held together.</p>` : '<div class="na">Nothing added yet. Open a stock, go to Technicals, and use "Add to paper basket" under the position calculator.</div>'}</div>
+        <div class="card"><h3>What you already hold <span class="dim small">optional; counts against the same capital</span></h3>
+          ${B.holdings.length ? `<table class="levels">${B.holdings.map((h, i) => `<tr><td><b class="mono">${esc(h.s)}</b> <span class="dim">${esc(h.sector || 'sector unknown')}</span></td><td>${inr(h.value)} <button class="btn sm" type="button" data-rh="${i}" aria-label="Remove holding ${esc(h.s)}">Remove</button></td></tr>`).join('')}</table>` : ''}
+          <div class="bk-f"><label>Symbol<input id="bh-s" maxlength="20" autocomplete="off"></label><label>Value, ₹<input id="bh-v" type="number" min="0" step="1000" inputmode="decimal"></label><label>Sector (optional)<input id="bh-sec" maxlength="40" autocomplete="off"></label><button class="btn" id="bh-add" type="button">Add holding</button></div></div>
+        <p class="small"><button class="btn" id="bk-clear" type="button">Empty the basket</button> <span class="dim">Research tool only. Not investment advice. No return or profit is guaranteed. Always verify data and use your own judgment.</span></p></div>`;
+      $$('[data-bk]').forEach((el) => el.addEventListener('change', () => { const B2 = basketLoad(), k = el.dataset.bk; B2.cfg[k] = k === 'order' ? el.value : el.value === '' ? null : Math.max(0, +el.value); store.set('basket', B2); setTimeout(draw, 0); }));
+      $$('[data-rm]').forEach((el) => el.addEventListener('click', () => { const B2 = basketLoad(), [s2, tf] = el.dataset.rm.split('|'); B2.items = B2.items.filter((x) => !(x.s === s2 && (x.tf || '') === tf)); store.set('basket', B2); draw(); }));
+      $$('[data-rh]').forEach((el) => el.addEventListener('click', () => { const B2 = basketLoad(); B2.holdings.splice(+el.dataset.rh, 1); store.set('basket', B2); draw(); }));
+      $('#bh-add').addEventListener('click', () => { const s2 = cleanSym($('#bh-s').value || ''), v = +$('#bh-v').value; if (!s2 || !(v > 0)) return; const B2 = basketLoad(); B2.holdings.push({ s: s2, value: v, sector: ($('#bh-sec').value || '').trim().slice(0, 40) }); store.set('basket', B2); draw(); });
+      $('#bk-clear').addEventListener('click', () => { const B2 = basketLoad(); B2.items = []; store.set('basket', B2); draw(); });
+      try { fitTables(); } catch { /* layout helper */ }
+    };
+    draw();
   }
 
   async function perfPage() {

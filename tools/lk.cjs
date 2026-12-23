@@ -5,7 +5,7 @@ let pass = 0, bad = 0; const ok = (c, m) => { if (c) { pass++; console.log('PASS
     const ctx = await b.newContext({ viewport: { width: w, height: 900 } }); const p = await ctx.newPage(); p.on('pageerror', (e) => { bad++; console.log('ERR', e.message, (e.stack || '').split('\n')[1]); });
     // one bearish row is given an impossible target in the served file, to prove the browser refuses it too
     await p.route('**/data/universe.json', async (r) => { const res = await r.fetch(); const j = await res.json(); const x = j.stocks.find((s) => s.v && s.v.c === 'BEAR' && s.ww && s.ww.d === -1) || j.stocks.find((s) => s.ww && s.ww.d === -1); if (x) { x.ww.t1 = -20.28; x.ww.rr = 6.8; x.ww.inv = x.p * 1.1; j.__bad = x.s; } await r.fulfill({ response: res, json: j }); });
-    await p.goto('http://localhost:8766/#/top'); if (pref) await p.evaluate((t) => localStorage.setItem('prefs', JSON.stringify({ tf: t })), pref); await p.reload(); await p.waitForSelector('#tp-list .tpc');
+    await p.goto('http://localhost:8766/#/top'); if (pref) await p.evaluate((t) => localStorage.setItem('wf.prefs', JSON.stringify({ tf: t })), pref); await p.reload(); await p.waitForSelector('#tp-list .tpc');
     const T = `w${w} pref ${pref || 'clean'}`;
     const neg = await p.evaluate(async () => { const u = await (await fetch('data/universe.json')).json(); return u.__bad; });
     for (const dir of [1, -1]) {
@@ -25,7 +25,7 @@ let pass = 0, bad = 0; const ok = (c, m) => { if (c) { pass++; console.log('PASS
         await p.goBack(); await p.waitForSelector('#tp-list .tpc'); ok((await p.evaluate(() => location.hash)) === '#/top', `${T} ${c.s}: Back returns to the list`);
         if (dir === -1) { await p.locator('[data-td="-1"]').click(); await p.waitForTimeout(200); } }
     }
-    ok((await p.evaluate(() => JSON.parse(localStorage.getItem('prefs') || '{}').tf || null)) === pref, `${T}: stored chart preference untouched`);
+    ok((await p.evaluate(() => JSON.parse(localStorage.getItem('wf.prefs') || '{}').tf || null)) === pref, `${T}: stored chart preference untouched`);
     if (neg) { await p.goto('http://localhost:8766/#/s/' + neg); await p.waitForSelector('#wsnav button'); const u = await p.evaluate(async (s) => { const r = await (await fetch('data/universe.json')).json(); return r.stocks.find((x) => x.s === s).ww; }, neg); ok(u.t1 === -20.28, `${T}: test file really served the bad row`);
       await p.goto('http://localhost:8766/#/'); await p.waitForTimeout(1200); const body = await p.evaluate(() => document.body.innerText); ok(!/-20\.28/.test(body), `${T}: screener shows no trace of the bad target`); }
     await ctx.close(); }

@@ -929,3 +929,10 @@ html[data-px="close"] .lqcell { color: var(--muted); }
 .wc .levels td { overflow-wrap: anywhere; } .wc .tag { white-space: normal; }
 @media (max-width: 640px) { .wc select, .wc input[type=number], .wc .btn { min-height: 44px; } }
 tr.wc-r { cursor: pointer; } tr.wc-r:hover td { background: rgba(56,189,248,.10); }
+
+/* paper basket */
+.bk-f { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px 14px; align-items: end; margin: 8px 0; }
+.bk-f label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; } .bk-f input, .bk-f select { min-height: 40px; width: 100%; box-sizing: border-box; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); color: var(--text); font-variant-numeric: tabular-nums; }
+.bk-t td:last-child { text-align: right; font-variant-numeric: tabular-nums; } .bk .card { margin-top: 14px; } .tp-calc { margin: 6px 0; } .tp-calc summary { cursor: pointer; }
+@media (max-width: 640px) { .bk-f input, .bk-f select, .bk .btn { min-height: 44px; } }
+.bk-t { width: 100%; table-layout: fixed; } .bk-t td { white-space: normal; overflow-wrap: anywhere; vertical-align: top; } .bk-t td:first-child { width: 55%; } .bk .levels td { white-space: normal; overflow-wrap: anywhere; }
