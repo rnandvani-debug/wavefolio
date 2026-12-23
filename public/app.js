@@ -435,7 +435,7 @@
     const w = selW(x);
     switch (c.k) {
       case 's': return `<td class="fx"><button class="star ${watch.has(x.s) ? 'on' : ''}" data-star="${esc(x.s)}" title="${watch.has(x.s) ? 'Remove from watchlist' : 'Add to watchlist'}" aria-pressed="${watch.has(x.s)}" aria-label="${watch.has(x.s) ? 'Remove ' + esc(x.s) + ' from watchlist' : 'Add ' + esc(x.s) + ' to watchlist'}"><span aria-hidden="true">${watch.has(x.s) ? '★' : '☆'}</span></button><span class="sym">${esc(x.s)}</span><span class="nm" title="${esc(x.n || '')}">${esc((x.n || '').slice(0, 30))}</span></td>`;
-      case 'p': return `<td class="n">${px(x.p)}${asOfMark(x)}</td>`;
+      case 'p': return `<td class="n">${px(x.p)}${asOfMark(x)}${(scr.cols || []).includes('lq') || !scr.cols ? `<span class="lq-in">${LQ(x.s)}</span>` : ''}</td>`; // narrower windows fold the quote under the close instead of a separate column
       case 'lq': return `<td class="n lqcell">${LQ(x.s)}</td>`;
       case 'chg': return `<td class="n ${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}">${spct(x.chg, 2)}</td>`;
       case 'mc': return `<td class="n">${num(x.mc, 0)}</td>`;
@@ -463,7 +463,7 @@
     const rows = filtered(wlOnly), cols = COLS.filter((c) => c.fixed || (scr.cols || COLS.filter((k) => !k.opt).map((k) => k.k)).includes(c.k));
     const pages = Math.max(1, Math.ceil(rows.length / scr.per)); scr.page = Math.min(scr.page, pages - 1);
     scrCfg.state = scr.cf; scrCfg.sort = scr.sort === 'rank' ? null : { key: scr.sort, asc: scr.asc };
-    $('#thead').innerHTML = cols.map((c) => (c.nosort ? `<th scope="col" class="n" title="The latest quote for the rows on screen. It is shown for reference only: this list is filtered and ordered on closes, because quotes are not held for the whole market.">${esc(c.t)}</th>` : CF.th(scrCfg, c.k, c.t.replace(' ₹Cr', ''), { num: c.n, fx: c.fixed }))).join('');
+    $('#thead').innerHTML = cols.map((c) => (c.nosort ? `<th scope="col" class="n lqcell" title="The latest quote for the rows on screen. It is shown for reference only: this list is filtered and ordered on closes, because quotes are not held for the whole market.">${esc(c.t)}</th>` : CF.th(scrCfg, c.k, c.t.replace(' ₹Cr', ''), { num: c.n, fx: c.fixed }))).join('');
     body.innerHTML = rows.slice(scr.page * scr.per, (scr.page + 1) * scr.per).map((x) => `<tr data-s="${esc(x.s)}" tabindex="0">${cols.map((c) => cell(c, x)).join('')}</tr>`).join('')
       || `<tr><td colspan="${cols.length}" class="muted" style="padding:22px">${wlOnly && !watch.size ? 'Your watchlist is empty. Star a stock in the screener or on its page.' : 'No stocks match these filters.'}</td></tr>`;
     $$('tr[data-s]', body).forEach((tr) => { tr.addEventListener('click', (e) => { if (e.target.closest('[data-star]')) return; go(tr.dataset.s); }); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.target.closest('[data-star]')) go(tr.dataset.s); }); });
@@ -2185,7 +2185,7 @@
     const q = LIVE.get(s); if (!q) return '';
     const now = Date.now(), m = WQ.mode(q, now), u = uniMap.get(s);
     if (m.k === 'closed' && u && u.d && ok(q.t) && WQ.istDay(q.t) <= u.d && kind !== 'big') return ''; // market closed and the close already shows this session
-    const word = m.k === 'recent' ? 'now' : m.k === 'delayed' ? 'delayed' : m.k === 'stale' ? 'stale' : m.k === 'closed' ? 'last trade' : 'quote';
+    const word = m.k === 'recent' ? 'recent' : m.k === 'delayed' ? 'delayed' : m.k === 'stale' ? 'stale' : m.k === 'closed' ? 'last trade' : 'quote';
     const chg = ok(q.chg) ? ` <i class="${q.chg > 0 ? 'pos' : q.chg < 0 ? 'neg' : ''}">${spct(q.chg, 2)}</i>` : '';
     if (kind === 'big') return `<span class="lq-k lq-${m.k}">${esc(m.label)}</span> <b>${px(q.p)}</b>${chg}<span class="lq-w"> · last trade ${ok(q.t) ? WQ.clock(q.t) + ' IST' + (WQ.istDay(q.t) !== WQ.istDay(now) ? ', ' + dShort(WQ.istDay(q.t)) : '') : 'time not given'}${ok(q.h) && ok(q.l) ? ` · day range ${px(q.l)} to ${px(q.h)}` : ''} · read ${WQ.clock(q.rx, true)}</span>`;
     return `<span class="lq-k lq-${m.k}">${word}</span> <b>${px(q.p)}</b>${chg}${m.k === 'recent' ? '' : ` <span class="lq-w">${ok(q.t) ? WQ.clock(q.t) : ''}</span>`}`;
@@ -2198,7 +2198,7 @@
     const m = WQ.mode(q, Date.now()); if (!['recent', 'delayed', 'stale'].includes(m.k) || WQ.istDay(q.t) !== WQ.istDay(Date.now())) return '';
     if (u && ok(u.p) && !WQ.comparable(q, u.p)) return '';
     const v = form === 'lp' ? WQ.dist(level, q.p) : WQ.dist(q.p, level);
-    return `<span class="lq-k lq-${m.k}">${m.k === 'recent' ? 'now' : m.short}</span> ${spct(v)}`;
+    return `<span class="lq-k lq-${m.k}">${m.k === 'recent' ? 'recent' : m.short}</span> ${spct(v)}`;
   }
   function LD(s, level, form) { return !ok(level) || s == null ? '' : `<span class="ld" data-ld="${esc(s)}" data-lv="${level}" data-lf="${form || 'pl'}" title="Distance from the latest quote to the same level. The level itself is frozen at the last settled close.">${ldInner(s, level, form || 'pl')}</span>`; }
   function liveApply() {
