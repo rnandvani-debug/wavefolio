@@ -31,7 +31,7 @@
     <span class="tk-tag" id="tk-state"></span>
     <div class="tk-view"><div class="tk-track" id="tk-track"></div></div>
   </div>
-  <div class="statusbar"><span id="mkt" aria-live="polite"></span><label class="theme-pick">Theme <select id="theme" aria-label="Colour theme"><option value="system">System</option><option value="midnight">Midnight</option><option value="daylight">Daylight</option><option value="paper">Research Paper</option></select></label><span class="disc">Research tool only. Not investment advice.<span class="sb-long"> No return or profit is guaranteed. Always verify data and use your own judgment.</span></span></div>
+  <div class="statusbar"><span id="mkt" aria-live="polite"></span><span class="pxm" id="pxm" role="group" aria-label="Prices shown"><span class="pxm-l">Prices</span><button type="button" data-pxm="close" aria-pressed="false" title="Show settled closes only">Close</button><button type="button" data-pxm="both" aria-pressed="true" title="Show the settled close and, beside it, the latest quote for the rows on screen. Filters and order always use closes.">Close + latest quote</button></span><label class="theme-pick">Theme <select id="theme" aria-label="Colour theme"><option value="system">System</option><option value="midnight">Midnight</option><option value="daylight">Daylight</option><option value="paper">Research Paper</option></select></label><span class="disc">Research tool only. Not investment advice.<span class="sb-long"> No return or profit is guaranteed. Always verify data and use your own judgment.</span></span></div>
 
   <main id="app"></main>
 
@@ -44,6 +44,7 @@
   <script src="vcp.js"></script>
   <script src="ema.js"></script>
   <script src="score.js"></script>
+  <script src="quote.js"></script>
   <script src="learn.js"></script>
   <script src="colfilter.js"></script>
   <script src="app.js"></script>

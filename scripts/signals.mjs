@@ -10,9 +10,15 @@ const r2 = (v) => (v == null || !isFinite(v) ? null : Math.round(v * 100) / 100)
 const r4 = (v) => (v == null || !isFinite(v) ? null : Math.round(v * 10000) / 10000);
 const istDay = (t) => new Date(t + 19800e3).toISOString().slice(0, 10);
 
+// Stable identity of a signal: stock, data date and verdict. Used by the change log and by scripts/ledger-diff.mjs.
+export const sigId = (r) => `${r.s}|${r.d}|${r.k}`;
 export function openLedger(L) {
   L = L && Array.isArray(L.sig) ? L : { v: 1, started: null, cur: {}, sig: [] };
   const first = !L.started;
+  // Everything this run adds to, removes from or restates in the ledger is collected here and written to L.log by
+  // closeLedger, with a reason code, so two published ledgers can always be reconciled. Nothing leaves the ledger unrecorded.
+  const chg = { added: [], removed: [], closed: 0, recount: 0, rebased: [], corrected: 0, flagged: 0 };
+  const b0 = new Set(L.sig);
   // One-off clean-up, repeated harmlessly on every build: a signal that was opened and closed on the same data date never
   // existed for a trading day. These came from rebuilding the wave engine several times in one day (14 to 18 Dec 2026),
   // not from price. Exact duplicates (same stock, date and verdict) are merged too. The count removed is kept for disclosure.
@@ -23,9 +29,10 @@ export function openLedger(L) {
   for (const r of L.sig) { const pv = last.get(r.s); if (pv && pv.x && pv.x === r.d && pv.k === r.k && !r.rc) { delete pv.x; drop.add(r); } else last.set(r.s, r); }
   if (drop.size) L.sig = L.sig.filter((r) => !drop.has(r));
   if (before !== L.sig.length) L.cleaned = { removed: (L.cleaned ? L.cleaned.removed : 0) + before - L.sig.length, on: new Date().toISOString().slice(0, 10) };
+  { const kept = new Set(L.sig); for (const r of b0) if (!kept.has(r)) chg.removed.push({ id: sigId(r), why: r.x && r.x === r.d ? 'opened-and-closed-same-date' : drop.has(r) ? 'rejoined-to-earlier-signal' : 'exact-duplicate' }); }
   const by = new Map();
   for (const r of L.sig) { if (!by.has(r.s)) by.set(r.s, []); by.get(r.s).push(r); }
-  return { L, first, by, engine: null };
+  return { L, first, by, engine: null, chg };
 }
 
 // Levels of the timeframe that drives the signal: prefer the confirmed setup, else the first chart pointing the same way.
@@ -41,9 +48,9 @@ function levels(row, side) {
 // A new record replaces any record of the same stock already logged for the same data date (a same-day rebuild must not add signals).
 function push(ctx, recs, rec) {
   const { L } = ctx;
-  for (let i = recs.length - 1; i >= 0; i--) if (recs[i].d === rec.d) { const j = L.sig.indexOf(recs[i]); if (j >= 0) L.sig.splice(j, 1); recs.splice(i, 1); }
+  for (let i = recs.length - 1; i >= 0; i--) if (recs[i].d === rec.d) { const j = L.sig.indexOf(recs[i]); if (j >= 0) L.sig.splice(j, 1); if (ctx.chg) ctx.chg.removed.push({ id: sigId(recs[i]), why: 'replaced-by-same-date-record', by: sigId(rec) }); recs.splice(i, 1); }
   if (ctx.engine) rec.e = ctx.engine;
-  L.sig.push(rec); recs.push(rec);
+  L.sig.push(rec); recs.push(rec); if (ctx.chg) { ctx.chg.added.push(sigId(rec)); if (rec.rc) ctx.chg.recount++; }
 }
 
 // What the engine thought of the setup on the signal day: count confidence of the driving chart (H/M/L), the 0-100 setup
@@ -68,7 +75,7 @@ export function updateStock(ctx, s, row, bars, info) {
   const { L, first, by } = ctx;
   if (!row || !row.d || !row.v || !bars || !bars.length) return;
   const code = row.v.c, prev = L.cur[s], recs = by.get(s) || [];
-  flagMonthly(recs, info);
+  { const nf = flagMonthly(recs, info); if (nf && ctx.chg) ctx.chg.flagged += nf; }
   // same verdict, but its levels were broken: the old count is dead, so close it and log the fresh count with its new levels
   const live = recs.filter((r) => !r.x).at(-1);
   if (code === prev && TRACK[code] && live && live.o === 'I' && live.od < row.d) {
@@ -78,7 +85,7 @@ export function updateStock(ctx, s, row, bars, info) {
   }
   if (code !== prev) {
     const open = recs.filter((r) => !r.x).at(-1);
-    if (open && TRACK[prev] && open.d !== row.d) open.x = row.d; // the verdict moved on: note when
+    if (open && TRACK[prev] && open.d !== row.d) { open.x = row.d; if (ctx.chg) ctx.chg.closed++; } // the verdict moved on: note when
     if (TRACK[code]) {
       const side = TRACK[code];
       const rec = { s, k: code, sd: side, d: row.d, p: r2(bars.at(-1).c), ...levels(row, side), mc: row.mc ?? null, adv: row.adv ?? null, ...snapshot(row) };
@@ -94,7 +101,21 @@ export function updateStock(ctx, s, row, bars, info) {
     let idx = -1;
     for (let i = bars.length - 1; i >= 0; i--) { const d = istDay(bars[i].t); if (d === rec.d) { idx = i; break; } if (d < rec.d) break; }
     if (idx < 0) continue;
-    const p0 = bars[idx].c; rec.p = r2(p0); // re-read so splits and bonuses do not distort returns
+    const p0 = bars[idx].c;
+    // The entry price is re-read from the candle of the signal date. Two different things can make it differ from what was logged:
+    // (1) a split or bonus: the provider rebases the whole history, so the signal's levels are rebased by the same factor
+    //     (otherwise a rebased price would instantly "hit" an un-rebased level); (2) a late correction of that day's close.
+    // The price first logged is kept in po, the cumulative rebasing factor in adj. Returns always use one consistent series.
+    if (rec.p != null && rec.p > 0 && p0 > 0 && Math.abs(p0 / rec.p - 1) > 0.0005) {
+      const k = p0 / rec.p;
+      if (rec.po == null) rec.po = rec.p;
+      if (Math.abs(k - 1) > 0.15) {
+        if (rec.inv != null) rec.inv = r2(rec.inv * k); if (rec.t1 != null) rec.t1 = r2(rec.t1 * k);
+        rec.adj = r4((rec.adj || 1) * k);
+        if (ctx.chg) ctx.chg.rebased.push({ id: sigId(rec), factor: r4(k) });
+      } else if (ctx.chg) ctx.chg.corrected++;
+    }
+    rec.p = r2(p0);
     for (const h of HORIZONS) if (bars[idx + h]) rec['r' + h] = r4(rec.sd * (bars[idx + h].c / p0 - 1));
     rec.n = bars.length - 1 - idx; rec.ld = istDay(bars.at(-1).t); rec.rl = r4(rec.sd * (bars.at(-1).c / p0 - 1));
     if (!rec.o && rec.inv != null && rec.t1 != null) {
@@ -112,5 +133,16 @@ export function closeLedger(ctx, dataDate) {
   const { L } = ctx;
   if (!L.started) L.started = dataDate || new Date().toISOString().slice(0, 10);
   L.updated = new Date().toISOString(); L.asOf = dataDate || L.asOf || null;
+  // Change log of this run (last 120 runs are kept). added/removed carry signal ids; a removed id always has a reason code.
+  const c = ctx.chg;
+  if (c) {
+    const by = L.sig.reduce((m, r) => { m[r.k] = (m[r.k] || 0) + 1; return m; }, {});
+    const entry = { at: L.updated, asOf: L.asOf, engine: ctx.engine || null, total: L.sig.length, byKind: by, added: c.added.length, removed: c.removed.length, closed: c.closed, recount: c.recount, flagged: c.flagged, corrected: c.corrected, rebased: c.rebased.length,
+      addedIds: c.added.slice(0, 400), removedIds: c.removed.slice(0, 400), rebasedIds: c.rebased.slice(0, 50) };
+    // a second run on the same data that changes nothing is recorded as a re-run, not as a new restatement
+    const last = (L.log || []).at(-1);
+    if (last && last.asOf === entry.asOf && !entry.added && !entry.removed && !entry.rebased && !entry.flagged) { last.reruns = (last.reruns || 0) + 1; last.lastRerun = L.updated; }
+    else L.log = [...(L.log || []), entry].slice(-120);
+  }
   return L;
 }

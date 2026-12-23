@@ -879,3 +879,42 @@ details.note > summary, .more-f > summary, .fbox > summary { padding: 3px 0; min
   .top.nav-open .nav .ng-h { display: block; grid-column: 1 / -1; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 8px 10px 2px; }
 }
 @media (min-width: 761px) and (max-width: 1240px) { .nav { flex-wrap: wrap; overflow: visible; row-gap: 6px; } }
+
+/* ---------- 23 Dec 2026: settled close and latest quote are separate things ---------- */
+.lq { display: block; font-size: 11.5px; font-weight: 500; line-height: 1.35; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lq:empty, .ld:empty, .sc-lq:empty { display: none; }
+.lq b { font-weight: 650; color: var(--text); } .lq i { font-style: normal; }
+.lq-k { font-size: 10px; letter-spacing: .04em; text-transform: uppercase; padding: 0 4px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); }
+.lq-k.lq-recent { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.lq-k.lq-delayed, .lq-k.lq-stale { color: var(--watch); border-color: color-mix(in srgb, var(--watch) 45%, var(--line)); }
+.lq-w { color: var(--muted); }
+.lq-big { font-size: 13px; white-space: normal; } .lq-big b { font-size: 15px; }
+.lqline { margin-top: 3px; min-height: 0; }
+.ld { font-size: 11.5px; color: var(--muted); white-space: nowrap; } td .ld { display: block; } .ld:not(:empty)::before { content: ''; }
+.asof { font-size: 10.5px; color: var(--watch); border: 1px solid color-mix(in srgb, var(--watch) 45%, var(--line)); border-radius: 4px; padding: 0 4px; white-space: nowrap; font-weight: 500; }
+.px-b { font-size: 12px; font-weight: 500; color: var(--muted); margin-left: 8px; white-space: nowrap; }
+.sc-lq { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: -2px; min-height: 0; } .sc-lq .lq { display: inline; }
+.fno-p .lq, .em-p .lq { text-align: right; }
+.tp-lv i .lq, .tp-lv i .ld { display: block; white-space: normal; }
+.pxm { display: inline-flex; align-items: center; gap: 0; white-space: nowrap; }
+.pxm-l { margin-right: 6px; }
+.pxm button { font: inherit; font-size: 12px; padding: 2px 9px; min-height: 28px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); cursor: pointer; }
+.pxm button:first-of-type { border-radius: 6px 0 0 6px; } .pxm button:last-of-type { border-radius: 0 6px 6px 0; border-left: 0; }
+.pxm button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 16%, var(--panel)); color: var(--text); border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
+.pxm button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (pointer: coarse) { .pxm button { min-height: 44px; padding: 2px 12px; } }
+.syncn { margin: 10px 0 0; } .ltouch { margin: 6px 0 0; padding: 6px 9px; }
+html[data-px="close"] .lqcell { color: var(--muted); }
+.pf-mat { display: block; font-size: 11px; color: var(--muted); }
+.vc-leg { margin: 0 0 10px; line-height: 1.5; }
+.fno-g > .vc-x em small, .fno-g em small { font-style: normal; }
+.al-src { display: block; }
+/* 23 Dec follow-up: touch sizes and the Screener toolbar on phones */
+@media (pointer: coarse) { .hbtn { min-height: 44px; } .hbtn.ico { min-width: 44px; justify-content: center; } .seg.icons button { min-width: 44px; min-height: 44px; } #pf-jump { min-height: 44px; } }
+@media (max-width: 700px) { .hbar > .sp { flex: 0 0 100%; height: 0; } }
+#pf-log { scroll-margin-top: 8px; }
+/* Screener table: under 1600 px the Latest quote column folds under the close, so the chosen Table view fits again */
+.lq-in { display: none; }
+@media (max-width: 1599px) { #twrap .lqcell { display: none; } #twrap .lq-in { display: block; font-weight: 400; } #twrap .lq-in:has(.lq:empty) { display: none; } }
+@media (max-width: 1599px) { #twrap .lq-in { max-width: 112px; margin-left: auto; white-space: normal; line-height: 1.3; font-size: 11.5px; } #twrap .lq-in .lq { white-space: normal; }
+  #twrap table.scr td.fx .nm { display: inline-block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; } }
