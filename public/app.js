@@ -1913,7 +1913,7 @@
   }
   // ---------- live performance ----------
   const PK = { CONF: ['Confirmed bullish structure', 'buy'], DEV: ['Bullish setup developing', 'bull'], BEAR: ['Bearish structure', 'bear'] };
-  const perf = { k: '', newOnly: false, txt: '', sort: 'd', asc: false, page: 0, per: 50 };
+  const perf = { k: '', origin: 'new', side: 'bull', txt: '', sort: 'd', asc: false, page: 0, per: 50 };
   // ---------- cohort reliability: NeoWave signals and EMA setups, never mixed invisibly ----------
   const COST_RT = 0.003; // assumed round-trip cost and slippage (0.30%), disclosed wherever a net figure is shown
   const cohReg = []; // record lists behind each cohort row, so a click can list the companies
@@ -2018,7 +2018,11 @@
       return { n: v.length, win: v.length ? w.length / v.length : null, avg: v.length ? sum(v) / v.length : null, med: med(v), aw: w.length ? sum(w) / w.length : null, al: l.length ? sum(l) / l.length : null, pf: l.length && sum(l) < 0 ? sum(w) / -sum(l) : null }; };
     const MINN = 30; // below this many finished observations a percentage is noise
     const HZ = [['r1', '1 day'], ['r5', '1 week'], ['r21', '1 month']];
-    const base = () => L.sig.filter((r) => (!perf.newOnly || !r.i) && (!perf.noFlag || !r.mq));
+    // How a record entered the log. The three origins are mutually exclusive: start cohort (already in the state when tracking began),
+    // re-count (a fresh count logged for an idea that was already open) and new (everything else).
+    const originOf = (r) => (r.i ? 'start' : r.rc ? 'recount' : 'new');
+    const ORG = [['new', 'New signals'], ['start', 'Start cohort'], ['recount', 'Re-counts'], ['', 'All origins']], SIDE = [['bull', 'Bullish (cash investor view)'], ['bear', 'Bearish (research only)'], ['', 'Both directions']];
+    const base = () => L.sig.filter((r) => (!perf.origin || originOf(r) === perf.origin) && (!perf.side || (perf.side === 'bull' ? r.sd === 1 : r.sd === -1)) && (!perf.noFlag || !r.mq));
     const nFlag = L.sig.filter((r) => r.mq).length;
     const nInit = L.sig.filter((r) => r.i).length;
     const mat = (st, N) => `<span class="pf-mat">measured ${st.n.toLocaleString('en-IN')} of ${N.toLocaleString('en-IN')} · ${(N - st.n).toLocaleString('en-IN')} pending</span>`;
@@ -2074,8 +2078,8 @@
       { // accounting: the parts must add up to the whole, in full view
         const by = (f) => all.filter(f).length, kinds = Object.entries(PK).map(([k, [name]]) => [name, by((r) => r.k === k)]), T = by((r) => r.o === 'T'), I = by((r) => r.o === 'I'), O = by((r) => !r.o && r.t1 != null), Z = by((r) => !r.o && r.t1 == null);
         const ksum = kinds.reduce((m, x) => m + x[1], 0), okk = ksum === all.length && T + I + O + Z === all.length, nn = (v) => v.toLocaleString('en-IN');
-        const fresh = by((r) => !r.i && !r.rc), st0 = by((r) => r.i), rc = by((r) => r.rc), sess = Math.max(0, ...all.map((r) => r.n || 0));
-        $('#pf-acct').innerHTML = `<b>${nn(all.length)} signals</b> = ${kinds.map(([n2, v]) => `${nn(v)} ${esc(n2.toLowerCase())}`).join(' + ')}. <b>Outcomes:</b> ${nn(T)} target first + ${nn(I)} invalidated first + ${nn(O)} open + ${nn(Z)} without levels = ${nn(T + I + O + Z)}. ${T + I ? `Resolved: ${nn(T + I)}; target first in ${pct(T / (T + I), 1)} of the resolved, with ${pct((O) / Math.max(1, T + I + O), 0)} of the signals that have levels still open.` : ''} <b>How they entered the log:</b> ${nn(fresh)} new signals + ${nn(st0)} start cohort + ${nn(rc)} re-counts = ${nn(fresh + st0 + rc)}. ${okk ? '<span class="pos">The parts add up.</span>' : '<b class="neg">The parts do not add up: report this.</b>'}
+        const fresh = by((r) => originOf(r) === 'new'), st0 = by((r) => originOf(r) === 'start'), rc = by((r) => originOf(r) === 'recount'), sess = Math.max(0, ...all.map((r) => r.n || 0));
+        $('#pf-acct').innerHTML = `<b>${nn(all.length)} signals</b> = ${kinds.map(([n2, v]) => `${nn(v)} ${esc(n2.toLowerCase())}`).join(' + ')}. <b>Outcomes:</b> ${nn(T)} target first + ${nn(I)} invalidated first + ${nn(O)} open + ${nn(Z)} without levels = ${nn(T + I + O + Z)}. ${T + I ? `Resolved: ${nn(T + I)}; target first in ${pct(T / (T + I), 1)} of the resolved, with ${pct((O) / Math.max(1, T + I + O), 0)} of the signals that have levels still open.` : ''} <b>How they entered the log:</b> ${nn(fresh)} new signals + ${nn(st0)} start cohort + ${nn(rc)} re-counts = ${nn(fresh + st0 + rc)}. <b>In this view:</b> ${nn(all.length)} signals on ${nn(new Set(all.map((r) => r.s)).size)} different stocks, logged on ${nn(new Set(all.map((r) => r.d)).size)} different dates.${perf.origin || perf.side || perf.noFlag ? ` <b>Left out by the scope controls:</b> ${nn(L.sig.length - all.length)} of ${nn(L.sig.length)} records (${[perf.origin ? 'origin is not ' + (ORG.find(([v]) => v === perf.origin) || [])[1].toLowerCase() : '', perf.side ? 'direction is not ' + (perf.side === 'bull' ? 'bullish' : 'bearish') : '', perf.noFlag ? 'flagged data' : ''].filter(Boolean).join('; ')}).` : ''} ${okk ? '<span class="pos">The parts add up.</span>' : '<b class="neg">The parts do not add up: report this.</b>'}
           <span class="dim">The oldest signal is ${sess} trading session${sess === 1 ? '' : 's'} old, so this is a short forward log, not evidence that the method works. Fixed-horizon returns, the target-first count and what a trader could really have executed are three different things; only the first two are measured here.</span>`;
       }
       $('#pf-sum').innerHTML = Object.entries(PK).map(([k, [name, tone]]) => {
@@ -2103,7 +2107,7 @@
       const sel = active.some((k) => ['out', 'r1', 'r5', 'r21', 'rl', 'raw'].includes(k));
       { let n = $('#pf-lq'); if (!n) { n = document.createElement('div'); n.id = 'pf-lq'; n.className = 'note'; $('#pf-sum').after(n); } const b = L.levelFix || { n: 0 }; n.hidden = !b.n;
         n.innerHTML = `<b>Correction, 23 Dec 2026.</b> ${b.n.toLocaleString('en-IN')} logged signals carried a first target that is not a possible price (zero or negative). Their records are kept as published, but they are now counted with the signals that have no levels: before the correction ${b.I} of them were counted as invalidation first, ${b.T} as target first and ${b.open} as still open. Returns after 1 day, 1 week and 1 month are unaffected.`; }
-      $('#pf-count').innerHTML = `<b>${rows.length.toLocaleString('en-IN')}</b> matching signals${rows.length ? `, showing ${(from + 1).toLocaleString('en-IN')} to ${(from + shown.length).toLocaleString('en-IN')}` : ''} · ${all.length.toLocaleString('en-IN')} in the log${perf.newOnly ? ' (new signals only)' : ''}${perf.noFlag ? ' (flagged signals left out)' : ''}`;
+      $('#pf-count').innerHTML = `<b>${rows.length.toLocaleString('en-IN')}</b> matching signals${rows.length ? `, showing ${(from + 1).toLocaleString('en-IN')} to ${(from + shown.length).toLocaleString('en-IN')}` : ''} · ${all.length.toLocaleString('en-IN')} in the log${perf.origin || perf.side ? ' in this view' : ''}${perf.noFlag ? ' (flagged signals left out)' : ''}`;
       { const RET = ['r1', 'r5', 'r21', 'rl', 'raw'].filter((k) => perf.cf[k]), parts = RET.map((k) => { const rest = Object.assign({}, perf.cf); delete rest[k]; const pool = CF.core.apply(all, F, rest), pend = pool.filter((r) => F[k].get(r) == null).length, hit = CF.core.apply(pool, { [k]: F[k] }, { [k]: perf.cf[k] }).length; return `${esc(F[k].label)}: <b>${hit.toLocaleString('en-IN')} measured</b> match${hit === 1 ? 'es' : ''}, ${(pool.length - pend - hit).toLocaleString('en-IN')} measured do not, <b>${pend.toLocaleString('en-IN')} pending</b> (too young to have this figure; never counted as zero)`; });
         const el = $('#pf-pend'); if (el) { el.hidden = !parts.length; el.innerHTML = parts.length ? 'Of the signals matching your other filters — ' + parts.join(' · ') + '.' : ''; } }
       $('#pf-bias').hidden = !sel;
@@ -2113,12 +2117,14 @@
     app.innerHTML = `
       <div class="hbar"><h1>Live performance</h1>
         <button class="hbtn" id="pf-jump" type="button">Jump to signal log ↓</button>
-        <label class="hsort chk show" title="Leave out the ${nInit} stocks that were already in a setup on the day tracking began"><input type="checkbox" id="pf-new" ${perf.newOnly ? 'checked' : ''}> New signals only</label>
+        <label class="hsort show" title="How the record entered the log. The three origins never overlap.">Origin <select id="pf-origin">${ORG.map(([v, t]) => `<option value="${v}" ${v === perf.origin ? 'selected' : ''}>${t} (${L.sig.filter((r) => !v || originOf(r) === v).length.toLocaleString('en-IN')})</option>`).join('')}</select></label>
+        <label class="hsort show">Direction <select id="pf-side">${SIDE.map(([v, t]) => `<option value="${v}" ${v === perf.side ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        <button class="hbtn" id="pf-all" type="button" title="Every logged record, with no origin or direction filter">All records</button>
         ${nFlag ? `<label class="hsort chk show" title="Signals logged before the 22 Dec 2026 fix for stocks whose monthly chart was really weekly candles"><input type="checkbox" id="pf-noflag" ${perf.noFlag ? 'checked' : ''}> Leave out ${nFlag.toLocaleString('en-IN')} flagged signals</label>` : ''}
         <span class="sp"></span></div>
       <p class="muted small" style="margin:0 0 12px">Tracking began <b>${esc(L.started)}</b>. Prices up to the close of <b>${esc(L.asOf || '—')}</b>. A signal is logged on the day a stock’s research status first becomes one of the three below, at that day’s closing price. Returns are signed by direction: a bearish signal counts as a gain when the price falls. The percentage shown is the share of signals with a gain at that point, always with its sample size. ${nInit ? `${nInit.toLocaleString('en-IN')} stocks were already in a setup on the first day (marked “start cohort”); their setups began earlier, so judge the method mainly on new signals.` : ''} When price breaks a signal’s invalidation level, the waves are re-counted: the stock’s status changes, or if it stays the same it is logged again with the new levels (marked “re-count”).</p>
       ${L.sig.filter((r) => ok(r.r21)).length < MINN ? '<div class="note warn"><b>Insufficient sample size — performance is not statistically meaningful.</b> Fewer than ' + MINN + ' signals have a full month of history. Read the numbers below as a log, not as proof that the method works.</div>' : ''}
-      <h2 class="cohh">Summary <small class="muted" style="font-weight:400">all logged signals; not changed by the Signal log filters below</small></h2>
+      <h2 class="cohh">Summary <small class="muted" style="font-weight:400">follows the Origin and Direction controls above; not changed by the column filters in the signal log below</small></h2>
       <div class="note" id="pf-acct" style="margin-bottom:12px"></div>
       <div class="pfsum" id="pf-sum"></div>
       <div id="pf-coh"></div>
@@ -2154,7 +2160,9 @@
     perfCohorts(L);
     CF.bind($('#pf-tbar'), cfg); CF.bind($('#pf-chips'), cfg); CF.bind($('#pf-wrap'), cfg);
     $('#pf-jump').addEventListener('click', () => { const hop = () => { const el = $('#pf-log'); if (el) el.scrollIntoView({ block: 'start', behavior: 'instant' }); }; hop(); setTimeout(hop, 300); const fb = $('#pf-fbtn'); if (fb) fb.focus({ preventScroll: true }); }); // instant: on a phone the log is many screens down and a smooth scroll stopped short of it
-    $('#pf-new').addEventListener('change', (e) => { perf.newOnly = e.target.checked; perf.page = 0; draw(); });
+    $('#pf-origin').addEventListener('change', (e) => { perf.origin = e.target.value; perf.page = 0; draw(); });
+    $('#pf-side').addEventListener('change', (e) => { perf.side = e.target.value; perf.page = 0; draw(); });
+    $('#pf-all').addEventListener('click', () => { perf.origin = ''; perf.side = ''; perf.noFlag = false; $('#pf-origin').value = ''; $('#pf-side').value = ''; if ($('#pf-noflag')) $('#pf-noflag').checked = false; perf.page = 0; draw(); });
     if ($('#pf-noflag')) $('#pf-noflag').addEventListener('change', (e) => { perf.noFlag = e.target.checked; perf.page = 0; draw(); });
     $('#pf-prev').addEventListener('click', () => { if (perf.page > 0) { perf.page--; draw(); } });
     $('#pf-next').addEventListener('click', () => { perf.page++; draw(); });
@@ -2164,7 +2172,7 @@
     $('#pf-csv').addEventListener('click', () => {
       const qv = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`, num = (v) => (v == null ? '' : v);
       const active = Object.keys(perf.cf).map((k) => CF.core.describe(F[k], perf.cf[k]));
-      const meta = [['WaveFolio signal log'], ['Prices to the close of', L.asOf || ''], ['Scope', (perf.newOnly ? 'New signals only' : 'All logged signals') + (perf.noFlag ? ', flagged signals left out' : '')], ['Filters (all must hold)', active.length ? active.join(' AND ') : 'None'], ['Rows', (perf._rows || []).length],
+      const meta = [['WaveFolio signal log'], ['Prices to the close of', L.asOf || ''], ['Scope', ((ORG.find(([v]) => v === perf.origin) || [0, 'All origins'])[1] + ', ' + (SIDE.find(([v]) => v === perf.side) || [0, 'Both directions'])[1]) + (perf.noFlag ? ', flagged signals left out' : '')], ['Filters (all must hold)', active.length ? active.join(' AND ') : 'None'], ['Rows', (perf._rows || []).length],
         ['Units', 'Returns in percent, signed by signal direction (a fall after a bearish signal is positive). Raw change is the plain price change. Market cap in INR crore. Blank = pending, not recorded or unavailable; never zero.'], []];
       const head = ['Symbol', 'Direction', 'Setup', 'Signal date', 'Driving chart', 'MCap at signal (INR Cr)', 'Current MCap (INR Cr)', 'Entry price', 'Latest price', 'Return 1 day % (1 session)', 'Return 1 week % (5 sessions)', 'Return 1 month % (21 sessions)', 'Since signal %', 'Raw price change %', 'Sessions elapsed', 'Invalidation', 'Target 1', 'Outcome', 'Outcome date', 'Setup ended', 'Start cohort', 'Score at signal', 'Confidence at signal', 'Data flag'];
       const lines = (perf._rows || []).map((r) => [r.s, r.sd === 1 ? 'Bullish' : 'Bearish', PK[r.k][0], r.d, { D: 'Daily', W: 'Weekly', M: 'Monthly' }[r.tf] || '', num(F.mcs.get(r)), num(F.mcn.get(r)), r.p, num(F.pn.get(r)), num(F.r1.get(r)), num(F.r5.get(r)), num(F.r21.get(r)), num(F.rl.get(r)), num(F.raw.get(r)), r.n ?? 0, r.inv, r.t1, r.o === 'T' ? 'Target 1 hit' : r.o === 'I' ? 'Invalidated' : r.t1 == null ? 'No levels' : 'Open', r.od, r.x, r.i ? 'yes' : '', r.sc, CFN[r.cf] || '', r.mq ? 'Monthly input was weekly candles' : ''].map(qv).join(','));
