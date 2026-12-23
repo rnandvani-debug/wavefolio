@@ -280,6 +280,24 @@ else {
   console.log('Data check: cutoff', latestD, JSON.stringify(by));
 }
 if (FAST) { universe.cutoff = old.cutoff || null; universe.dataCheck = old.dataCheck || null; }
+// ---------- level scan: every stock, every timeframe, every build (quick builds included) ----------
+// A row whose trigger, invalidation or first target is not a possible price loses its target and risk/reward here, with a reason.
+// After that pass, any row that still carries a risk/reward must pass the validator, or the build stops and the last healthy copy stays live.
+{
+  const LS = { at: new Date().toISOString(), engine: NW.VERSION, scanned: 0, withTarget: 0, withdrawn: 0, invalidEligible: 0, byReason: {}, byTimeframe: { D: 0, W: 0, M: 0 }, byDirection: { bullish: 0, bearish: 0 }, rows: [] };
+  for (const x of stocks) for (const [k, tf] of [['wd', 'D'], ['ww', 'W'], ['wm', 'M']]) {
+    const w = x[k]; if (!w || (w.d !== 1 && w.d !== -1)) continue; LS.scanned++;
+    const hit = NW.auditStage(w, x.p);
+    if (hit) { LS.withdrawn++; LS.byReason[hit.reason] = (LS.byReason[hit.reason] || 0) + 1; LS.byTimeframe[tf]++; LS.byDirection[w.d === 1 ? 'bullish' : 'bearish']++; LS.rows.push({ s: x.s, tf, dir: w.d, reason: hit.reason, raw: hit.raw, close: x.p, d: x.d }); }
+    if (w.ls && !hit) LS.byReason[w.ls] = (LS.byReason[w.ls] || 0) + 1; // withdrawn by the engine itself during this refresh
+    if (w.rr != null) { LS.withTarget++; const v = NW.validateLevels({ dir: w.d, ref: w.tr != null ? w.tr : x.p, inv: w.inv, t1: w.t1 }); if (!v.ok) LS.invalidEligible++; }
+  }
+  const { rows, ...sum } = LS; universe.levelScan = { ...sum, file: 'data/level-scan.json' };
+  await fs.mkdir(new URL('../public/data/', import.meta.url), { recursive: true });
+  await fs.writeFile(new URL('../public/data/level-scan.json', import.meta.url), JSON.stringify(LS));
+  console.log('Level scan:', JSON.stringify(sum));
+  if (LS.invalidEligible > 0) { console.error(`Level scan failed: ${LS.invalidEligible} rows carry a risk/reward on levels that do not pass validation. Stopping; the last published copy stays live.`); process.exit(1); }
+}
 // run log: when the data cutoff was and when the job actually finished (kept for the last 60 runs)
 universe.runs = [...(old.runs || []), { kind: FAST ? 'quick' : 'full', started: new Date(t0).toISOString(), finished: new Date().toISOString(), cutoff: FAST ? (old.cutoff || null) : (latestD || null), updated: done, failed, skipped: kept }].slice(-60);
 await fs.mkdir(new URL('../public/data/', import.meta.url), { recursive: true });

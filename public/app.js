@@ -31,7 +31,13 @@
 
   // ---------- data ----------
   let universe = { stocks: [] }, uniMap = new Map();
+  // Signal-log correction (23 Dec 2026): a record logged with an impossible first target keeps its published figures (t1x, ox)
+  // but is counted with the records that have no levels, because target-first could never have happened for it.
+  const fixLedger = (L) => { if (!L || !Array.isArray(L.sig)) return L; const b = { n: 0, I: 0, T: 0, open: 0 };
+    for (const r of L.sig) if (r.t1x === undefined && (r.lq || (r.t1 != null && !(r.t1 > 0)) || (r.inv != null && !(r.inv > 0)))) { if (!r.lq) r.lq = 'target1_non_positive'; r.t1x = r.t1; r.ox = r.o || null; b.n++; b[r.o || 'open']++; r.t1 = null; r.o = null; }
+    if (!L.levelFix) L.levelFix = b; return L; };
   const uniReady = fetch('data/universe.json', { cache: 'no-cache' }).then((r) => r.json()).then((u) => {
+    try { for (const x of u.stocks || []) for (const k of ['wd', 'ww', 'wm']) NW.auditStage(x[k], x.p); } catch { /* validator unavailable */ } // the same level check the build runs, applied to whatever copy was served
     universe = u; universe.indices = u.indices || []; uniMap = new Map([...u.stocks, ...universe.indices].map((x) => [x.s, x])); evalAlerts(); headerStatus();
   }).catch(() => {});
   const cache = new Map();
@@ -893,7 +899,7 @@
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([out.join('\n')], { type: 'text/csv' })); a.download = `wavefolio-top-setups-${pd || ''}.csv`; a.click(); });
     fbar(topSt, UK.concat(XK), draw, X);
     draw();
-    if (!topL) fetch('data/signals.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).then((L) => { if (!L || !Array.isArray(L.sig)) return;
+    if (!topL) fetch('data/signals.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).then(fixLedger).then((L) => { if (!L || !Array.isArray(L.sig)) return;
       const W = L.sig.filter((r) => r.t1 != null && r.inv != null); topL = EM.COHORTS.map((c, i) => emaTally(W.filter((r) => EM.cohort(r.mc ?? (uniMap.get(r.s) || {}).mc) === i))); if ($('#tp-list')) draw(); }).catch(() => { /* evidence line is optional */ });
   }
 
@@ -1976,7 +1982,7 @@
   async function perfPage() {
     app.innerHTML = '<div class="loading">Loading signal log…</div>';
     let L = null;
-    try { const r = await fetch('data/signals.json', { cache: 'no-cache' }); if (r.ok) L = await r.json(); } catch { /* none yet */ }
+    try { const r = await fetch('data/signals.json', { cache: 'no-cache' }); if (r.ok) L = fixLedger(await r.json()); } catch { /* none yet */ }
     await uniReady;
     if (!L || !Array.isArray(L.sig) || !L.sig.length) {
       app.innerHTML = `<div class="about"><h1>Live performance</h1><div class="note warn"><b>No signals logged yet.</b> Tracking starts at the next 3:45 PM IST refresh. From then on every bullish and bearish setup is recorded with its date and closing price, and its returns after 1 day, 1 week and 1 month are filled in as the days pass.</div></div>`;
@@ -2070,6 +2076,8 @@
       $('#pf-chips').innerHTML = CF.chips(cfg) + (hid.length ? `<span class="dim small">${hid.length} filter${hid.length > 1 ? 's are' : ' is'} on a hidden column: ${hid.map((k) => esc(F[k].label)).join(', ')}</span>` : '');
       $('#pf-fbtn').innerHTML = `${CF.ICON.funnel} Filters (${active.length})`;
       const sel = active.some((k) => ['out', 'r1', 'r5', 'r21', 'rl', 'raw'].includes(k));
+      { let n = $('#pf-lq'); if (!n) { n = document.createElement('div'); n.id = 'pf-lq'; n.className = 'note'; $('#pf-sum').after(n); } const b = L.levelFix || { n: 0 }; n.hidden = !b.n;
+        n.innerHTML = `<b>Correction, 23 Dec 2026.</b> ${b.n.toLocaleString('en-IN')} logged signals carried a first target that is not a possible price (zero or negative). Their records are kept as published, but they are now counted with the signals that have no levels: before the correction ${b.I} of them were counted as invalidation first, ${b.T} as target first and ${b.open} as still open. Returns after 1 day, 1 week and 1 month are unaffected.`; }
       $('#pf-count').innerHTML = `<b>${rows.length.toLocaleString('en-IN')}</b> matching signals${rows.length ? `, showing ${(from + 1).toLocaleString('en-IN')} to ${(from + shown.length).toLocaleString('en-IN')}` : ''} · ${all.length.toLocaleString('en-IN')} in the log${perf.newOnly ? ' (new signals only)' : ''}${perf.noFlag ? ' (flagged signals left out)' : ''}`;
       { const RET = ['r1', 'r5', 'r21', 'rl', 'raw'].filter((k) => perf.cf[k]), parts = RET.map((k) => { const rest = Object.assign({}, perf.cf); delete rest[k]; const pool = CF.core.apply(all, F, rest), pend = pool.filter((r) => F[k].get(r) == null).length, hit = CF.core.apply(pool, { [k]: F[k] }, { [k]: perf.cf[k] }).length; return `${esc(F[k].label)}: <b>${hit.toLocaleString('en-IN')} measured</b> match${hit === 1 ? 'es' : ''}, ${(pool.length - pend - hit).toLocaleString('en-IN')} measured do not, <b>${pend.toLocaleString('en-IN')} pending</b> (too young to have this figure; never counted as zero)`; });
         const el = $('#pf-pend'); if (el) { el.hidden = !parts.length; el.innerHTML = parts.length ? 'Of the signals matching your other filters — ' + parts.join(' · ') + '.' : ''; } }

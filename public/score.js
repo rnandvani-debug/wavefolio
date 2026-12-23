@@ -18,7 +18,9 @@
     if (!row || !row.v || !TRACK[row.v.c]) return null;
     const side = TRACK[row.v.c], dv = driver(row, side); if (!dv) return null;
     const w = dv.w, p = row.p;
-    const lv = ok(w.inv) && ok(w.t1) && ok(p) && (side === 1 ? (w.inv < p && w.t1 > p) : (w.inv > p && w.t1 < p));
+    // levels count only when they pass the one shared validator (positive, finite, on the right sides of the close, distinct after tick rounding)
+    const NWv = root.NeoWave && root.NeoWave.validateLevels;
+    const lv = ok(w.inv) && ok(w.t1) && ok(p) && w.inv > 0 && w.t1 > 0 && (side === 1 ? (w.inv < p && w.t1 > p) : (w.inv > p && w.t1 < p)) && (!NWv || NWv({ dir: side, ref: p, inv: w.inv, t1: w.t1 }).ok);
     const risk = lv ? Math.abs(p - w.inv) / p : null, room = lv ? Math.abs(w.t1 - p) / p : null, rr = lv && risk > 0 ? room / risk : null;
     const c = {
       st: row.v.c === 'CONF' ? 25 : row.v.c === 'BEAR' ? 20 : 12,
