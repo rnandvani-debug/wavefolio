@@ -68,12 +68,13 @@ const istMinute = (t) => { const d = new Date(t + 19800e3); return d.getUTCHours
 // Reads one provider chart result into candles. A row whose prices are empty is NOT turned into a candle: its date is
 // reported in nullDays so the caller can repair it from real intraday candles or show it as missing. If the provider
 // repeats a date, the later row replaces the earlier one (volumes are never added twice).
-export function parseRows(r) {
+export function parseRows(r, opts = {}) {
   const q = r?.indicators?.quote?.[0] || {}, ts = r?.timestamp || [], bars = [], nullDays = []; let dup = 0;
   for (let i = 0; i < ts.length; i++) {
     const t = ts[i] * 1000, o = q.open?.[i], h = q.high?.[i], l = q.low?.[i], c = q.close?.[i];
     if (o == null || h == null || l == null || c == null || !(h > 0)) { nullDays.push(istDay(t)); continue; }
     const bar = { t, o, h, l, c, v: q.volume?.[i] ?? 0 };
+    if (opts.intraday) { if (bars.length && bars[bars.length - 1].t === t) { bars[bars.length - 1] = bar; dup++; } else bars.push(bar); continue; } // many candles a day: only an exact repeat of a timestamp is a duplicate
     if (bars.length && istDay(bars[bars.length - 1].t) === istDay(t)) { bars[bars.length - 1] = bar; dup++; } else bars.push(bar);
   }
   const have = new Set(bars.map((x) => istDay(x.t)));
@@ -123,7 +124,7 @@ export function alignPeriods(bars, daily, interval) {
 async function intraday(sym) {
   const j = await yget(`/v8/finance/chart/${encodeURIComponent(sym)}?range=1mo&interval=15m&includePrePost=false`);
   const r = j?.chart?.result?.[0], m = r?.meta || {};
-  return { bars: parseRows(r).bars, prevClose: m.previousClose ?? null, marketDay: m.regularMarketTime ? istDay(m.regularMarketTime * 1000) : null };
+  return { bars: parseRows(r, { intraday: true }).bars, prevClose: m.previousClose ?? null, marketDay: m.regularMarketTime ? istDay(m.regularMarketTime * 1000) : null };
 }
 // Settled, repaired daily candles for a symbol. Shared by the daily chart and by the weekly and monthly charts, so that all
 // three timeframes end on the same accepted session.
@@ -188,7 +189,7 @@ export async function getChart(symbol, interval = '1d', opts = {}) {
     // price = close of the last ACCEPTED candle (the research basis). The provider's latest trade is reported separately.
     price: last ? last.c : null, prevClose: bars.length > 1 ? bars[bars.length - 2].c : null,
     asOf: last ? istDay(last.t) : null,
-    quote: m.regularMarketPrice > 0 ? { p: m.regularMarketPrice, t: qt, pc: m.previousClose ?? null } : null,
+    quote: m.regularMarketPrice > 0 ? { p: m.regularMarketPrice, t: qt, pc: m.previousClose ?? (last ? (qt && istDay(qt) > istDay(last.t) ? last.c : bars.length > 1 && qt && istDay(qt) === istDay(last.t) ? bars[bars.length - 2].c : null) : null) } : null, // daily answers carry no previousClose: use the settled close before the quote's own day
     high52: m.fiftyTwoWeekHigh, low52: m.fiftyTwoWeekLow, exchange: m.fullExchangeName, bars,
     marketTime: held ? null : qt, providerTime: qt, fetchedAt: now,
     source: 'Yahoo Finance chart API (NSE daily candles; today is added after 3:45 PM IST)',

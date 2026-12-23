@@ -112,3 +112,22 @@ test('same inputs give the same accepted series (reproducible)', () => {
   const mk = () => { const p = parseRows(result([...WEEK, ['2026-12-22', null], [...D('2026-12-23', 2646), '10:56']])); const f = repairDaily(p.bars, p.nullDays, { bars: intra('2026-12-22', 2730, 2737.3, 2630, 2670.8), prevClose: null, marketDay: '2026-12-23' }, at('2026-12-23', '10:56')); return JSON.stringify(settleDaily(f.bars, at('2026-12-23', '10:56')).bars); };
   assert.equal(mk(), mk());
 });
+
+// Found on the deploy preview against the real provider (23 Dec 2026): the day parser kept one candle per date, so a
+// 15-minute response collapsed to a single candle a day and the rebuild reported "missing" instead of repairing.
+// This test feeds a provider-shaped 15-minute answer through the same parser the server uses. Fixture values only.
+test('intraday answer keeps every candle of a day, so an empty daily row can be rebuilt', () => {
+  const day = '2026-12-22', ts = [], o = [], h = [], l = [], c = [], v = [];
+  for (let i = 0; i < 25; i++) { const t = Date.parse(day + 'T03:45:00Z') / 1000 + i * 900; ts.push(t); o.push(100 + i * 0.1); h.push(101 + i * 0.1); l.push(99 + i * 0.1); c.push(100.5 + i * 0.1); v.push(1000); }
+  const intra = parseRows({ timestamp: ts, indicators: { quote: [{ open: o, high: h, low: l, close: c, volume: v }] } }, { intraday: true });
+  assert.equal(intra.bars.length, 25);
+  assert.equal(parseRows({ timestamp: [...ts, ts[24]], indicators: { quote: [{ open: [...o, 1], high: [...h, 2], low: [...l, 1], close: [...c, 1.5], volume: [...v, 5] }] } }, { intraday: true }).dup, 1);
+  const daily = parseRows(result([...WEEK, ['2026-12-22', null]]));
+  const now = Date.parse('2026-12-23T05:30:00Z'); // 11:00 IST next day
+  const fix = repairDaily(daily.bars, daily.nullDays, { bars: intra.bars, prevClose: null, marketDay: null }, now);
+  assert.deepEqual(fix.missing, []);
+  assert.equal(fix.repaired.length, 1);
+  const bar = fix.bars[fix.bars.length - 1];
+  assert.equal(istDate(bar.t), day); assert.equal(bar.rp, 1);
+  assert.equal(bar.o, 100); assert.ok(Math.abs(bar.h - 103.4) < 1e-9); assert.equal(bar.l, 99); assert.ok(Math.abs(bar.c - 102.9) < 1e-9); assert.equal(bar.v, 25000);
+});
