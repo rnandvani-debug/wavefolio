@@ -1218,6 +1218,7 @@
     const el = $('#sperf'); if (!el || el.dataset.done === sym) return; el.dataset.done = sym;
     el.innerHTML = '<h3>Signal history</h3><div class="muted">Loading…</div>';
     let j; try { j = await getJSON(`${API}/signals?s=${encodeURIComponent(sym)}`); } catch (e) { el.dataset.done = ''; el.innerHTML = `<h3>Signal history</h3><div class="note">Signal log: ${NA} (${esc(e.message)}).</div>`; return; }
+    fixLedger(j); // same dated correction as the Performance page: impossible levels are counted as no levels
     const W = (j.sig || []).slice().sort((a, b) => b.d.localeCompare(a.d)), E = ((j.ema && j.ema.sig) || []).slice().sort((a, b) => b.d.localeCompare(a.d));
     const tw = emaTally(W.filter((r) => r.t1 != null && r.inv != null)), te = emaTally(E);
     const line = (name, t) => `<tr><td>${name}</td><td class="n">${t.n}</td><td class="n pos">${t.T}</td><td class="n neg">${t.I}</td><td class="n">${t.pend}</td><td>${t.res >= 20 ? pct(t.acc, 0) + ` of ${t.res}` : `not quoted (${t.res} resolved)`}</td></tr>`;

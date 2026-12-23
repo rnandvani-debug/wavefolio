@@ -937,3 +937,7 @@ tr.wc-r { cursor: pointer; } tr.wc-r:hover td { background: rgba(56,189,248,.10)
 @media (max-width: 640px) { .bk-f input, .bk-f select, .bk .btn { min-height: 44px; } }
 .bk-t { width: 100%; table-layout: fixed; } .bk-t td { white-space: normal; overflow-wrap: anywhere; vertical-align: top; } .bk-t td:first-child { width: 55%; } .bk .levels td { white-space: normal; overflow-wrap: anywhere; }
 .ld-sep:not(:empty)::before { content: "; "; }
+@media (min-width: 701px) and (max-width: 900px) { .ddp, .ddp.wide { position: fixed; left: 8px !important; right: 8px !important; top: 120px; width: auto; max-width: none; min-width: 0; } }
+@media (max-width: 380px) { .fno-p { white-space: normal; min-width: 0; } .fno-p .lq, .em-p .lq { white-space: normal; overflow-wrap: anywhere; } }
+@media (max-width: 640px) { .tp-calc summary { min-height: 44px; display: flex; align-items: center; } }
+.tp-calc summary { min-height: 24px; padding: 3px 0; }

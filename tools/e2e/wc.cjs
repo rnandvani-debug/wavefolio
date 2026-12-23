@@ -37,6 +37,6 @@ let pass = 0, bad = 0; const ok = (c, m) => { if (c) { pass++; console.log('PASS
     await p.locator('#tabs button[data-t="1wk"]').click(); await p.waitForTimeout(700);
     if (await p.$('#wcourse')) { ok(/No minimum applied/.test(await p.textContent('#wc-fres')), T + ' weekly: minimum not applied automatically'); ok(!!(await p.$('#wc-wk')), T + ' weekly: separate opt-in shown'); }
     await p.locator('#tabs button[data-t="1d"]').click(); await p.waitForTimeout(500);
-    if (sym === 'TCS') { await p.locator('#wcourse').scrollIntoViewIfNeeded(); await p.screenshot({ path: `/tmp/ui/wc${w}.png`, fullPage: false }); const h = await p.$('#wcourse'); await h.screenshot({ path: `/tmp/ui/wc${w}-full.png` }); }
+    if (sym === 'TCS') { await p.locator('#wcourse').scrollIntoViewIfNeeded(); await p.screenshot({ path: require('path').join(process.env.SHOTS || require('os').tmpdir(), `wc${w}.png`), fullPage: false }); const h = await p.$('#wcourse'); await h.screenshot({ path: require('path').join(process.env.SHOTS || require('os').tmpdir(), `wc${w}-full.png`) }); }
     await p.close(); }
   console.log('pass', pass, 'bad', bad); await b.close(); })();

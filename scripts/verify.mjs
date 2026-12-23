@@ -1,0 +1,51 @@
+#!/usr/bin/env node
+// One repeatable release verification. Usage: npm run verify            (unit tests, static checks, browser suites on the local rig)
+//                                           npm run verify -- --quick   (unit tests and static checks only)
+//                                           VERIFY_URL=https://... npm run verify   (also reads the published level scan of that environment)
+// Every check ends as PASS, FAIL or BLOCKED. A check that did not run is BLOCKED with the reason; it is never counted as a pass.
+// Exit code 0 only when nothing failed. BLOCKED checks do not fail the run but are listed, so the report cannot overstate.
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os';
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..'), QUICK = process.argv.includes('--quick');
+const out = [], add = (id, status, detail) => { out.push({ id, status, detail }); console.log(status.padEnd(8), id, '·', detail); };
+const sh = (cmd, args, opt = {}) => spawnSync(cmd, args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64e6, ...opt });
+
+// 1. unit and regression tests
+{ const files = fs.readdirSync(path.join(ROOT, 'tests')).filter((f) => f.endsWith('.test.mjs')).map((f) => 'tests/' + f);
+  const r = sh(process.execPath, ['--test', ...files]); const n = (k) => +((r.stdout.match(new RegExp('^# ' + k + ' (\\d+)', 'm')) || [])[1] ?? NaN);
+  const p = n('pass'), f = n('fail');
+  if (!Number.isFinite(p) || !Number.isFinite(f)) add('unit-tests', 'BLOCKED', 'the test runner gave no totals'); else add('unit-tests', f === 0 && p > 0 ? 'PASS' : 'FAIL', `${p} passed, ${f} failed in ${files.length} files`);
+  if (f > 0) console.log(r.stdout.split('\n').filter((l) => /^not ok/.test(l)).join('\n')); }
+
+// 2. syntax of every shipped script
+{ const bad = []; for (const d of ['public', 'scripts', 'netlify/shared', 'netlify/functions']) { const dir = path.join(ROOT, d); if (!fs.existsSync(dir)) continue;
+    for (const f of fs.readdirSync(dir)) if (/\.(js|mjs)$/.test(f)) { const r = sh(process.execPath, ['--check', path.join(d, f)]); if (r.status !== 0) bad.push(d + '/' + f); } }
+  add('script-syntax', bad.length ? 'FAIL' : 'PASS', bad.length ? bad.join(', ') : 'all shipped scripts parse'); }
+
+// 3. wording that must not appear in what the site ships (promises, real-time claims, hardcoded ticker exceptions in the engine)
+{ const hits = []; const scan = (file, re, why) => { const t = fs.readFileSync(path.join(ROOT, file), 'utf8'); t.split('\n').forEach((l, i) => { if (re.test(l)) hits.push(`${file}:${i + 1} ${why}`); }); };
+  for (const f of ['public/app.js', 'public/index.html', 'public/wave-course-ui.js', 'public/basket.js']) { scan(f, /\breal[- ]time\b(?![^`'"]*(never|not|no ))/i, 'says real-time'); scan(f, /guaranteed (profit|return)s?\b(?<!No return or profit is guaranteed)/i, 'promise wording'); }
+  for (const f of ['public/neowave.js', 'public/score.js', 'public/basket.js', 'scripts/signals.mjs', 'scripts/top-history.mjs']) scan(f, /['"](VAIBHAVGBL|ABFRL|GENESYS|KNRCON|NETWORK18|GANECOS|INDIAGLYCO|KPEL|ONGC|EVEREADY|IEX)['"]/, 'a ticker is named in production logic');
+  add('static-wording-and-no-ticker-exceptions', hits.length ? 'FAIL' : 'PASS', hits.length ? hits.slice(0, 6).join(' | ') : 'no real-time claim, no promise wording, no ticker named in production logic'); }
+
+// 4. published level scan of a deployed environment (optional: needs network access to it)
+if (process.env.VERIFY_URL) { try { const r = await fetch(process.env.VERIFY_URL.replace(/\/$/, '') + '/data/level-scan.json', { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error('HTTP ' + r.status); const j = await r.json();
+    add('level-scan@' + process.env.VERIFY_URL, j.invalidEligible === 0 && j.scanned > 0 ? 'PASS' : 'FAIL', `scanned ${j.scanned}, withdrawn ${j.withdrawn}, invalid still eligible ${j.invalidEligible}, engine ${j.engine}`); } catch (e) { add('level-scan@' + process.env.VERIFY_URL, 'BLOCKED', 'could not read the published scan from here: ' + (e.message || e)); } }
+else add('level-scan@deployed', 'BLOCKED', 'no VERIFY_URL given, so no deployed environment was read in this run');
+
+// 5. browser suites on the local rig (synthetic stocks; real provider data is NOT exercised here)
+const SUITES = ['qb', 'sc', 'pf', 'pfo', 'lk', 'tp2', 'bk', 'wc', 'em', 'fb', 'nv', 'geo', 'icons', 'z2'];
+if (QUICK) for (const s of SUITES) add('browser:' + s, 'BLOCKED', 'skipped by --quick');
+else { let pw = null; try { const g = sh('npm', ['root', '-g']).stdout.trim(); for (const d of [path.join(ROOT, 'node_modules'), g]) if (fs.existsSync(path.join(d, 'playwright'))) { pw = d; break; } } catch { pw = null; }
+  if (!pw) for (const s of SUITES) add('browser:' + s, 'BLOCKED', 'Playwright is not installed on this machine');
+  else { const port = 8766, srv = spawn(process.execPath, [path.join(ROOT, 'tools/e2e/srv.mjs')], { env: { ...process.env, PORT: String(port) }, stdio: 'ignore' }); await new Promise((r) => setTimeout(r, 3000));
+    try { for (const s of SUITES) { const r = sh(process.execPath, [path.join(ROOT, 'tools/e2e', s + '.cjs')], { env: { ...process.env, NODE_PATH: pw, SHOTS: fs.mkdtempSync(path.join(os.tmpdir(), 'wf-')) }, timeout: 600000 });
+        const txt = (r.stdout || '') + (r.stderr || ''), last = txt.trim().split('\n').filter((l) => /(checks|pass|icons) \d+ (failed|bad|findings) \d+/.test(l)).pop(), m = last && last.match(/(?:checks|pass|icons) (\d+) (?:failed|bad|findings) (\d+)/);
+        if (!m) add('browser:' + s, r.error && r.error.code === 'ETIMEDOUT' ? 'BLOCKED' : 'FAIL', r.error ? 'did not finish: ' + r.error.code : 'no totals line; last output: ' + txt.trim().split('\n').pop().slice(0, 160));
+        else { add('browser:' + s, +m[2] === 0 && +m[1] > 0 ? 'PASS' : 'FAIL', `${m[1]} checks, ${m[2]} failed`); if (+m[2]) console.log(txt.split('\n').filter((l) => /^(FAIL|ERR)/.test(l)).slice(0, 8).join('\n')); } } }
+    finally { srv.kill(); } } }
+
+const c = (k) => out.filter((x) => x.status === k).length, rep = { at: new Date().toISOString(), commit: sh('git', ['rev-parse', '--short', 'HEAD']).stdout.trim() || null, node: process.version, environment: 'local test rig with synthetic stocks' + (process.env.VERIFY_URL ? ' + published scan of ' + process.env.VERIFY_URL : ''), totals: { PASS: c('PASS'), FAIL: c('FAIL'), BLOCKED: c('BLOCKED') }, checks: out };
+fs.writeFileSync(path.join(ROOT, 'verification-report.json'), JSON.stringify(rep, null, 1));
+console.log(`\n${rep.totals.PASS} PASS · ${rep.totals.FAIL} FAIL · ${rep.totals.BLOCKED} BLOCKED · commit ${rep.commit} · written to verification-report.json`);
+process.exit(rep.totals.FAIL ? 1 : 0);

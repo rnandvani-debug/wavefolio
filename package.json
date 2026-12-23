@@ -6,7 +6,9 @@
   "description": "NEoWave + fundamentals screener for NSE stocks (Netlify site)",
   "scripts": {
     "build": "node scripts/build-universe.mjs",
-    "dev": "netlify dev"
+    "dev": "netlify dev",
+    "test": "node --test tests/*.test.mjs",
+    "verify": "node scripts/verify.mjs"
   },
   "engines": { "node": ">=20" }
 }
