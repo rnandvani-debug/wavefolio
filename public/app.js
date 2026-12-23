@@ -68,7 +68,7 @@
   }
   function headerStatus() {
     const el = $('#mkt'); if (!el) return; const ms = marketState();
-    el.innerHTML = `<span class="dotc"></span><span id="mkt-t">${ms.text}</span><span class="dim"><span class="sb-long"> · lists, charts and wave counts use settled closes${closeDay() ? ' of ' + dShort(closeDay()) : ''} · list built ${universe.built ? dt(universe.built, true) : 'starter'}</span><span id="lvst"></span></span>`;
+    el.innerHTML = `<span class="dotc"></span><span id="mkt-t">${ms.text}</span><span class="dim"><span class="sb-long"> · lists, charts and wave counts use settled closes${closeDay() ? ' of ' + dShort(closeDay()) : ''} · list built ${universe.built ? dt(universe.built, true) : 'starter'}</span><span id="lvst"></span></span>${(() => { const rs = closeDay() ? window.WFQuote.research(closeDay(), universe.built ? Date.parse(universe.built) : null, Date.now()) : null; return rs && rs.k !== 'settled' ? ` <span class="tag ${rs.cls === 'bear' ? 'tag-warn' : 'tag-inf'}" id="rs-state" data-k="${rs.k}">${esc(rs.label)}</span>` : rs ? `<span id="rs-state" data-k="settled" hidden></span>` : ''; })()}`;
     $$('#pxm [data-pxm]').forEach((b) => { b.setAttribute('aria-pressed', String(b.dataset.pxm === pxMode)); if (!b._w) { b._w = 1; b.addEventListener('click', () => setPxMode(b.dataset.pxm)); } });
     liveApply();
   }
@@ -2057,7 +2057,7 @@
     try { const r = await fetch('data/signals.json', { cache: 'no-cache' }); if (r.ok) L = fixLedger(await r.json()); } catch { /* none yet */ }
     await uniReady;
     if (!L || !Array.isArray(L.sig) || !L.sig.length) {
-      app.innerHTML = `<div class="about"><h1>Live performance</h1><div class="note warn"><b>No signals logged yet.</b> Tracking starts at the next 3:45 PM IST refresh. From then on every bullish and bearish setup is recorded with its date and closing price, and its returns after 1 day, 1 week and 1 month are filled in as the days pass.</div></div>`;
+      app.innerHTML = `<div class="about"><h1>Signal performance record</h1><div class="note warn"><b>No signals logged yet.</b> Tracking starts at the next 3:45 PM IST refresh. From then on every bullish and bearish setup is recorded with its date and closing price, and its returns after 1 day, 1 week and 1 month are filled in as the days pass.</div></div>`;
       return;
     }
     const med = (a) => { if (!a.length) return null; const b = a.slice().sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
@@ -2162,7 +2162,7 @@
       perf._rows = rows;
     };
     app.innerHTML = `
-      <div class="hbar"><h1>Live performance</h1>
+      <div class="hbar"><h1>Signal performance record</h1>
         <button class="hbtn" id="pf-jump" type="button">Jump to signal log ↓</button>
         <label class="hsort show" title="How the record entered the log. The three origins never overlap.">Origin <select id="pf-origin">${ORG.map(([v, t]) => `<option value="${v}" ${v === perf.origin ? 'selected' : ''}>${t} (${L.sig.filter((r) => !v || originOf(r) === v).length.toLocaleString('en-IN')})</option>`).join('')}</select></label>
         <label class="hsort show">Direction <select id="pf-side">${SIDE.map(([v, t]) => `<option value="${v}" ${v === perf.side ? 'selected' : ''}>${t}</option>`).join('')}</select></label>

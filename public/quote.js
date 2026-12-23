@@ -67,5 +67,20 @@
   // The latest quote can only be compared with a level of the SAME price series. After a split or bonus the provider's
   // quote and the published close differ by a large factor: in that case nothing is compared.
   const comparable = (q, close) => ok(close) && q && ok(q.p) && close > 0 && Math.abs(q.p / close - 1) < 0.35;
-  root.WFQuote = { px, mode, session, merge, dist, touched, comparable, clockOpen, istDay, istMin, clock, RECENT, DELAYED };
+  // State of the DAILY research (lists, counts, ranks), as opposed to the changing quote. Pure: cutoff = close date the list uses,
+  // built = when the build actually ran. The refresh is attempted at 3:45 PM IST on weekdays; exchange holidays are not known here,
+  // so a list that is one weekday behind is reported as "behind or holiday", never as current.
+  function research(cutoff, built, now) {
+    if (!cutoff) return { k: 'unknown', label: 'Research date unavailable', cls: 'neutral' };
+    const dayN = (iso) => Math.floor(Date.parse(iso + 'T00:00:00Z') / 864e5), wd = (n) => (((n + 4) % 7) + 7) % 7; // 0 = Sunday
+    const prevW = (n) => { do n--; while (wd(n) === 0 || wd(n) === 6); return n; };
+    const today = Math.floor((now + IST) / 864e5), mins = istMin(now), isW = wd(today) >= 1 && wd(today) <= 5, c = dayN(cutoff);
+    const due = isW && mins >= 15 * 60 + 45 ? today : prevW(today); // the session whose close the list should carry by now
+    const lag = (() => { let n = due, k = 0; while (n > c && k < 400) { n = prevW(n); k++; } return k; })();
+    if (c >= due) return { k: 'settled', label: 'Research settled on the ' + cutoff + ' close', cls: 'neutral', lag: 0 };
+    if (isW && c === prevW(today) && mins >= 15 * 60 + 45 && mins < 16 * 60 + 45) return { k: 'refreshing', label: 'Today\'s refresh is due; research still on the ' + cutoff + ' close', cls: 'warn', lag };
+    if (lag === 1) return { k: 'behind', label: 'Research is one session behind (' + cutoff + '): a holiday or a missed refresh', cls: 'warn', lag };
+    return { k: 'stale', label: 'Research is stale: ' + lag + ' sessions behind (' + cutoff + ')', cls: 'bear', lag };
+  }
+  root.WFQuote = { px, mode, session, merge, dist, touched, comparable, clockOpen, istDay, istMin, clock, research, RECENT, DELAYED };
 })(typeof window !== 'undefined' ? window : globalThis);
