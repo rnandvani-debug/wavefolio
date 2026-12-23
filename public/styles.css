@@ -918,3 +918,14 @@ html[data-px="close"] .lqcell { color: var(--muted); }
 @media (max-width: 1599px) { #twrap .lqcell { display: none; } #twrap .lq-in { display: block; font-weight: 400; } #twrap .lq-in:has(.lq:empty) { display: none; } }
 @media (max-width: 1599px) { #twrap .lq-in { max-width: 112px; margin-left: auto; white-space: normal; line-height: 1.3; font-size: 11.5px; } #twrap .lq-in .lq { white-space: normal; }
   #twrap table.scr td.fx .nm { display: inline-block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; } }
+
+/* course-informed checks (wave inspector) */
+.wc { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line, rgba(148,163,184,.25)); }
+.wc h4 { margin: 18px 0 6px; } .wc h4 .dim { font-weight: 400; }
+.wc-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 16px; margin: 8px 0 10px; }
+.wc-facts em { display: block; font-style: normal; font-size: 12px; opacity: .7; } .wc-facts b { font-weight: 600; overflow-wrap: anywhere; }
+.wc select, .wc input[type=number] { min-height: 36px; } .wc label { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 10px 4px 0; }
+.wc-flow { margin: 6px 0 0; padding-left: 20px; } .wc-flow li { margin: 3px 0; overflow-wrap: anywhere; }
+.wc .levels td { overflow-wrap: anywhere; } .wc .tag { white-space: normal; }
+@media (max-width: 640px) { .wc select, .wc input[type=number], .wc .btn { min-height: 44px; } }
+tr.wc-r { cursor: pointer; } tr.wc-r:hover td { background: rgba(56,189,248,.10); }
