@@ -34,7 +34,18 @@
     if (side === -1) t = Math.round(t / 85 * 100); // bearish: five parts, rescaled to 100
     return { t, c, side, tf: dv.tf, w, n: dv.n, cf: w.cf || null, lv, inv: lv ? w.inv : null, t1: lv ? w.t1 : null, risk, room, rr };
   }
+  // Reward to risk before and after trading frictions, per share, at full precision. Same arithmetic as the position calculator:
+  //   friction = reference x (slippage on entry + slippage on exit + round-trip charges)
+  //   loss = |reference - invalidation| + friction      reward = |target 1 - reference| - friction      net = reward / loss
+  // slipPct is one side, in percent; costPct is the round trip, in percent. Unknown costs give net = null, which never passes a net filter.
+  function net(ref, inv, t1, slipPct, costPct) {
+    if (![ref, inv, t1].every((v) => ok(v) && v > 0) || ref === inv) return null;
+    const gross = Math.abs(t1 - ref) / Math.abs(ref - inv);
+    if (!ok(slipPct) || !ok(costPct) || slipPct < 0 || costPct < 0) return { gross, net: null, friction: null, loss: null, reward: null };
+    const friction = ref * (slipPct * 2 + costPct) / 100, loss = Math.abs(ref - inv) + friction, reward = Math.abs(t1 - ref) - friction;
+    return { gross, net: reward / loss, friction, loss, reward };
+  }
   const band = (t) => (!ok(t) ? null : t >= 75 ? 'High' : t >= 55 ? 'Medium' : 'Low');
-  const api = { VERSION, TRACK, PARTS, TFN, driver, setup, band };
+  const api = { VERSION, TRACK, PARTS, TFN, driver, setup, band, net };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.WFScore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

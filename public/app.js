@@ -134,10 +134,16 @@
     sugg.innerHTML = items.map((x, k) => `<li role="option" data-k="${k}" class="${k === sel ? 'on' : ''}"><b>${esc(x.s)}</b><span>${esc(x.n || '')}${x.mc ? ' · ₹' + num(x.mc, 0) + ' Cr' : ''}</span></li>`).join('');
     sugg.hidden = false;
   }
-  function go(sym) {
+  // A link from a ranked list carries the setup it points to (timeframe, direction, method, list date, source, rank), so the stock page opens that setup and not a stored chart preference.
+  const TFLINK = { D: '1d', W: '1wk', M: '1mo' }, TFBACK = { '1d': 'D', '1wk': 'W', '1mo': 'M' };
+  const hashParts = () => { const h = location.hash.replace(/^#\/?/, ''), i = h.indexOf('?'); return { path: i < 0 ? h : h.slice(0, i), q: new URLSearchParams(i < 0 ? '' : h.slice(i + 1)) }; };
+  const hashSym = () => cleanSym(decodeURIComponent(hashParts().path.replace(/^s\//, '')));
+  const setupLink = () => { const q = hashParts().q, tf = TFLINK[q.get('tf')]; if (!tf) return null; const dir = +q.get('dir'); return { tf, tfk: q.get('tf'), dir: dir === 1 || dir === -1 ? dir : 0, m: q.get('m') || '', d: /^\d{4}-\d\d-\d\d$/.test(q.get('d') || '') ? q.get('d') : '', src: (q.get('src') || '').replace(/[^a-z]/g, ''), rank: +q.get('rank') || 0 }; };
+  function go(sym, st) {
     sugg.hidden = true; q.value = ''; q.blur();
     const rec = [sym, ...store.get('recent', []).filter((s) => s !== sym)].slice(0, 8); store.set('recent', rec);
-    location.hash = '#/s/' + encodeURIComponent(sym);
+    const qs = st && st.tf ? '?' + new URLSearchParams(Object.entries({ tf: st.tf, dir: st.dir, m: st.m, d: st.d, src: st.src, rank: st.rank }).filter(([, v]) => v != null && v !== '' && v !== 0)).toString() : '';
+    location.hash = '#/s/' + encodeURIComponent(sym) + qs;
   }
   q.addEventListener('input', showSugg); q.addEventListener('focus', showSugg);
   q.addEventListener('keydown', (e) => {
@@ -186,7 +192,7 @@
     app.classList.remove('enter'); void app.offsetWidth; app.classList.add('enter');
     $$('.nav a').forEach((a) => a.classList.toggle('on', a.getAttribute('href') === '#/' + h.split('/')[0] || (h === '' && a.getAttribute('href') === '#/')));
     { const on = $('.nav a.on'), nc = $('#navcur'); if (nc) nc.textContent = on ? on.textContent : ''; $$('.nav a').forEach((x) => { if (x.classList.contains('on')) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current'); }); navOpen(false); }
-    if (h.startsWith('s/')) return stockPage(cleanSym(decodeURIComponent(h.slice(2))));
+    if (h.startsWith('s/')) return stockPage(hashSym());
     document.title = 'WaveFolio: NEoWave + fundamentals for NSE stocks';
     if (h === 'indices') return indicesPage();
     if (h === 'fundamentals') return fundPage();
@@ -849,11 +855,15 @@
       cf: ['Count confidence', [['', 'Any'], ['H', 'High only'], ['M', 'Medium or better']], (o, v) => (v === 'H' ? o.x.cf === 'H' : o.x.cf === 'H' || o.x.cf === 'M')],
       mth: ['Wave method', [['', 'Any'], ['N', 'NEoWave counts only']], (o) => o.x.w.m === 'N'],
       tf: ['Driving chart', [['', 'Any'], ['D', 'Daily'], ['W', 'Weekly'], ['M', 'Monthly']], (o, v) => o.x.tf === v],
-      rr: ['Reward to risk', [['', 'Any'], ['1', '1 or more'], ['2', '2 or more'], ['3', '3 or more']], (o, v) => ok(o.x.rr) && o.x.rr >= +v],
+      rr: ['Reward to risk, gross (before costs)', [['', 'Any'], ['1', '1 or more'], ['2', '2 or more'], ['3', '3 or more']], (o, v) => ok(o.x.rr) && o.x.rr >= +v],
+      nrr: ['Reward to risk, net (after your slippage and charges)', [['', 'Any'], ['1', '1 or more'], ['2', '2 or more'], ['3', '3 or more']], (o, v) => { const n = netOf(o); return !!n && ok(n.net) && n.net >= +v; }],
       lv: ['Levels', [['', 'Only with valid levels'], ['all', 'Include setups without levels']], () => true],
       vcp: ['VCP base', [['', 'Any'], ['y', 'Also has a VCP base in Stage 2']], (o) => !!(o.u.vc && o.u.tt && o.u.tt.a)],
     };
-    const UK = ['grp', 'coh', 'liq', 'q'], XK = ['st', 'cf', 'mth', 'tf', 'rr', 'lv', 'vcp'];
+    const PS = Object.assign({ slip: 0.2, cost: 0.25 }, store.get('possize', {})); // the same slippage and charges the position calculator uses
+    const netOf = (o) => (o.x.lv ? WFS.net(o.u.p, o.x.inv, o.x.t1, +PS.slip, +PS.cost) : null);
+    const f2 = (v) => (ok(v) ? Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—');
+    const UK = ['grp', 'coh', 'liq', 'q'], XK = ['st', 'cf', 'mth', 'tf', 'rr', 'nrr', 'lv', 'vcp'];
     const pass = (o) => o.x.side === topSt.dir && (fvals(topSt.f.lv).includes('all') || o.x.lv) && fpass(topSt, UK, o.u) && fpass(topSt, XK.filter((k) => k !== 'lv'), o, X);
     const evid = (u) => { if (!topL) return ''; const i = EM.cohort(u.mc); if (i < 0) return ''; const t = topL[i];
       return `<div class="tp-ev small dim">Past signals in the ${EM.COHORTS[i][2]} band: ${t.res >= 20 ? `<b>${pct(t.acc, 0)}</b> reached target 1 before invalidation (${t.T} of ${t.res}, ${t.label})` : `not quoted, only ${t.res} resolved (${t.label})`}</div>`; };
@@ -862,13 +872,14 @@
       const show = rows.slice(0, topSt.n); topSt._rows = show;
       $('#tp-count').textContent = `Showing ${show.length} of ${rows.length.toLocaleString('en-IN')} ${topSt.dir === 1 ? 'bullish' : 'bearish'} setups that match`;
       $('#tp-list').innerHTML = show.map((o, i) => { const { u, x } = o, s1 = x.side === 1;
-        return `<div class="card tpc" data-s="${esc(u.s)}" tabindex="0" role="link" aria-label="Open ${esc(u.s)}">
+        return `<div class="card tpc" data-s="${esc(u.s)}" data-tf="${x.tf}" data-dir="${x.side}" data-m="${esc(x.w.m || '')}" data-d="${esc(u.d || '')}" data-rk="${i + 1}" tabindex="0" role="link" aria-label="Open ${esc(u.s)}, ${WFS.TFN[x.tf]} setup">
           <div class="tp-top"><span class="tp-rk">${i + 1}</span><div class="tp-id"><span class="sym">${esc(u.s)}</span><span class="sc-nm">${esc(u.n || '')}</span></div><div class="tp-sc" title="Setup score, 0 to 100"><b class="qs q${x.t >= 75 ? 4 : x.t >= 55 ? 3 : x.t >= 35 ? 2 : 1}">${x.t}</b><span class="dim small">score</span></div></div>
           <div class="tp-b">${toneBadge(u.v.l, u.v.t)} ${waveBadge(x.w)} <span class="tag tag-fact">${WFS.TFN[x.tf]} chart</span> <span class="tag ${x.cf === 'L' ? 'tag-warn' : 'tag-fact'}">${CFN[x.cf] || 'Unknown'} confidence</span> ${cohBadge(u)} ${liqBadge(u)}${u.vc && u.tt && u.tt.a ? ' <span class="tag tag-calc">VCP base</span>' : ''}</div>
-          <div class="tp-lv">${[['Close ' + dShort(u.d), px(u.p), LQ(u.s)], [s1 ? 'Invalidation' : 'Invalidation (above)', x.lv ? fmt(x.inv) : '—', x.lv ? spct((x.inv - u.p) / u.p) + ' from close ' + LD(u.s, x.inv, 'lp') : 'no valid level'], ['Target 1', x.lv ? fmt(x.t1) : '—', x.lv ? spct((x.t1 - u.p) / u.p) + ' from close ' + LD(u.s, x.t1, 'lp') : ''], ['Reward to risk', ok(x.rr) ? num(x.rr, 1) : '—', '']].map(([l, v, d]) => `<div><span>${l}</span><b>${v}</b>${d ? `<i class="small dim">${d}</i>` : ''}</div>`).join('')}</div>
+          <div class="tp-lv">${[['Close ' + dShort(u.d), px(u.p), LQ(u.s)], [s1 ? 'Invalidation' : 'Invalidation (above)', x.lv ? f2(x.inv) : '—', x.lv ? spct((x.inv - u.p) / u.p) + ' from close ' + LD(u.s, x.inv, 'lp') : 'no valid level'], ['Target 1', x.lv ? f2(x.t1) : '—', x.lv ? spct((x.t1 - u.p) / u.p) + ' from close ' + LD(u.s, x.t1, 'lp') : ''], ['Reward to risk', ok(x.rr) ? `${num(x.rr, 2)} gross` : '—', (() => { const n = netOf(o); return !n ? (x.w.ls ? 'target withdrawn: not a possible price' : '') : !ok(n.net) ? 'net unknown: costs not set' : `<b class="${n.net >= 1 ? '' : 'neg'}">${num(n.net, 2)} net</b> after ${PS.slip}% slippage each side and ${PS.cost}% charges`; })()]].map(([l, v, d]) => `<div><span>${l}</span><b>${v}</b>${d ? `<i class="small dim">${d}</i>` : ''}</div>`).join('')}</div>
           <div class="tp-parts">${WFS.PARTS.filter(([k]) => x.c[k] != null).map(([k, l, m]) => `<div title="${esc(l)}: ${x.c[k]} of ${m}"><span>${l}</span><div class="hb"><i class="q${x.c[k] / m >= 0.75 ? 4 : x.c[k] / m >= 0.5 ? 3 : x.c[k] / m >= 0.25 ? 2 : 1}" style="width:${Math.round(x.c[k] / m * 100)}%"></i></div><b>${x.c[k]}/${m}</b></div>`).join('')}</div>
+          ${(() => { const n = netOf(o); if (!n) return ''; const up = x.side === 1; return `<details class="small tp-calc"><summary>How the reward to risk is worked out</summary><div class="muted">Reference close ${f2(u.p)} · invalidation ${f2(x.inv)} · target 1 ${f2(x.t1)}.<br>Gross: ${up ? `(${f2(x.t1)} − ${f2(u.p)}) ÷ (${f2(u.p)} − ${f2(x.inv)})` : `(${f2(u.p)} − ${f2(x.t1)}) ÷ (${f2(x.inv)} − ${f2(u.p)})`} = <b>${num(n.gross, 2)}</b>.${ok(n.net) ? `<br>Friction per share: ${f2(u.p)} × (${PS.slip}% + ${PS.slip}% + ${PS.cost}%) = ${f2(n.friction)}. Net loss per share ${f2(n.loss)}, net reward per share ${f2(n.reward)}${n.reward <= 0 ? ' (nothing left after costs)' : ''}. Net: <b>${num(n.net, 2)}</b>.` : ''}<br>Levels are shown to two decimals so the figure can be reproduced; rounded display elsewhere can differ slightly. Change the cost assumptions in the position calculator on any stock page.</div></details>`; })()}
           ${x.w.pn ? `<div class="small muted">${esc(x.w.pn)}${x.w.wl ? ' · now in ' + esc(x.w.wl) : ''}${x.w.cs ? ' · ' + esc(x.w.cs) : ''}</div>` : ''}${evid(u)}</div>`; }).join('') || '<div class="note">No setup matches these filters. Loosen them, or check again after the next 3:45 PM refresh.</div>';
-      $$('#tp-list .tpc').forEach((c) => { c.addEventListener('click', () => go(c.dataset.s)); c.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.target.closest('[data-star]')) go(c.dataset.s); }); });
+      $$('#tp-list .tpc').forEach((c) => { const st = { tf: c.dataset.tf, dir: +c.dataset.dir, m: c.dataset.m, d: c.dataset.d, src: 'top', rank: +c.dataset.rk }; c.addEventListener('click', () => go(c.dataset.s, st)); c.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.target.closest('[data-star]')) go(c.dataset.s, st); }); });
       $$('[data-td]').forEach((b) => b.classList.toggle('on', +b.dataset.td === topSt.dir)); $$('[data-tn]').forEach((b) => b.classList.toggle('on', +b.dataset.tn === topSt.n));
       if (typeof fitTables === 'function') try { fitTables(); } catch { /* layout helper */ }
     };
@@ -1264,10 +1275,12 @@
     app.innerHTML = `<div class="loading">Analysing ${esc(sym)} on daily, weekly and monthly charts…</div>`;
     let A;
     try { A = await analyzeAll(sym); } catch (e) { app.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
-    if (cleanSym(decodeURIComponent(location.hash.replace(/^#\/?s\//, ''))) !== sym) return;
+    if (hashSym() !== sym) return;
     const daily = A.charts.find((c) => !c.error);
     if (!daily) { app.innerHTML = `<div class="err">Could not load <b>${esc(sym)}</b>: ${esc(A.charts[0].error)}. Check the NSE symbol (for example <b>M&amp;M</b>, <b>BAJAJ-AUTO</b>). <a href="#/">Back to the screener</a></div>`; return; }
-    view.tf = TFS.includes(prefs.tf) && !A.res[prefs.tf].error ? prefs.tf : TFS.find((t) => !A.res[t].error) || '1d'; view.scen = 0; view.log = null;
+    view.link = setupLink();
+    view.tf = view.link && !A.res[view.link.tf].error ? view.link.tf : TFS.includes(prefs.tf) && !A.res[prefs.tf].error ? prefs.tf : TFS.find((t) => !A.res[t].error) || '1d'; view.scen = 0; view.log = null;
+    if (view.link && !wsWant) wsWant = 'tech'; // a ranked link opens on the chart of that setup; the remembered section is not changed
     const prev = daily.prevClose, chg = prev ? (daily.price - prev) / prev : null;
     const kind = kindOf(u, sym), isIdx = !!u.idx || !!kind || sym.startsWith('^') || /^NIFTY/.test(sym), cur = kind === 'cmd' ? '$' : kind === 'etf' || !isIdx ? '₹' : '';
     const name = (isIdx && u.n) || daily.name || u.n || sym, fr = freshness(daily, kind, isIdx);
@@ -1305,6 +1318,7 @@
       <div class="main2" data-sec="tech">
         <div class="card" id="chartcard">
           <div class="charthead">
+            <div id="setupbar" class="note" role="status" hidden></div>
             <div class="tabs" id="tabs" role="tablist">${TFS.map((t) => `<button role="tab" data-t="${t}" ${A.res[t].error ? 'disabled' : ''}>${NW.TF[t].name}</button>`).join('')}</div>
             <div class="scen" id="scen"></div>
             <div class="ctools"><button class="btn sm" id="c-reset" title="Reset zoom">Reset view</button><button class="btn sm" id="c-png" title="Save the chart as an image">Export image</button><button class="btn sm" id="c-full" title="Fullscreen">Fullscreen</button></div>
@@ -1566,6 +1580,17 @@
     $$('#tabs button').forEach((b) => { b.classList.toggle('on', b.dataset.t === view.tf); b.setAttribute('aria-selected', b.dataset.t === view.tf); });
     $$('#tfsum .tfcard').forEach((x) => x.classList.toggle('on', x.dataset.t === view.tf));
     const sc = scenarios(r), p = sc[view.scen] || null, primary = sc[0];
+    { const sb = $('#setupbar'), k = view.link; if (sb) { if (!k) sb.hidden = true; else { sb.hidden = false;
+      const SRC = { top: 'Top setups', perf: 'the signal log', scr: 'the Screener' }, nm = `${NW.TF[k.tf].name} ${k.dir === 1 ? 'bullish' : k.dir === -1 ? 'bearish' : ''} setup`, from = `${SRC[k.src] || 'a list'}${k.rank ? ', rank ' + k.rank : ''}${k.d ? ', list of ' + esc(k.d) : ''}`;
+      const lastD = bars && bars.length ? new Date(bars[bars.length - 1].t + 19800e3).toISOString().slice(0, 10) : '', same = view.tf === k.tf, cur = primary && primary.dir;
+      const older = k.d && lastD && k.d < lastD && view.tf === '1d';
+      const msg = !same ? `You are now viewing the <b>${esc(NW.TF[view.tf].name)}</b> chart, which is a different setup from the one you opened (${esc(nm)}). Levels, risk figures and the calculator below follow the chart on screen. <a href="#" id="sb-back">Return to the ${esc(NW.TF[k.tf].name)} setup</a>`
+        : view.scen > 0 ? `You opened the ${esc(nm)} from ${from}. You are viewing an <b>alternate count</b>, not the ranked one.`
+        : !primary ? `You opened the ${esc(nm)} from ${from}, but this chart has <b>no count now</b>. The ranked setup is not available and nothing has been put in its place.`
+        : k.dir && cur !== k.dir ? `You opened the ${esc(nm)} from ${from}, but the ${esc(NW.TF[k.tf].name)} count on screen now points the other way. The ranked setup is <b>no longer available</b>; what is shown is the current count, not a substitute for it.`
+        : `Showing the <b>${esc(nm)}</b> you opened from ${from}.${older ? ' Candles after that list date are now included, so levels can differ from the list.' : ''}`;
+      sb.className = 'note' + (same && primary && !(k.dir && cur !== k.dir) && view.scen === 0 ? '' : ' warn'); sb.innerHTML = msg;
+      const bk = $('#sb-back'); if (bk) bk.addEventListener('click', (e) => { e.preventDefault(); view.tf = k.tf; view.scen = 0; view.log = null; renderTF(sym, A); }); } } }
     $('#scen').innerHTML = sc.map((s, k) => `<button data-k="${k}" class="${k === view.scen ? 'on' : ''} ${k ? 'alt' : ''}" title="${esc(s.name)}">${k ? (s.impAlt ? '1-5 alternate' : 'Alternate ' + k) : 'Primary'}${s.method === 'EW' ? '<b class="mth mth-e">EW</b>' : '<b class="mth mth-n">NW</b>'}</button>`).join('');
     const useLog = view.log ?? view.tf === '1mo'; $('#tg-log').checked = useLog;
     drawChart(bars, r, p, useLog, keepRange);
