@@ -86,24 +86,26 @@
   }
 
   // The stricter opt-in screen. Every test is listed with pass / fail / N/A and its measured figures. One N/A = not passed.
+  // Rupee amounts in test details: crores with Indian grouping once the figure is that large, the plain figure otherwise.
+  const rs = (v) => (v < 0 ? '\u2212' : '') + '\u20b9' + (Math.abs(v) >= 1e7 ? Math.round(Math.abs(v) / 1e7).toLocaleString('en-IN') + ' Cr' : Math.abs(v).toLocaleString('en-IN'));
   function strictScreen(fin, c) {
     const A = (fin.annual || []).filter((x) => x && x.year), tests = [], add = (id, label, res, detail) => tests.push({ id, label, res, detail });
     if (fin.isFinancial) return lenderScreen(fin, c);
     const a3 = A.slice(-3);
     if (a3.length < 3 || !a3.every((x) => ok(x.netIncome))) add('annual', 'At least 20% narrower loss in each of the last two annual comparisons', 'na', 'Three comparable financial years are not available');
-    else if (!a3.every((x) => x.netIncome < 0)) add('annual', 'At least 20% narrower loss in each of the last two annual comparisons', 'fail', 'Not all three years are losses: ' + a3.map((x) => x.netIncome).join(', '));
+    else if (!a3.every((x) => x.netIncome < 0)) add('annual', 'At least 20% narrower loss in each of the last two annual comparisons', 'fail', 'Not all three years are losses: ' + a3.map((x) => rs(x.netIncome)).join(', '));
     else { const r1 = lossReductionPct(a3[0].netIncome, a3[1].netIncome), r2 = lossReductionPct(a3[1].netIncome, a3[2].netIncome); add('annual', 'At least 20% narrower loss in each of the last two annual comparisons', r1 >= 20 && r2 >= 20 ? 'pass' : 'fail', `${r1.toFixed(1)}% then ${r2.toFixed(1)}%`); }
     const Q = (fin.quarters || []).filter((x) => x && x.period), qi = Q.length - 1, t0 = qi >= 7 ? ttmAt(Q, qi) : null, t1 = qi >= 7 ? ttmAt(Q, qi - 4) : null;
     if (t0 == null || t1 == null) add('ttm', 'Trailing twelve months still a loss and narrower than a year earlier', 'na', 'Eight discrete quarters are not available');
-    else add('ttm', 'Trailing twelve months still a loss and narrower than a year earlier', t0 < 0 && t1 < 0 && Math.abs(t0) < Math.abs(t1) ? 'pass' : 'fail', `${t1} to ${t0}`);
+    else add('ttm', 'Trailing twelve months still a loss and narrower than a year earlier', t0 < 0 && t1 < 0 && Math.abs(t0) < Math.abs(t1) ? 'pass' : 'fail', `${rs(t1)} to ${rs(t0)}`);
     if (c.qCompared < 4) add('quarters', 'Three of the latest four quarters better than the same quarter a year earlier', 'na', `${c.qCompared} of 4 quarter pairs available`);
     else add('quarters', 'Three of the latest four quarters better than the same quarter a year earlier', c.qImproved >= 3 ? 'pass' : 'fail', `${c.qImproved} of 4 improved`);
     const L = A[A.length - 1], P = A[A.length - 2], both = (k) => L && P && ok(L[k]) && ok(P[k]);
-    add('revenue', 'Revenue not falling', both('revenue') ? (L.revenue >= P.revenue ? 'pass' : 'fail') : 'na', both('revenue') ? `${P.revenue} to ${L.revenue}` : 'Revenue for two years is not available');
+    add('revenue', 'Revenue not falling', both('revenue') ? (L.revenue >= P.revenue ? 'pass' : 'fail') : 'na', both('revenue') ? `${rs(P.revenue)} to ${rs(L.revenue)}` : 'Revenue for two years is not available');
     { const have = both('revenue') && both('ebit') && L.revenue > 0 && P.revenue > 0; add('margin', 'Operating margin improving', have ? (L.ebit / L.revenue > P.ebit / P.revenue ? 'pass' : 'fail') : 'na', have ? `${(100 * P.ebit / P.revenue).toFixed(1)}% to ${(100 * L.ebit / L.revenue).toFixed(1)}%` : 'Operating profit or revenue is not available, or revenue is zero'); }
-    add('cashflow', 'Operating cash flow positive or improving', L && ok(L.cfo) ? (L.cfo > 0 || (P && ok(P.cfo) && L.cfo > P.cfo) ? 'pass' : (P && ok(P.cfo) ? 'fail' : 'na')) : 'na', L && ok(L.cfo) ? `${P && ok(P.cfo) ? P.cfo + ' to ' : ''}${L.cfo}` : 'Operating cash flow is not available');
+    add('cashflow', 'Operating cash flow positive or improving', L && ok(L.cfo) ? (L.cfo > 0 || (P && ok(P.cfo) && L.cfo > P.cfo) ? 'pass' : (P && ok(P.cfo) ? 'fail' : 'na')) : 'na', L && ok(L.cfo) ? `${P && ok(P.cfo) ? rs(P.cfo) + ' to ' : ''}${rs(L.cfo)}` : 'Operating cash flow is not available');
     { const have = both('debt') && both('revenue') && L.revenue > 0 && P.revenue > 0; add('debt', 'Debt stable or falling relative to revenue', have ? (L.debt / L.revenue <= P.debt / P.revenue * 1.02 ? 'pass' : 'fail') : 'na', have ? `${(L.debt / L.revenue).toFixed(2)} from ${(P.debt / P.revenue).toFixed(2)} times revenue` : 'Debt or revenue is not available, or revenue is zero'); }
-    add('networth', 'Positive net worth', L && ok(L.equity) ? (L.equity > 0 ? 'pass' : 'fail') : 'na', L && ok(L.equity) ? String(L.equity) : 'Net worth is not available');
+    add('networth', 'Positive net worth', L && ok(L.equity) ? (L.equity > 0 ? 'pass' : 'fail') : 'na', L && ok(L.equity) ? rs(L.equity) : 'Net worth is not available');
     return { pass: tests.every((t) => t.res === 'pass'), applicable: true, tests };
   }
 
@@ -113,13 +115,13 @@
     const A = (fin.annual || []).filter((x) => x && x.year), tests = [], add = (id, label, res, detail) => tests.push({ id, label, res, detail }), a3 = A.slice(-3);
     const T1 = 'At least 20% narrower loss in each of the last two annual comparisons';
     if (a3.length < 3 || !a3.every((x) => ok(x.netIncome))) add('annual', T1, 'na', 'Three comparable financial years are not available');
-    else if (!a3.every((x) => x.netIncome < 0)) add('annual', T1, 'fail', 'Not all three years are losses: ' + a3.map((x) => x.netIncome).join(', '));
+    else if (!a3.every((x) => x.netIncome < 0)) add('annual', T1, 'fail', 'Not all three years are losses: ' + a3.map((x) => rs(x.netIncome)).join(', '));
     else { const r1 = lossReductionPct(a3[0].netIncome, a3[1].netIncome), r2 = lossReductionPct(a3[1].netIncome, a3[2].netIncome); add('annual', T1, r1 >= 20 && r2 >= 20 ? 'pass' : 'fail', `${r1.toFixed(1)}% then ${r2.toFixed(1)}%`); }
     if (c.qCompared < 4) add('quarters', 'Three of the latest four quarters better than the same quarter a year earlier', 'na', `${c.qCompared} of 4 quarter pairs available`);
     else add('quarters', 'Three of the latest four quarters better than the same quarter a year earlier', c.qImproved >= 3 ? 'pass' : 'fail', `${c.qImproved} of 4 improved`);
     const L = A[A.length - 1], P = A[A.length - 2], both = (k) => L && P && ok(L[k]) && ok(P[k]);
-    add('income', 'Total income not falling', both('revenue') ? (L.revenue >= P.revenue ? 'pass' : 'fail') : 'na', both('revenue') ? `${P.revenue} to ${L.revenue}` : 'Income for two years is not available');
-    add('networth', 'Positive net worth', L && ok(L.equity) ? (L.equity > 0 ? 'pass' : 'fail') : 'na', L && ok(L.equity) ? String(L.equity) : 'Net worth is not available');
+    add('income', 'Total income not falling', both('revenue') ? (L.revenue >= P.revenue ? 'pass' : 'fail') : 'na', both('revenue') ? `${rs(P.revenue)} to ${rs(L.revenue)}` : 'Income for two years is not available');
+    add('networth', 'Positive net worth', L && ok(L.equity) ? (L.equity > 0 ? 'pass' : 'fail') : 'na', L && ok(L.equity) ? rs(L.equity) : 'Net worth is not available');
     add('networth-trend', 'Net worth not shrinking', both('equity') ? (L.equity >= P.equity ? 'pass' : 'fail') : 'na', both('equity') ? `${P.equity} to ${L.equity}` : 'Net worth for two years is not available');
     const NEED = 'Needs the company\'s exchange filings; no verified source is connected';
     add('npa', 'Gross and net bad loans (NPA) falling', 'na', NEED); add('capital', 'Capital adequacy above the regulatory minimum with a margin', 'na', NEED); add('provisions', 'Provision coverage stable or rising', 'na', NEED); add('margin', 'Net interest margin stable or rising', 'na', NEED);
