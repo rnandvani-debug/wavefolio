@@ -2786,6 +2786,7 @@
     draw();
   }
 
+  setTimeout(() => { const st = $('#tk-state'); if (st && !tk.q.length) st.textContent = 'Index values unavailable'; }, 20000); // the bar keeps its place from the first paint, so the page below it does not jump when values arrive
   setInterval(headerStatus, 60000); headerStatus(); badge();
   route();
 })();
