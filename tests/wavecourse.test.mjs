@@ -106,3 +106,30 @@ test('historical replay, archived Dec 2026 candles: the selected count is descri
   const h = fxBars(FX.HDFCAMC), hp = NW.analyze(h, '1d').primary, hd = C.build({ bars: h, pattern: hp, pivots: C.swings(NW, h, '1d', hp.sw), minimum: 3 });
   assert.deepEqual(hd.legs.map((l) => l.duration), [1, 10, 9]); assert.equal(hd.screen, false); assert.equal(hd.pairs[0].either, true); assert.equal(hd.pairs[0].both, false);
 });
+
+// Release regression, IEX daily, archived provider candles of 23 Dec 2026 (fixture, never read by production code).
+// Expected numbers are worked out here from the raw candle rows, not by the code under test.
+test('IEX daily 8, 10, 16, 17 Dec 2026: 2/4/1 sessions, positional filter fails, coverage makes it a candidate only, wick and close disagree on 18 Dec', async () => {
+  const rows = JSON.parse(fs.readFileSync(new URL('./fixtures/iex-dec2026-daily.json', import.meta.url))).IEX;
+  const D = { d8: 20795, d10: 20797, d16: 20803, d17: 20804, d18: 20805 }, ix = (d) => rows.findIndex((r) => r[0] === d);
+  const bars = rows.map(([d, o, h, l, c]) => ({ t: d * 864e5 - 19800e3 + 9.25 * 36e5, o: o / 100, h: h / 100, l: l / 100, c: c / 100 }));
+  // independent reference: plain arithmetic on the rows
+  const sessions = (a, b) => ix(b) - ix(a); assert.deepEqual([sessions(D.d8, D.d10), sessions(D.d10, D.d16), sessions(D.d16, D.d17)], [2, 4, 1]);
+  const range = (a, b) => { const r = rows.slice(ix(a), ix(b) + 1); return Math.max(...r.map((x) => x[2])) - Math.min(...r.map((x) => x[3])); };
+  const covB = range(D.d10, D.d16), covC = range(D.d16, D.d17); assert.equal(covB, 555); assert.equal(covC, 330);
+  const refTime = 1 / 4, refCov = covC / covB; assert.equal(refTime, 0.25); assert.ok(Math.abs(refCov - 0.5946) < 0.0001);
+  const P = [[D.d8, 'L'], [D.d10, 'H'], [D.d16, 'L'], [D.d17, 'H']].map(([d, t]) => ({ i: ix(d), p: rows[ix(d)][t === 'L' ? 3 : 2] / 100, t }));
+  const run = (asOf, minimum) => C.build({ bars: bars.slice(0, ix(asOf) + 1), pattern: { P, labels: ['0', 'A', 'B', 'C'], method: 'NEO', name: 'Flat', sw: 1 }, pivots: P, tf: '1d', minimum });
+  const d = run(D.d18, 3);
+  assert.deepEqual(d.legs.map((l) => l.duration), [2, 4, 1]); assert.deepEqual(d.legs.map((l) => l.inclusive), [3, 5, 2]);
+  assert.equal(d.screen, false, 'positional filter (3 intervals, 4 candles) must fail'); assert.deepEqual(d.legs.map((l) => l.below), [true, false, true]);
+  const bc = d.pairs[1]; assert.equal(bc.time.ratio, refTime); assert.equal(bc.time.pass, false); assert.ok(Math.abs(bc.price.ratio - refCov) < 1e-9); assert.equal(bc.price.pass, true);
+  assert.equal(bc.either, true, 'price coverage alone keeps it a candidate'); assert.equal(bc.both, false, 'it is not similar in both time and price');
+  // 18 Dec is the only eligible session (window = 1, the length of C). Its low is under the 0-B line, its close is not.
+  const line18 = 10833 + (10855 - 10833) * (ix(D.d18) - ix(D.d8)) / (ix(D.d16) - ix(D.d8)); assert.ok(rows[ix(D.d18)][3] < line18 && rows[ix(D.d18)][4] > line18);
+  assert.equal(d.confirm.window, 1); assert.equal(d.confirm.extreme.line.state, 'Met'); assert.equal(d.confirm.extreme.line.at, ix(D.d18)); assert.equal(d.confirm.close.line.state, 'Expired');
+  // later candles never revive the expired close reading, and the pinned pivots never move
+  const later = run(20810, 3); assert.equal(later.confirm.close.line.state, 'Expired'); assert.deepEqual(later.pin.pivots.map((p) => p.date), ['2026-12-08', '2026-12-10', '2026-12-16', '2026-12-17']);
+  // with no minimum the same count is described unchanged
+  const off = run(D.d18, 0); assert.equal(off.screen, true); assert.deepEqual(off.legs.map((l) => l.duration), [2, 4, 1]);
+});

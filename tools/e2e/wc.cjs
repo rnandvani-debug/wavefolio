@@ -19,11 +19,11 @@ let pass = 0, bad = 0; const ok = (c, m) => { if (c) { pass++; console.log('PASS
     ok(!/win probability|will hold|guaranteed (?!\.)/i.test(t0.replace('No return or profit is guaranteed', '')), T + ' no promise wording');
     const pins0 = await p.evaluate(() => [...document.querySelectorAll('#wcourse table')][0].innerText);
     await p.selectOption('#wc-min', '3'); await p.waitForTimeout(200);
-    const t3 = await p.textContent('#wc-fres'); ok(/Duration match: (yes|no)/.test(t3), T + ' minimum 3 gives a duration match line: ' + t3.slice(0, 60));
+    const t3 = await p.textContent('#wc-fres'); ok(/positional filter|preview filter: (yes|no)/.test(t3), T + ' minimum 3 gives a duration match line: ' + t3.slice(0, 60));
     ok(pins0 === await p.evaluate(() => [...document.querySelectorAll('#wcourse table')][0].innerText), T + ' filter leaves pivots unchanged');
     ok(pv === await p.evaluate(() => [...document.querySelectorAll('#pivots tr')].slice(1).map((r) => r.innerText).join('|')), T + ' chart count unchanged by filter');
     await p.selectOption('#wc-min', '-1'); await p.waitForTimeout(150); ok(!!(await p.$('#wc-cus')), T + ' custom box appears');
-    await p.fill('#wc-cus', '7'); await p.locator('#wc-cus').dispatchEvent('change'); await p.waitForTimeout(150); ok(/7 sessions|Duration match/.test(await p.textContent('#wc-fres')), T + ' custom minimum applied');
+    await p.fill('#wc-cus', '7'); await p.locator('#wc-cus').dispatchEvent('change'); await p.waitForTimeout(150); ok(/7 sessions|positional filter|preview filter/.test(await p.textContent('#wc-fres')), T + ' custom minimum applied');
     await p.locator('#wsnav button[data-t="ov"]').click(); await p.waitForTimeout(150); ok(/Preview minimum 7/.test(await p.textContent('#wc-ov')), T + ' overview shows the preview minimum'); await p.locator('#wsnav button[data-t="tech"]').click(); await p.waitForSelector('#wcourse'); await p.waitForTimeout(500);
     const cfg0 = await p.evaluate(() => window.NeoWave.config().duration);
     await p.locator('#wc-find').click(); await p.waitForSelector('#wc-alts', { timeout: 20000 });
@@ -37,6 +37,6 @@ let pass = 0, bad = 0; const ok = (c, m) => { if (c) { pass++; console.log('PASS
     await p.locator('#tabs button[data-t="1wk"]').click(); await p.waitForTimeout(700);
     if (await p.$('#wcourse')) { ok(/No minimum applied/.test(await p.textContent('#wc-fres')), T + ' weekly: minimum not applied automatically'); ok(!!(await p.$('#wc-wk')), T + ' weekly: separate opt-in shown'); }
     await p.locator('#tabs button[data-t="1d"]').click(); await p.waitForTimeout(500);
-    if (sym === 'TCS') { await p.locator('#wcourse').scrollIntoViewIfNeeded(); await p.screenshot({ path: `/tmp/ui/wc${w}.png`, fullPage: false }); const h = await p.$('#wcourse'); await h.screenshot({ path: `/tmp/ui/wc${w}-full.png` }); }
+    if (sym === 'TCS') { await p.locator('#wcourse').scrollIntoViewIfNeeded(); await p.screenshot({ path: require('path').join(process.env.SHOTS || require('os').tmpdir(), `wc${w}.png`), fullPage: false }); const h = await p.$('#wcourse'); await h.screenshot({ path: require('path').join(process.env.SHOTS || require('os').tmpdir(), `wc${w}-full.png`) }); }
     await p.close(); }
   console.log('pass', pass, 'bad', bad); await b.close(); })();

@@ -99,6 +99,47 @@
   //   'minN'     every completed leg must span at least N elapsed intervals (N = 2, 3, 5, 8, 10, 15)
   const CFG = { duration: 'baseline' };
   const SHORT_MAX = 4; // a leg of 1 to 4 elapsed intervals is flagged as short on every chart
+  // ---------- one level validator, used by the engine, the build, the lists and the stock page ----------
+  // Cash-equity rule: every published price is finite and above zero, and for an active scenario
+  //   long:  0 < invalidation < reference < T1 (< T2)      bearish: 0 < T1 < reference < invalidation (T2 < T1)
+  // Nothing is repaired here: no absolute values, no clamping, no swapping, no falling back to T2. A failed level is reported with a reason.
+  const TICKS = [[250, 0.01], [1000, 0.05], [5000, 0.1], [10000, 0.5], [20000, 1], [Infinity, 5]]; // assumed NSE cash tick by price band; see docs/METRIC-REGISTER.md
+  const tickOf = (px) => { for (const [lim, t] of TICKS) if (px < lim) return t; return 5; };
+  const toTick = (px) => { const t = tickOf(px); return Math.round(Math.round(px / t) * t * 100) / 100; };
+  const badPx = (v) => (v == null ? 'missing' : typeof v !== 'number' || Number.isNaN(v) ? 'not_a_number' : !Number.isFinite(v) ? 'infinite' : v <= 0 ? 'non_positive' : null);
+  function validateLevels({ dir, ref, inv, t1, t2 = null, tick = true }) {
+    const out = { ok: false, stopOk: false, targetOk: false, reasons: [], levels: null };
+    const add = (r) => { if (!out.reasons.includes(r)) out.reasons.push(r); };
+    if (dir !== 1 && dir !== -1) { add('direction_missing'); return out; }
+    const bR = badPx(ref), bI = badPx(inv), b1 = badPx(t1), b2 = t2 == null ? null : badPx(t2);
+    if (bR) add('reference_' + bR); if (bI) add('invalidation_' + bI); if (b1) add('target1_' + b1); if (b2) add('target2_' + b2);
+    const L = tick && !bR && !bI ? { ref: toTick(ref), inv: toTick(inv), t1: b1 ? null : toTick(t1), t2: t2 == null || b2 ? null : toTick(t2) } : { ref, inv, t1: b1 ? null : t1, t2: t2 == null || b2 ? null : t2 };
+    if (!bR && !bI) {
+      if (ref === inv) add('invalidation_equals_reference'); else if (!(dir * (ref - inv) > 0)) add('invalidation_wrong_side');
+      else if (L.ref === L.inv) add('tick_collision_invalidation'); else out.stopOk = true;
+    }
+    if (!bR && !b1) {
+      if (t1 === ref) add('target1_equals_reference'); else if (!(dir * (t1 - ref) > 0)) add('target1_wrong_side');
+      else if (L.t1 === L.ref) add('tick_collision_target1'); else out.targetOk = !b2;
+      if (!b2 && t2 != null && !(dir * (t2 - t1) > 0)) { add(t2 === t1 ? 'target2_equals_target1' : 'target2_wrong_side'); out.targetOk = false; }
+    }
+    out.levels = L; out.ok = out.stopOk && out.targetOk && out.reasons.length === 0; return out;
+  }
+  // The same check for a published list row (one timeframe of one stock). A level that fails is withdrawn with its reason;
+  // the wave label stays. Returns what was withdrawn so the caller can log it. Used by the build on every row, and again by
+  // the browser on whatever data file it was served, so a stale file cannot show an impossible level either.
+  function auditStage(w, price) {
+    if (!w || (w.d !== 1 && w.d !== -1)) return null;
+    const bad = ['tr', 'inv', 't1'].map((k) => (w[k] != null && badPx(w[k]) ? [k, badPx(w[k])] : null)).filter(Boolean);
+    let reason = null; const raw = { tr: w.tr, inv: w.inv, t1: w.t1, rr: w.rr };
+    if (bad.length) reason = ({ tr: 'trigger', inv: 'invalidation', t1: 'target1' })[bad[0][0]] + '_' + bad[0][1];
+    else if (w.t1 != null && w.inv != null) { const v = validateLevels({ dir: w.d, ref: w.tr != null ? w.tr : price, inv: w.inv, t1: w.t1 }); if (!v.ok) reason = v.reasons[0] || 'levels_failed'; }
+    else if (w.rr != null) reason = 'target1_missing';
+    if (!reason) return null;
+    for (const [k] of bad) w[k] = null;
+    w.t1 = null; w.rr = null; w.ls = reason; if (bad.some(([k]) => k === 'inv')) w.tr = null;
+    return { reason, raw };
+  }
   const setConfig = (o) => { if (o && typeof o.duration === 'string' && /^(baseline|similar|min(2|3|5|8|10|15))$/.test(o.duration)) CFG.duration = o.duration; return { ...CFG }; };
   const intervalsOf = (P) => P.slice(1).map((q, k) => q.i - P[k].i); // elapsed intervals = end bar index minus start bar index
   // time balance of adjacent completed legs: the smallest (shorter / longer) ratio and where it sits
@@ -489,7 +530,7 @@
   }
 
 
-  const VERSION = 'WaveFolio rule engine v3.4 (NEoWave + Elliott fallback)';
+  const VERSION = 'WaveFolio rule engine v3.5 (NEoWave + Elliott fallback)';
   const TFDAYS = { '1d': 1.45, '1wk': 7, '1mo': 30.4 };
   // Adds current wave label, structure, degree, confirmation state, level-order check, risk/reward, confidence and next event.
   // One row per leg of a count: dates, elapsed intervals (end bar index minus start bar index), endpoint-inclusive bars,
@@ -565,24 +606,36 @@
       chk.notes.push('This pattern has finished and reached its targets, so its old trigger, targets and invalidation are no longer shown as live levels.');
     }
     if (d !== 0 && lv.invalidation != null) {
+      if (lv.trigger != null && badPx(lv.trigger)) { chk.raw = { ...(chk.raw || {}), trigger: lv.trigger }; chk.triggerFail = 'trigger_' + badPx(lv.trigger); chk.notes.push('The projected trigger line is not a possible price at this candle, so no trigger is given.'); lv.trigger = null; }
+      if (lv.expiredTrigger != null && badPx(lv.expiredTrigger)) lv.expiredTrigger = null;
       const pending = lv.trigger != null && !p.stage1;
       const entry = pending ? lv.trigger : close; chk.entry = entry; chk.entryIs = pending ? 'trigger' : 'last close';
       if (lv.t1 != null && lv.t2 != null && d * (lv.t2 - lv.t1) < 0) { const x = lv.t1; lv.t1 = lv.t2; lv.t2 = x; }
       if (!(d * (entry - lv.invalidation) > 0)) { chk.ok = false; chk.notes.push(`Invalidation (${fmt(lv.invalidation)}) is not on the correct side of the ${chk.entryIs} (${fmt(entry)}).`); }
+      // An impossible projection (zero, negative, not a number) is withdrawn here, before any ranking or risk/reward. The raw figure stays in the audit trail only.
+      const b1 = lv.t1 == null ? null : badPx(lv.t1), b2 = lv.t2 == null ? null : badPx(lv.t2);
+      if (b1 || b2) { chk.raw = { t1: lv.t1, t2: lv.t2 }; chk.targetFail = b1 ? 'target1_' + b1 : 'target2_' + b2;
+        chk.notes.push(`The projected target${b1 ? ' 1' : ' 2'} is not a possible price (${b1 || b2}), so no target, risk/reward or position size is given for this count. The wave count itself is unchanged.`);
+        if (b1) lv.t1 = lv.t2 = null; else lv.t2 = null; }
       const ahead = (t) => t != null && d * (t - entry) > 0;
-      const tgt = ahead(lv.t1) ? ['T1', lv.t1] : ahead(lv.t2) ? ['T2', lv.t2] : null;
+      const tgt = chk.targetFail && b1 ? null : ahead(lv.t1) ? ['T1', lv.t1] : ahead(lv.t2) ? ['T2', lv.t2] : null;
       // a target that is not ahead of the entry is not a target any more: retire it so the order invalidation < entry < T1 < T2 (reverse for shorts) always holds
       if (lv.t1 != null && !ahead(lv.t1)) { chk.notes.push(`Target 1 (${fmt(lv.t1)}) is already reached or behind the ${chk.entryIs}, so it is no longer shown as a target.`); lv.t1Hit = lv.t1; lv.t1 = null; }
       if (lv.t2 != null && !ahead(lv.t2)) lv.t2 = null;
       // a first target further away than a count of this size can sensibly reach is flagged and hidden from lists
       const far = { '1d': 0.35, '1wk': 0.6, '1mo': 1 }[interval] || 1;
-      const tooFar = (t) => ahead(t) && Math.abs(Math.log(t / entry)) > Math.log(1 + far);
+      const tooFar = (t) => ahead(t) && !(Math.abs(Math.log(t / entry)) <= Math.log(1 + far)); // written so that a figure that cannot be compared counts as too far
       if (tooFar(lv.t1)) { chk.farT1 = true; chk.notes.push(`Target 1 (${fmt(lv.t1)}) is ${pct(Math.abs(lv.t1 / entry - 1))} away, too far for a ${interval === '1d' ? 'daily' : interval === '1wk' ? 'weekly' : 'monthly'} count, so targets are hidden as unreliable.`); lv.t1Far = lv.t1; lv.t1 = null; if (tooFar(lv.t2)) lv.t2 = null; }
       if (chk.ok && tgt && !chk.farT1) { chk.rr = Math.abs(tgt[1] - entry) / Math.abs(entry - lv.invalidation); chk.rrTo = tgt[0]; }
       if (chk.ok && !tgt && lv.t1Hit != null) chk.notes.push('No target remains ahead of price, so risk/reward is not calculated.');
       // final programmatic assertion of the directional order
       const seq = [lv.invalidation, entry, lv.t1, lv.t2].filter((v) => v != null);
       for (let i = 1; i < seq.length; i++) if (!(d * (seq[i] - seq[i - 1]) > 0)) chk.ok = false;
+      if (seq.some((v) => badPx(v))) chk.ok = false;
+      // the same validator every other consumer uses; a count without a valid first target carries no risk/reward
+      chk.v = lv.t1 != null ? validateLevels({ dir: d, ref: entry, inv: lv.invalidation, t1: lv.t1, t2: lv.t2 }) : { ok: false, stopOk: chk.ok, targetOk: false, reasons: [chk.targetFail || (chk.farT1 ? 'target1_too_far' : lv.t1Hit != null ? 'target1_reached' : 'target1_missing')] };
+      if (chk.rrTo === 'T1' && !chk.v.ok) { chk.rr = null; chk.rrTo = null; }
+      chk.status = !chk.ok ? 'levels_failed' : chk.v.ok ? 'ok' : chk.v.reasons[0];
       chk.order = [['Invalidation', lv.invalidation], [chk.entryIs === 'trigger' ? 'Trigger' : 'Last close', entry], ['Target 1', lv.t1], ['Target 2', lv.t2]].filter((x) => x[1] != null).map(([n, v]) => `${n} ${fmt(v)}`).join(d === 1 ? ' < ' : ' > ');
     }
     p.check = chk;
@@ -720,9 +773,9 @@
     const r2 = (v) => (v == null || !isFinite(v) ? null : Math.round(v * 100) / 100), lv = p.levels, ok = p.check.ok;
     const ia = [p, ...(r.alternates || [])].some((c) => c && IMPT.includes(c.type)) ? 1 : 0;
     return { ia, m: r.method === 'EW' ? 'E' : 'N', c, d: p.dir, t: r.bias.tone, l: r.bias.label, pn: p.name, wl: p.waveLabel, dr: p.direction, cf: p.confidence[0], cs: p.confirm, dg: p.degree, sl: p.shortLegs || 0, wk: p.weakLeg ? 1 : 0,
-      tr: ok && lv.trigger != null && !p.stage1 ? r2(lv.trigger) : null, inv: ok ? r2(lv.invalidation) : null, t1: ok ? r2(lv.t1) : null, rr: r2(p.check.rr) };
+      tr: ok && lv.trigger != null && !p.stage1 ? r2(lv.trigger) : null, inv: ok ? r2(lv.invalidation) : null, t1: ok ? r2(lv.t1) : null, rr: r2(p.check.rr), ls: p.check.status && !['ok', 'target1_reached', 'target1_missing'].includes(p.check.status) ? p.check.status : undefined };
   }
 
-  const api = { legPair, legInfo, VERSION, setConfig, config: () => ({ ...CFG }), intervalsOf, timeBalance, SHORT_MAX, cleanPath, bodyCuts, analyze, overall, stageOf, atrPct, ichimoku, zigzag, fmt, TF };
+  const api = { validateLevels, auditStage, tickOf, toTick, legPair, legInfo, VERSION, setConfig, config: () => ({ ...CFG }), intervalsOf, timeBalance, SHORT_MAX, cleanPath, bodyCuts, analyze, overall, stageOf, atrPct, ichimoku, zigzag, fmt, TF };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.NeoWave = api;
 })(typeof window !== 'undefined' ? window : globalThis);

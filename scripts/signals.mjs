@@ -41,7 +41,7 @@ function levels(row, side) {
   const pick = tfs.find(([, w]) => w.c === 'BUY') || tfs.find(([, w]) => w.inv != null && w.t1 != null) || tfs[0];
   if (!pick) return {};
   const [tf, w] = pick;
-  const okSide = side === 1 ? (w.inv < row.p && w.t1 > row.p) : (w.inv > row.p && w.t1 < row.p);
+  const okSide = w.inv > 0 && w.t1 > 0 && (side === 1 ? (w.inv < row.p && w.t1 > row.p) : (w.inv > row.p && w.t1 < row.p)); // a level that is not a possible price is never logged
   return { tf, w: w.c, m: w.m, inv: okSide ? r2(w.inv) : null, t1: okSide ? r2(w.t1) : null };
 }
 
@@ -71,11 +71,19 @@ export function flagMonthly(recs, info) {
   return n;
 }
 
+// Correction of 23 Dec 2026: records logged with a first target or invalidation that is not a possible price (engine 3.4 and earlier).
+// The record is kept exactly as published; lq marks it so outcome statistics leave it out and say how many were left out.
+export function flagLevels(recs) {
+  let n = 0;
+  for (const r of recs) if (!r.lq && ((r.t1 != null && !(r.t1 > 0)) || (r.inv != null && !(r.inv > 0)))) { r.lq = r.t1 != null && !(r.t1 > 0) ? 'target1_non_positive' : 'invalidation_non_positive'; n++; }
+  return n;
+}
 export function updateStock(ctx, s, row, bars, info) {
   const { L, first, by } = ctx;
   if (!row || !row.d || !row.v || !bars || !bars.length) return;
   const code = row.v.c, prev = L.cur[s], recs = by.get(s) || [];
   { const nf = flagMonthly(recs, info); if (nf && ctx.chg) ctx.chg.flagged += nf; }
+  { const nl = flagLevels(recs); if (nl && ctx.chg) ctx.chg.levelFlagged = (ctx.chg.levelFlagged || 0) + nl; }
   // same verdict, but its levels were broken: the old count is dead, so close it and log the fresh count with its new levels
   const live = recs.filter((r) => !r.x).at(-1);
   if (code === prev && TRACK[code] && live && live.o === 'I' && live.od < row.d) {
@@ -118,7 +126,7 @@ export function updateStock(ctx, s, row, bars, info) {
     rec.p = r2(p0);
     for (const h of HORIZONS) if (bars[idx + h]) rec['r' + h] = r4(rec.sd * (bars[idx + h].c / p0 - 1));
     rec.n = bars.length - 1 - idx; rec.ld = istDay(bars.at(-1).t); rec.rl = r4(rec.sd * (bars.at(-1).c / p0 - 1));
-    if (!rec.o && rec.inv != null && rec.t1 != null) {
+    if (!rec.o && !rec.lq && rec.inv != null && rec.t1 != null) {
       for (let i = idx + 1; i < bars.length; i++) {
         const hitInv = rec.sd === 1 ? bars[i].l <= rec.inv : bars[i].h >= rec.inv;
         const hitT1 = rec.sd === 1 ? bars[i].h >= rec.t1 : bars[i].l <= rec.t1;
