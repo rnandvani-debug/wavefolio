@@ -57,7 +57,7 @@ function push(ctx, recs, rec) {
 // score and its parts, and the fundamentals score. Written once, on the data date of the signal, and never recalculated.
 function snapshot(row) {
   const S = globalThis.WFScore, x = S ? S.setup(row) : null;
-  const pf = row.pfc ? { pf: row.pfc } : {}; // company earnings category on the day the signal is logged (never back-filled)
+  const pf = row.pfc ? { pf: row.pfc } : {}; if (row.tt) pf.s2 = row.tt.a ? 1 : 0; // s2: passed the Stage 2 trend template that day (for pre-registered test D) // company earnings category on the day the signal is logged (never back-filled)
   return x ? { cf: x.cf, sc: x.t, scp: x.c, q: row.q ?? null, al: x.n, ...pf } : { q: row.q ?? null, ...pf };
 }
 
