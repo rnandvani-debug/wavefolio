@@ -38,7 +38,7 @@ if (process.env.VERIFY_URL) { const base = process.env.VERIFY_URL.replace(/\/$/,
     await import(path.join(ROOT, 'public/neowave.js')); const { publishGate } = await import(path.join(ROOT, 'scripts/publish-check.mjs'));
     const [universe, ledger, top, fwd] = [await get('/data/universe.json'), await get('/data/signals.json'), await get('/data/top-history.json', true), await get('/data/top-forward.json', true)];
     for (const x of universe.stocks || []) for (const k of ['wd', 'ww', 'wm']) globalThis.NeoWave.auditStage(x[k], x.p); // the page applies the same audit to whatever copy it is served
-    const bad = publishGate({ universe, validate: globalThis.NeoWave.validateLevels, ledger, prevLedger: null, top, prevTop: null, fwd, prevFwd: null });
+    const bad = publishGate({ universe, audit: globalThis.NeoWave.auditStage, ledger, prevLedger: null, top, prevTop: null, fwd, prevFwd: null });
     add(id, bad.length ? 'FAIL' : 'PASS', bad.length ? bad.slice(0, 5).join(' | ') : `${universe.stocks.length} stocks, ${ledger.sig.length} signals, ${(top && top.days || []).length} archived days: nothing impossible is being served`); }
   catch (e) { add(id, 'BLOCKED', 'could not read the published data from here: ' + (e.message || e)); } }
 else add('published-data-gate@deployed', 'BLOCKED', 'no VERIFY_URL given');

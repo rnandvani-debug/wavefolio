@@ -348,7 +348,7 @@ await fs.writeFile(ESIG, JSON.stringify(EL));
 console.log(`EMA radar: ${Object.keys(emaFile.rows || {}).length} stocks. EMA ledger: ${EL.sig.length} setups (${EL.added || 0} new today).`);
 // ---------- publication gate: the last step. Anything financially impossible or rewritten stops the build and the previous deploy stays live. ----------
 { const { publishGate } = await import('./publish-check.mjs');
-  const bad = publishGate({ universe, validate: NW.validateLevels, ledger: L, prevLedger: ledgerRaw, ...GATE });
+  const bad = publishGate({ universe, audit: NW.auditStage, ledger: L, prevLedger: ledgerRaw, ...GATE });
   await fs.writeFile(new URL('../public/data/publish-check.json', import.meta.url), JSON.stringify({ at: new Date().toISOString(), kind: FAST ? 'quick' : 'full', engine: NW.VERSION, failures: bad, checked: { stocks: stocks.length, signals: L.sig.length, archivedDays: (GATE.top && GATE.top.days || []).length } }));
   if (bad.length) { console.error('Publication gate FAILED (' + bad.length + '):\n' + bad.join('\n')); process.exit(1); }
   console.log('Publication gate: passed.'); }

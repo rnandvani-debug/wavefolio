@@ -3,8 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 await import('../public/neowave.js');
 import { publishGate } from '../scripts/publish-check.mjs';
-const validate = globalThis.NeoWave.validateLevels;
-const good = () => ({ universe: { stocks: [{ s: 'AAA', p: 100, wd: { d: 1, inv: 95, t1: 110, rr: 2 }, ww: null, wm: { d: -1, inv: 120, t1: null, rr: null } }] }, validate,
+const audit = globalThis.NeoWave.auditStage;
+const good = () => ({ universe: { stocks: [{ s: 'AAA', p: 100, wd: { d: 1, inv: 95, t1: 110, rr: 2 }, ww: { d: 1, tr: 104, inv: 95, t1: 104.3, rr: 0 }, wm: { d: -1, inv: 120, t1: null, rr: null } }] }, audit, // ww: reward measured from its trigger, rounding to 0.00, is small but possible
   ledger: { sig: [{ s: 'AAA', d: '2026-12-23', inv: 95, t1: 110 }, { s: 'OLD', d: '2026-12-15', inv: 50, t1: -3, lq: 'target1_non_positive' }] }, prevLedger: { sig: [{}, {}] },
   top: { days: [{ d: '2026-12-23', bull: { list: [{ s: 'AAA', rank: 1, close: 100, inv: 95, t1: 110, nrr: 1.66 }] } }] }, prevTop: { days: [{ d: '2026-12-23', bull: { list: [{ s: 'AAA', rank: 1, close: 100, inv: 95, t1: 110, nrr: 1.66 }] } }] },
   fwd: { books: { 10: { pos: [{ ld: '2026-12-23', s: 'AAA', st: 'T', ed: '2026-12-24', ep: 101, net: 0.07, dr: [] }] } } }, prevFwd: { books: { 10: { pos: [{ ld: '2026-12-23', s: 'AAA', st: 'T', ed: '2026-12-24', ep: 101, net: 0.07, dr: [] }] } } } });
