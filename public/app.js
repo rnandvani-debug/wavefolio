@@ -1284,7 +1284,8 @@
     const daily = A.charts.find((c) => !c.error);
     if (!daily) { app.innerHTML = `<div class="err">Could not load <b>${esc(sym)}</b>: ${esc(A.charts[0].error)}. Check the NSE symbol (for example <b>M&amp;M</b>, <b>BAJAJ-AUTO</b>). <a href="#/">Back to the screener</a></div>`; return; }
     view.link = setupLink();
-    view.tf = view.link && !A.res[view.link.tf].error ? view.link.tf : TFS.includes(prefs.tf) && !A.res[prefs.tf].error ? prefs.tf : TFS.find((t) => !A.res[t].error) || '1d'; view.scen = 0; view.log = null;
+    const vq = TFLINK[hashParts().q.get('v')]; view.userTf = !!vq; // v = the chart being viewed, kept in the address so a shared link reopens the same chart
+    view.tf = vq && !A.res[vq].error ? vq : view.link && !A.res[view.link.tf].error ? view.link.tf : TFS.includes(prefs.tf) && !A.res[prefs.tf].error ? prefs.tf : TFS.find((t) => !A.res[t].error) || '1d'; view.scen = 0; view.log = null;
     if (view.link && !wsWant) wsWant = 'tech'; // a ranked link opens on the chart of that setup; the remembered section is not changed
     const prev = daily.prevClose, chg = prev ? (daily.price - prev) / prev : null;
     const kind = kindOf(u, sym), isIdx = !!u.idx || !!kind || sym.startsWith('^') || /^NIFTY/.test(sym), cur = kind === 'cmd' ? '$' : kind === 'etf' || !isIdx ? '₹' : '';
@@ -1379,7 +1380,7 @@
       </div>`;
     $('#star').addEventListener('click', (e) => { watch.has(sym) ? watch.delete(sym) : watch.add(sym); saveWatch(); e.target.textContent = watch.has(sym) ? '★ In watchlist' : '☆ Add to watchlist'; });
     $('#mkalert').addEventListener('click', () => alertBox(sym, A, daily));
-    $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !b.disabled) { view.tf = b.dataset.t; view.scen = 0; view.log = null; renderTF(sym, view.A || A); } });
+    $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !b.disabled) { view.tf = b.dataset.t; view.userTf = true; view.scen = 0; view.log = null; renderTF(sym, view.A || A); } });
     $('#scen').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { view.scen = +b.dataset.k; renderTF(sym, view.A || A); } });
     $$('[data-ov]').forEach((c) => c.addEventListener('change', () => { view.ov[c.dataset.ov] = c.checked; store.set('overlays', view.ov); renderTF(sym, view.A || A, true); }));
     $('#tg-log').addEventListener('change', (e) => { view.log = e.target.checked; renderTF(sym, view.A || A, true); });
@@ -1448,7 +1449,7 @@
         <button class="linkbtn" data-t="${t}">View full count →</button>
       </div>`;
     }).join('');
-    $$('.tfcard[data-t]').forEach((c) => { const f = () => { view.tf = c.dataset.t; view.scen = 0; view.log = null; renderTF(sym, view.A || A); $('#chartcard').scrollIntoView({ behavior: 'smooth', block: 'start' }); }; c.addEventListener('click', f); c.addEventListener('keydown', (e) => { if (e.key === 'Enter') f(); }); });
+    $$('.tfcard[data-t]').forEach((c) => { const f = () => { view.tf = c.dataset.t; view.userTf = true; view.scen = 0; view.log = null; renderTF(sym, view.A || A); $('#chartcard').scrollIntoView({ behavior: 'smooth', block: 'start' }); }; c.addEventListener('click', f); c.addEventListener('keydown', (e) => { if (e.key === 'Enter') f(); }); });
   }
 
   function renderVerdict(A, f, daily) {
@@ -1591,6 +1592,9 @@
     $$('#tabs button').forEach((b) => { b.classList.toggle('on', b.dataset.t === view.tf); b.setAttribute('aria-selected', b.dataset.t === view.tf); });
     $$('#tfsum .tfcard').forEach((x) => x.classList.toggle('on', x.dataset.t === view.tf));
     const sc = scenarios(r), p = sc[view.scen] || null, primary = sc[0];
+    { // keep the address in step with the chart on screen: the ranked setup stays in tf/dir/m/d, the chart being viewed goes in v
+      const hp = hashParts(), k0 = view.link, want = (k0 ? view.tf !== k0.tf : view.userTf) ? TFBACK[view.tf] : null;
+      if (hp.path === 's/' + encodeURIComponent(sym) || hp.path === 's/' + sym) { if (want) hp.q.set('v', want); else hp.q.delete('v'); const qs = hp.q.toString(), nh = '#/' + hp.path + (qs ? '?' + qs : ''); if (nh !== location.hash) try { history.replaceState(null, '', nh); } catch { /* address unchanged */ } } }
     { const sb = $('#setupbar'), k = view.link; if (sb) { if (!k) sb.hidden = true; else { sb.hidden = false;
       const SRC = { top: 'Top setups', perf: 'the signal log', scr: 'the Screener' }, nm = `${NW.TF[k.tf].name} ${k.dir === 1 ? 'bullish' : k.dir === -1 ? 'bearish' : ''} setup`, from = `${SRC[k.src] || 'a list'}${k.rank ? ', rank ' + k.rank : ''}${k.d ? ', list of ' + esc(k.d) : ''}`;
       const lastD = bars && bars.length ? new Date(bars[bars.length - 1].t + 19800e3).toISOString().slice(0, 10) : '', same = view.tf === k.tf, cur = primary && primary.dir;
@@ -1969,6 +1973,32 @@
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([out.join('\n')], { type: 'text/csv' })); a.download = 'wavefolio-cohort.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); });
     if (typeof fitTables === 'function') try { fitTables(); } catch { /* layout helper */ }
   }
+  // Forward record of the archived Top lists (data/top-forward.json). Separate from the signal log: this is a paper book that takes
+  // each day's ranked list at the next session's open. Shown as insufficient evidence until the pre-set counts are reached.
+  async function perfForward() {
+    const el = $('#pf-fwd'); if (!el) return; let F = null, A = null;
+    try { const [a, b] = await Promise.all([fetch('data/top-forward.json', { cache: 'no-cache' }), fetch('data/top-history.json', { cache: 'no-cache' })]); if (a.ok) F = await a.json(); if (b.ok) A = await b.json(); } catch { /* not published yet */ }
+    const nDays = A && Array.isArray(A.days) ? A.days.length : 0, head = `<h2 class="cohh">Ranked lists: forward record <small class="muted" style="font-weight:400">a paper book of the daily Top 10, 25 and 50, separate from the signal log below</small></h2>`;
+    if (!F || !F.books || !F.summary) { el.innerHTML = `${head}<div class="note warn" id="pf-fwd-none"><b>Insufficient evidence: no forward result exists yet.</b> ${nDays ? nDays + ' daily list' + (nDays > 1 ? 's have' : ' has') + ' been archived' : 'The first daily list is archived at the next 3:45 PM IST refresh'}; a position can only be opened on the session after a list is archived. Nothing here is simulated backwards from today's ranking.</div>`; return; }
+    const R = F.rules || {}, pcs = (v, d = 2) => (ok(v) ? (v > 0 ? '+' : '') + num(v * 100, d) + '%' : '<span class="dim">—</span>'), books = (R.books || [10, 25, 50]).map((n) => F.summary[n]).filter(Boolean);
+    const any = books[0] || {}, suff = books.some((b) => b.evidence !== 'insufficient'), bn = Object.keys(any.benchmarks || {});
+    const row = (l, f, tip) => `<tr><td${tip ? ` title="${esc(tip)}"` : ''}>${l}</td>${books.map((b) => `<td class="n">${f(b)}</td>`).join('')}</tr>`;
+    el.innerHTML = `${head}
+      <div class="note ${suff ? '' : 'warn'}" id="pf-fwd-ev"><b>${suff ? 'The pre-set sample counts are reached for at least one book.' : 'Insufficient evidence.'}</b> ${any.days || 0} trading day${any.days === 1 ? '' : 's'} recorded since ${esc(F.started || '—')}; the counts fixed in advance are ${(any.need || {}).days || 60} days and ${(any.need || {}).closed || 100} closed positions per book. ${suff ? '' : 'The figures below are a running record, not a result, and support no conclusion about returns.'} Forward only: every position was opened after its list was archived. Not independently verified.</div>
+      <div class="tablewrap flat" role="region" aria-label="Forward record of the ranked lists" tabindex="0"><table class="scr coh wi" id="pf-fwd-t"><thead><tr><th>Measure</th>${books.map((b) => `<th class="n">Top ${b.size}</th>`).join('')}</tr></thead><tbody>
+      ${row('Evidence', (b) => (b.evidence === 'insufficient' ? '<span class="tag tag-warn">Insufficient</span>' : '<span class="tag tag-fact">Counts reached</span>'))}
+      ${row('Listed · entered · open', (b) => `${b.listed} · ${b.entered} · ${b.open}`)}
+      ${row('Closed: target · invalidation · time limit', (b) => `${b.closed}: ${b.target} · ${b.invalidation} · ${b.timeExit}`)}
+      ${row('No fill · skipped · possible corporate action', (b) => `${b.noFill} · ${b.skipped} · ${b.corporateAction}`, 'No fill: did not trade, or opened beyond a level. Skipped: already held or no free slot.')}
+      ${row('Net result per closed position, average (expectancy)', (b) => pcs(b.netMean))}${row('Net result per closed position, median', (b) => pcs(b.netMedian))}
+      ${row('Share of closed positions with a gain', (b) => (ok(b.winShare) ? num(b.winShare * 100, 0) + '%' : '<span class="dim">—</span>'))}${row('Average gain · average loss', (b) => `${pcs(b.avgWin)} · ${pcs(b.avgLoss)}`)}
+      ${row('Book return, net of assumed costs', (b) => pcs(b.bookReturn))}${row('Largest fall from a peak', (b) => pcs(b.maxDrawdown))}
+      ${row('Average share of the book invested', (b) => (ok(b.avgExposure) ? num(b.avgExposure * 100, 0) + '%' : '<span class="dim">—</span>'))}${row('New positions per slot per day (turnover)', (b) => (ok(b.turnover) ? num(b.turnover, 3) : '<span class="dim">—</span>'))}
+      ${row('Positions larger than 5% of a day\'s traded value', (b) => b.liquidityFlag)}
+      ${bn.map((k) => row(esc(k) + ' over the same days', (b) => pcs(b.benchmarks[k]))).join('')}${bn.map((k) => row('Book minus ' + esc(k), (b) => pcs(b.excess[k]))).join('')}
+      </tbody></table></div>
+      <p class="dim small">Entry: ${esc(R.entry || '')} Exit: ${esc(R.exit || '')} Costs: ${R.costs ? R.costs.slippagePctEachSide + '% slippage each side and ' + R.costs.roundTripChargesPct + '% round-trip charges, assumed' : ''}. ${esc(R.benchmark || '')} Losing positions and unfilled entries stay in the record. <a href="data/top-forward.json" download>Download the full record</a> · <a href="data/top-history.json" download>the archived lists</a>.</p>`;
+  }
   async function perfCohorts(L) {
     const el = $('#pf-coh'); if (!el) return; await emaSigLoad(); cohReg.length = 0;
     const est = { n: 0 };
@@ -2021,35 +2051,58 @@
   async function basketPage() {
     await uniReady; document.title = 'Paper basket · WaveFolio';
     const WB = window.WFBasket, inr = (v) => (ok(v) ? '₹' + Math.round(v).toLocaleString('en-IN') : '—'), f2 = (v) => (ok(v) ? Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—');
+    // days to exit: never round a positive figure down to zero
+    const days = (v) => (!ok(v) ? 'Unknown' : v <= 0 ? '0' : v < 0.01 ? 'under 0.01' : v < 10 ? num(v, 2) : num(v, 1));
     const FIELDS = [['capital', 'Capital, ₹', 100000], ['reserved', 'Cash kept aside, ₹', 10000], ['perName', 'Most per stock, ₹', 10000], ['sectorPct', 'Most per sector, % of capital', 1], ['lossPct', 'Loss budget if every invalidation is hit, % of capital', 0.5], ['partPct', 'Most of a day\'s traded value, %', 0.5], ['slip', 'Slippage each side, %', 0.05], ['cost', 'Round-trip charges, %', 0.05]];
-    const draw = () => { const B = basketLoad(), R = WB.allocate(B.cfg, B.items, B.holdings, B.pending), cap = B.cfg.capital;
-      const pc = (v) => (ok(v) && cap > 0 ? ` <span class="dim">(${num(v / cap * 100, 2)}% of capital)</span>` : '');
+    const draw = () => { const B = basketLoad(), cap = B.cfg.capital;
+      // traded value for a holding comes from the published list when the symbol is known there; otherwise it stays unknown
+      const hold = B.holdings.map((h) => Object.assign({}, h, { adv: ok(h.adv) ? h.adv : (uniMap.get(h.s) || {}).adv ?? null }));
+      const R = WB.allocate(B.cfg, B.items, hold, B.pending), E = R.existingTotals, P = R.proposed, C = R.combined, hasH = B.holdings.length > 0;
+      const pc = (v) => (ok(v) && cap > 0 ? ` <span class="dim">(${num(v / cap * 100, 2)}%)</span>` : '');
+      const UNK = '<b class="bk-unk">Unknown</b>', cell = (v, atLeast) => (v == null ? UNK + (ok(atLeast) && atLeast > 0 ? ` <span class="dim small">at least ${inr(atLeast)} from the positions that have a level</span>` : '') : `<b class="${v > 0 ? 'neg' : ''}">${inr(v)}</b>${pc(v)}`);
+      const stressTxt = num((1 - B.cfg.stress) * 100, 0);
       app.innerHTML = `<div class="about bk"><div class="hbar"><h1>Paper basket</h1><span class="tag tag-warn">Simulation · research only</span><span class="sp"></span></div>
-        <p class="muted small">A what-if on paper, kept in this browser only. It never places an order and does not recommend any stock or size. It answers one question: if these setups were all taken from <b>one</b> pool of money, what fits, what does not, and what could be lost. The starting figures are an editable example.</p>
+        <p class="muted small">A what-if on paper, kept in this browser only. It never places an order and does not recommend any stock or size. It answers one question: with what you already hold and these setups all drawing on <b>one</b> pool of money, what fits, what does not, and what could be lost. The starting figures are an editable example.</p>
         <div class="card"><h3>Your limits <span class="dim small">all editable; nothing leaves this browser</span></h3><div class="bk-f">${FIELDS.map(([k, l, st]) => `<label>${l}<input type="number" inputmode="decimal" min="0" step="${st}" data-bk="${k}" value="${B.cfg[k] ?? ''}"></label>`).join('')}
           <label>Order of allocation<select data-bk="order"><option value="listed" ${B.cfg.order === 'listed' ? 'selected' : ''}>As listed below</option><option value="risk" ${B.cfg.order === 'risk' ? 'selected' : ''}>Smallest distance to invalidation first</option></select></label></div>
           <p class="dim small">Charges vary by broker, segment and date and are your assumption here; stamp duty, taxes on gains and impact cost beyond the slippage figure are not modelled. An empty limit makes the assessment incomplete.</p></div>
-        ${R.warnings.map((w) => `<div class="note warn">${esc(w)}</div>`).join('')}${!R.complete ? '<div class="note warn"><b>Assessment incomplete.</b> At least one input is missing (see the notes on each line). This is not a clearance.</div>' : ''}
-        <div class="card"><h3>Before and after</h3><table class="levels bk-t">
+        ${hasH && E.unknownInv ? `<div class="note warn" id="bk-exunk"><b>Existing portfolio risk unknown — assessment incomplete.</b> ${E.unknownInv} of ${E.count} holdings have no usable invalidation, so the loss they could cause is not known. It is shown as Unknown below and is never counted as zero. Add a quantity, current price and your own invalidation for each holding to complete it.</div>` : ''}
+        ${R.warnings.filter((w) => !/^Existing portfolio risk unknown/.test(w)).map((w) => `<div class="note warn">${esc(w)}</div>`).join('')}${!R.complete ? '<div class="note warn" id="bk-inc"><b>Assessment incomplete.</b> At least one input is missing. This is not a clearance.</div>' : ''}
+        <div class="card"><h3>Risk: what you hold, what these setups add, and both together</h3>
+          <div class="tablewrap flat" role="region" aria-label="Portfolio risk" tabindex="0"><table class="scr coh wi bk-r"><thead><tr><th>Scenario</th><th class="n">Existing holdings</th><th class="n">Proposed setups</th><th class="n">Whole portfolio</th></tr></thead><tbody>
+          <tr><td>Value</td><td class="n">${inr(E.value)}${pc(E.value)}</td><td class="n">${inr(P.value)}${pc(P.value)}</td><td class="n"><b>${inr(C.value)}</b>${pc(C.value)}</td></tr>
+          <tr id="bk-r-inv"><td>Loss if every position exits exactly at its invalidation</td><td class="n">${hasH ? cell(E.lossAtInv, E.knownAtInv) : '<span class="dim">no holdings entered</span>'}</td><td class="n">${cell(P.lossAtInv)}</td><td class="n">${cell(C.lossAtInv, C.atLeastAtInv)}</td></tr>
+          <tr id="bk-r-bey"><td>Loss if every exit fills ${stressTxt}% beyond the invalidation</td><td class="n">${hasH ? cell(E.lossBeyond, E.knownBeyond) : '<span class="dim">no holdings entered</span>'}</td><td class="n">${cell(P.lossBeyond)}</td><td class="n">${cell(C.lossBeyond, C.atLeastBeyond)}</td></tr>
+          <tr id="bk-r-str"><td>Loss on existing holdings under your own stress falls</td><td class="n">${hasH ? cell(E.lossStress, E.knownStress) : '<span class="dim">no holdings entered</span>'}</td><td class="n"><span class="dim">not applicable</span></td><td class="n"><span class="dim">see the column on the left</span></td></tr>
+          <tr id="bk-r-nof"><td>Loss if no exit is possible at all</td><td class="n">${hasH ? cell(E.lossNoFill) : '<span class="dim">no holdings entered</span>'}</td><td class="n">${cell(P.lossNoFill)}</td><td class="n">${cell(C.lossNoFill)}</td></tr>
+          <tr><td>Share of your loss budget used (${ok(R.lossBudget) ? inr(R.lossBudget) : 'not set'})</td><td class="n" colspan="3">${R.budgetUsedPct == null ? UNK + ' <span class="dim small">a holding has no invalidation, or no budget is set</span>' : `<b class="${R.budgetUsedPct > 1 ? 'neg' : ''}">${num(R.budgetUsedPct * 100, 1)}%</b>`}</td></tr></tbody></table></div>
+          <table class="levels bk-t" style="margin-top:10px">
           <tr><td>Cash available before these setups</td><td>${inr(R.cashStart)}</td></tr><tr><td>Asked for, one stock at a time</td><td>${inr(R.wantedValue)}${R.overAllocated ? ' <b class="neg">more than the cash available</b>' : ''}</td></tr>
           <tr><td>Deployed after limits</td><td><b>${inr(R.deployed)}</b>${pc(R.deployed)}</td></tr><tr><td>Entry slippage and charges</td><td>${inr(R.entryCosts)}</td></tr><tr><td>Cash left</td><td>${inr(R.cashLeft)}</td></tr>
           <tr><td>Total exposure including holdings and pending orders</td><td>${ok(R.exposurePct) ? num(R.exposurePct * 100, 1) + '% of capital' : '—'}</td></tr>
-          <tr><td>Loss if every position exits exactly at its invalidation</td><td><b class="neg">${inr(R.lossAtInv)}</b>${pc(R.lossAtInv)}</td></tr>
-          <tr><td>Loss if every exit fills ${num((1 - B.cfg.stress) * 100, 0)}% beyond the invalidation</td><td><b class="neg">${inr(R.lossBeyond)}</b>${pc(R.lossBeyond)}</td></tr>
-          <tr><td>Loss if no exit is possible at all</td><td><b class="neg">${inr(R.lossNoFill)}</b>${pc(R.lossNoFill)}</td></tr>
-          <tr><td>Sectors</td><td>${R.diversified == null ? 'Unknown for at least one position: no statement about diversification' : R.diversified + ' sector' + (R.diversified === 1 ? '' : 's') + ' (a count, not a measure of how alike the stocks move)'}</td></tr></table>
-          <p class="dim small">These are scenarios, not maximum losses. An invalidation is a research boundary: a gap, a halt or a price band can put the real exit well beyond it, and all positions can fall together.</p></div>
+          <tr><td>Sectors</td><td id="bk-div">${R.diversified == null ? 'Unknown for at least one position: no statement about diversification' : R.diversified + ' sector' + (R.diversified === 1 ? '' : 's') + ' (a count, not a measure of how alike the stocks move)'}</td></tr></table>
+          <p class="dim small">"Proposed" is only what the setups below would add. "Whole portfolio" adds what you already hold. These are scenarios, not maximum losses: an invalidation is a research boundary, and a gap, a halt or a price band can put the real exit well beyond it, with all positions falling together.</p></div>
+        <div class="card"><h3>What you already hold <span class="dim small">counts against the same capital, limits and loss budget</span></h3>
+          ${hasH ? `<div class="tablewrap flat" role="region" aria-label="Existing holdings" tabindex="0"><table class="scr coh wi"><thead><tr><th>Stock</th><th>Sector</th><th class="n">Quantity</th><th class="n">Price</th><th class="n">Average cost</th><th class="n">Value</th><th class="n">Gain or loss so far</th><th class="n">Your invalidation</th><th class="n">Loss at invalidation</th><th class="n">Your stress fall</th><th class="n">Loss under stress</th><th class="n">Days to exit at your cap</th><th>Notes</th><th></th></tr></thead><tbody>
+          ${R.existing.lines.map((l, i) => `<tr><td><b class="mono">${esc(l.s)}</b></td><td>${esc(l.sector || 'Unknown')}</td><td class="n">${l.qty != null ? l.qty.toLocaleString('en-IN') : '—'}</td><td class="n">${f2(l.price)}</td><td class="n">${f2(l.avg)}</td><td class="n">${inr(l.value)}</td><td class="n ${l.pnl > 0 ? 'pos' : l.pnl < 0 ? 'neg' : ''}">${ok(l.pnl) ? inr(l.pnl) : '—'}</td><td class="n">${f2(l.inv)}</td><td class="n">${l.lossAtInv == null ? UNK : inr(l.lossAtInv)}</td><td class="n">${l.stressPct != null ? num(l.stressPct, 0) + '%' : '—'}</td><td class="n">${l.lossStress == null ? UNK : inr(l.lossStress)}</td><td class="n">${days(l.exitDays)}</td><td class="small">${l.notes.map(esc).join('; ') || '<span class="dim">none</span>'}</td><td><button class="btn sm" type="button" data-rh="${i}" aria-label="Remove holding ${esc(l.s)}">Remove</button></td></tr>`).join('')}
+          </tbody></table></div>` : '<div class="na">No holdings entered. Without them the figures above describe the proposed setups only.</div>'}
+          <div class="bk-f"><label>Symbol<input id="bh-s" maxlength="20" autocomplete="off"></label><label>Quantity (shares)<input id="bh-q" type="number" min="0" step="1" inputmode="numeric"></label><label>Current price, ₹ <span class="dim">(empty: the list's close)</span><input id="bh-p" type="number" min="0" step="0.05" inputmode="decimal"></label><label>Average cost, ₹ (optional)<input id="bh-a" type="number" min="0" step="0.05" inputmode="decimal"></label><label>Sector (optional)<input id="bh-sec" maxlength="40" autocomplete="off"></label><label>Your invalidation, ₹ (optional)<input id="bh-i" type="number" min="0" step="0.05" inputmode="decimal"></label><label>Your stress fall, % (optional)<input id="bh-st" type="number" min="0" max="100" step="1" inputmode="decimal"></label><label>Or value only, ₹ <span class="dim">(risk stays unknown)</span><input id="bh-v" type="number" min="0" step="1000" inputmode="decimal"></label><button class="btn" id="bh-add" type="button">Add holding</button></div>
+          <p class="dim small" id="bh-msg">The invalidation and stress fall are your own assumptions; the site does not supply them for holdings. A holding entered as a value only keeps its risk Unknown.</p></div>
         <div class="card"><h3>Setups in the basket <span class="dim small">${B.items.length} added</span></h3>${B.items.length ? `<div class="tablewrap flat" role="region" aria-label="Paper basket lines" tabindex="0"><table class="scr coh wi"><thead><tr><th>Stock</th><th>Chart</th><th class="n">Reference</th><th class="n">Invalidation</th><th class="n">Shares</th><th class="n">Value</th><th class="n">Loss at invalidation</th><th class="n">Share of a day's traded value</th><th class="n">Days to exit at your cap</th><th>What limited it</th><th></th></tr></thead><tbody>
-          ${R.lines.map((l) => `<tr><td><a href="#/s/${encodeURIComponent(l.s)}${l.tf ? '?tf=' + l.tf : ''}"><b class="mono">${esc(l.s)}</b></a></td><td>${esc({ D: 'Daily', W: 'Weekly', M: 'Monthly' }[l.tf] || '')}</td><td class="n">${f2(l.ref)}</td><td class="n">${f2(l.inv)}</td><td class="n"><b>${l.qty.toLocaleString('en-IN')}</b>${ok(l.wanted) && l.wanted !== l.qty ? ` <span class="dim small">of ${l.wanted.toLocaleString('en-IN')}</span>` : ''}</td><td class="n">${inr(l.value)}</td><td class="n">${l.qty ? inr(l.lossAtInv) : '—'}</td><td class="n">${ok(l.advShare) ? num(l.advShare * 100, 1) + '%' : 'Unknown'}</td><td class="n">${ok(l.exitDays) ? num(l.exitDays, 1) : 'Unknown'}</td><td class="small">${[...l.binding, ...l.notes].map(esc).join('; ') || '<span class="dim">nothing: full size</span>'}</td><td><button class="btn sm" type="button" data-rm="${esc(l.s)}|${esc(l.tf)}" aria-label="Remove ${esc(l.s)} from the paper basket">Remove</button></td></tr>`).join('')}
-          </tbody></table></div><p class="dim small">Traded value is the 20-session average of close × volume from the site's daily candles, taken when the stock was added. It says nothing about spread, order-book depth or circuit limits, which are unknown here. Mixed timeframes are different horizons held together.</p>` : '<div class="na">Nothing added yet. Open a stock, go to Technicals, and use "Add to paper basket" under the position calculator.</div>'}</div>
-        <div class="card"><h3>What you already hold <span class="dim small">optional; counts against the same capital</span></h3>
-          ${B.holdings.length ? `<table class="levels">${B.holdings.map((h, i) => `<tr><td><b class="mono">${esc(h.s)}</b> <span class="dim">${esc(h.sector || 'sector unknown')}</span></td><td>${inr(h.value)} <button class="btn sm" type="button" data-rh="${i}" aria-label="Remove holding ${esc(h.s)}">Remove</button></td></tr>`).join('')}</table>` : ''}
-          <div class="bk-f"><label>Symbol<input id="bh-s" maxlength="20" autocomplete="off"></label><label>Value, ₹<input id="bh-v" type="number" min="0" step="1000" inputmode="decimal"></label><label>Sector (optional)<input id="bh-sec" maxlength="40" autocomplete="off"></label><button class="btn" id="bh-add" type="button">Add holding</button></div></div>
+          ${R.lines.map((l) => `<tr><td><a href="#/s/${encodeURIComponent(l.s)}${l.tf ? '?tf=' + l.tf : ''}"><b class="mono">${esc(l.s)}</b></a></td><td>${esc({ D: 'Daily', W: 'Weekly', M: 'Monthly' }[l.tf] || '')}</td><td class="n">${f2(l.ref)}</td><td class="n">${f2(l.inv)}</td><td class="n"><b>${l.qty.toLocaleString('en-IN')}</b>${ok(l.wanted) && l.wanted !== l.qty ? ` <span class="dim small">of ${l.wanted.toLocaleString('en-IN')}</span>` : ''}</td><td class="n">${inr(l.value)}</td><td class="n">${l.qty ? inr(l.lossAtInv) : '—'}</td><td class="n">${ok(l.advShare) ? (l.advShare > 0 && l.advShare < 0.0005 ? 'under 0.1%' : num(l.advShare * 100, 1) + '%') : 'Unknown'}</td><td class="n">${l.qty ? days(l.exitDays) : '—'}</td><td class="small">${[...l.binding, ...l.notes].map(esc).join('; ') || '<span class="dim">nothing: full size</span>'}</td><td><button class="btn sm" type="button" data-rm="${esc(l.s)}|${esc(l.tf)}" aria-label="Remove ${esc(l.s)} from the paper basket">Remove</button></td></tr>`).join('')}
+          </tbody></table></div><p class="dim small">Traded value is the 20-session average of close × volume from the site's daily candles. It says nothing about spread, order-book depth or circuit limits, which are unknown here. Mixed timeframes are different horizons held together.</p>` : '<div class="na">Nothing added yet. Open a stock, go to Technicals, and use "Add to paper basket" under the position calculator.</div>'}</div>
         <p class="small"><button class="btn" id="bk-clear" type="button">Empty the basket</button> <span class="dim">Research tool only. Not investment advice. No return or profit is guaranteed. Always verify data and use your own judgment.</span></p></div>`;
       $$('[data-bk]').forEach((el) => el.addEventListener('change', () => { const B2 = basketLoad(), k = el.dataset.bk; B2.cfg[k] = k === 'order' ? el.value : el.value === '' ? null : Math.max(0, +el.value); store.set('basket', B2); setTimeout(draw, 0); }));
       $$('[data-rm]').forEach((el) => el.addEventListener('click', () => { const B2 = basketLoad(), [s2, tf] = el.dataset.rm.split('|'); B2.items = B2.items.filter((x) => !(x.s === s2 && (x.tf || '') === tf)); store.set('basket', B2); draw(); }));
       $$('[data-rh]').forEach((el) => el.addEventListener('click', () => { const B2 = basketLoad(); B2.holdings.splice(+el.dataset.rh, 1); store.set('basket', B2); draw(); }));
-      $('#bh-add').addEventListener('click', () => { const s2 = cleanSym($('#bh-s').value || ''), v = +$('#bh-v').value; if (!s2 || !(v > 0)) return; const B2 = basketLoad(); B2.holdings.push({ s: s2, value: v, sector: ($('#bh-sec').value || '').trim().slice(0, 40) }); store.set('basket', B2); draw(); });
+      $('#bh-add').addEventListener('click', () => { const g = (id) => { const v = $(id).value; return v === '' ? null : +v; }, s2 = cleanSym($('#bh-s').value || ''), u = uniMap.get(s2);
+        const q = g('#bh-q'), p = g('#bh-p') ?? (u && ok(u.p) ? u.p : null), v = g('#bh-v'), msg = $('#bh-msg');
+        if (!s2) { msg.textContent = 'Enter a symbol.'; return; }
+        const h = { s: s2, sector: ($('#bh-sec').value || '').trim().slice(0, 40) };
+        if (q > 0 && p > 0) Object.assign(h, { qty: q, price: p, avg: g('#bh-a') > 0 ? g('#bh-a') : null, inv: g('#bh-i') > 0 ? g('#bh-i') : null });
+        else if (v > 0) h.value = v; else { msg.textContent = q > 0 ? 'No price is known for this symbol: enter the current price.' : 'Enter a quantity (and a price), or a value.'; return; }
+        const st = g('#bh-st'); if (st > 0 && st <= 100) h.stressPct = st;
+        const B2 = basketLoad(); B2.holdings.push(h); store.set('basket', B2); draw(); });
       $('#bk-clear').addEventListener('click', () => { const B2 = basketLoad(); B2.items = []; store.set('basket', B2); draw(); });
       try { fitTables(); } catch { /* layout helper */ }
     };
@@ -2176,6 +2229,7 @@
         <span class="sp"></span></div>
       <p class="muted small" style="margin:0 0 12px">Tracking began <b>${esc(L.started)}</b>. Prices up to the close of <b>${esc(L.asOf || '—')}</b>. A signal is logged on the day a stock’s research status first becomes one of the three below, at that day’s closing price. Returns are signed by direction: a bearish signal counts as a gain when the price falls. The percentage shown is the share of signals with a gain at that point, always with its sample size. ${nInit ? `${nInit.toLocaleString('en-IN')} stocks were already in a setup on the first day (marked “start cohort”); their setups began earlier, so judge the method mainly on new signals.` : ''} When price breaks a signal’s invalidation level, the waves are re-counted: the stock’s status changes, or if it stays the same it is logged again with the new levels (marked “re-count”).</p>
       ${L.sig.filter((r) => ok(r.r21)).length < MINN ? '<div class="note warn"><b>Insufficient sample size — performance is not statistically meaningful.</b> Fewer than ' + MINN + ' signals have a full month of history. Read the numbers below as a log, not as proof that the method works.</div>' : ''}
+      <div id="pf-fwd"></div>
       <h2 class="cohh">Summary <small class="muted" style="font-weight:400">follows the Origin and Direction controls above; not changed by the column filters in the signal log below</small></h2>
       <div class="note" id="pf-acct" style="margin-bottom:12px"></div>
       <div class="pfsum" id="pf-sum"></div>
@@ -2210,6 +2264,7 @@
       <div class="tablewrap" id="pf-wrap" data-keep="1"><table class="scr cf-t"><thead><tr id="pf-head"></tr></thead><tbody id="pf-rows"></tbody></table></div>
       <div class="note">This is a record of what happened after each signal, not a forecast and not investment advice. 1 week means 5 trading days and 1 month means 21 trading days after the signal date, using daily closing prices. Costs, slippage and position sizing are not included. Outcome compares the first touch of target 1 or the invalidation level using daily highs and lows; if both are touched on the same day it is counted as invalidated. A signal stops updating about three months after it was logged.</div>`;
     perfCohorts(L);
+    perfForward();
     CF.bind($('#pf-tbar'), cfg); CF.bind($('#pf-chips'), cfg); CF.bind($('#pf-wrap'), cfg);
     $('#pf-jump').addEventListener('click', () => { const hop = () => { const el = $('#pf-log'); if (el) el.scrollIntoView({ block: 'start', behavior: 'instant' }); }; hop(); setTimeout(hop, 300); const fb = $('#pf-fbtn'); if (fb) fb.focus({ preventScroll: true }); }); // instant: on a phone the log is many screens down and a smooth scroll stopped short of it
     $('#pf-origin').addEventListener('change', (e) => { perf.origin = e.target.value; perf.page = 0; draw(); });

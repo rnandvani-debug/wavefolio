@@ -1,0 +1,27 @@
+name: Verify
+# Runs the single verification command on every code update and after each scheduled data refresh (3:45 PM IST = 10:15 UTC).
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '45 10 * * 1-5'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: sudo rm -f /etc/apt/sources.list.d/microsoft* || true
+      - run: npm i --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
+      - run: npm run verify
+        env:
+          VERIFY_URL: https://wavefolio-nse.netlify.app
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: verification-report, path: verification-report.json }
