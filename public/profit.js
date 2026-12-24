@@ -74,6 +74,8 @@
     if (last3.length === 3 && last3.every((x) => ok(x.netIncome) && x.netIncome > 0) && signNow > 0) out.badges.push('consistent');
     if (signNow < 0 && Q.length && ok(Q[qi].netIncome) && Q[qi].netIncome > 0) out.badges.push('early-recovery-watch'); // one profitable quarter while the trailing year is still a loss
     if (fin.oneOff) out.badges.push('one-off-gain-excluded');
+    // a net profit while the latest year's operating profit is zero or negative did not come from the business itself (a waiver, a sale, a tax credit): flagged, never guessed at
+    if (signNow > 0 && !fin.isFinancial && lastA && ok(lastA.ebit) && lastA.ebit <= 0) out.badges.push('profit-not-from-operations');
     { const eq = lastA && lastA.equity; if (ok(eq) && eq <= 0) out.badges.push('negative-net-worth'); }
     { const sh = fin.shares || []; if (sh.length >= 2 && ok(sh[sh.length - 1].v) && ok(sh[sh.length - 2].v) && sh[sh.length - 2].v > 0 && sh[sh.length - 1].v / sh[sh.length - 2].v > 1.1) out.badges.push('dilution-over-10pct'); }
     if (lastA && prevA && ok(lastA.revenue) && ok(prevA.revenue) && lastA.revenue < prevA.revenue) out.badges.push('revenue-falling');
@@ -116,9 +118,12 @@
     return c === lens;
   };
   // Core eligibility for the investor default: verified profitable or a recent turnaround. Returns [eligible, reason].
+  const TA_BLOCK = [['profit-not-from-operations', 'the profit did not come from operations (operating profit was zero or negative)'], ['one-off-gain-excluded', 'a one-off gain is in the trailing profit'], ['negative-net-worth', 'net worth is negative']];
   const coreEligible = (row) => {
     if (!row.pfc) return [row.pe > 0, row.pe > 0 ? 'Not yet classified: admitted on the legacy rule (trailing PE above 0) until the next refresh' : 'Not yet classified and no positive trailing PE'];
-    const c = CATS[row.pfc]; return c && c[2] ? [true, c[0]] : [false, (c ? c[0] : 'Unknown') + ': outside the core list by rule (loss-making, break-even or unknown earnings are research-only)'];
+    const c = CATS[row.pfc], b = row.pfb || [];
+    if (row.pfc === 'TA') { const w = TA_BLOCK.filter(([k]) => b.includes(k)).map(([, t]) => t); if (w.length) return [false, 'Recent turnaround, but outside the core list until it is supported: ' + w.join('; ')]; }
+    return c && c[2] ? [true, c[0]] : [false, (c ? c[0] : 'Unknown') + ': outside the core list by rule (loss-making, break-even or unknown earnings are research-only)'];
   };
   // Shape the provider's fundamentals answer (the /api/fund object) into the classifier's input. Used by the build and the stock page.
   const fromFund = (f, asOf) => ({ asOf, ttm: ok(f.ttmNetIncome) ? f.ttmNetIncome : null, ttmAsOf: f.ttmAsOf || null, annual: (f.history || []).map((h) => ({ year: h.year, netIncome: h.netIncome, revenue: h.revenue, ebit: h.ebit, cfo: h.cfo, equity: h.equity, debt: h.debt })),

@@ -73,3 +73,22 @@ test('an unclassified row is admitted only on the legacy rule and is never calle
 test('later figures do not change an earlier classification: the function only sees what it is given', () => {
   const then = { ttm: -60, annual: yrs(-150, -100, -70) }, a = JSON.stringify(C(then)); C({ ttm: 30, annual: yrs(-150, -100, -70, 30) }); assert.equal(JSON.stringify(C(then)), a);
 });
+
+test('a turnaround made by a one-off, or with negative net worth, is labelled a turnaround but kept out of the core list', () => {
+  const P = globalThis.WFProfit;
+  // trailing profit +300 after a loss of -200, but the latest year's operating profit is -50: the profit is not from operations
+  const oneOff = P.classify({ asOf: '2026-12-24', ttm: 300, ttmAsOf: '2026-09-30', annual: [{ year: '2025-03-31', netIncome: -200, revenue: 1000, ebit: -80, equity: 500 }, { year: '2026-03-31', netIncome: 300, revenue: 1000, ebit: -50, equity: 800 }], quarters: [] });
+  assert.equal(oneOff.cat, 'TA'); assert.ok(oneOff.badges.includes('profit-not-from-operations'));
+  const e1 = P.coreEligible({ pfc: oneOff.cat, pfb: oneOff.badges }); assert.equal(e1[0], false); assert.match(e1[1], /did not come from operations/);
+  // same turnaround with operating profit +120 and positive net worth: eligible
+  const real = P.classify({ asOf: '2026-12-24', ttm: 300, ttmAsOf: '2026-09-30', annual: [{ year: '2025-03-31', netIncome: -200, revenue: 1000, ebit: -80, equity: 500 }, { year: '2026-03-31', netIncome: 300, revenue: 1200, ebit: 120, equity: 800 }], quarters: [] });
+  assert.equal(real.cat, 'TA'); assert.equal(real.badges.includes('profit-not-from-operations'), false); assert.equal(P.coreEligible({ pfc: real.cat, pfb: real.badges })[0], true);
+  // negative net worth blocks a turnaround; it does not relabel it
+  const neg = P.classify({ asOf: '2026-12-24', ttm: 300, ttmAsOf: '2026-09-30', annual: [{ year: '2025-03-31', netIncome: -200, revenue: 1000, ebit: 10, equity: -900 }, { year: '2026-03-31', netIncome: 300, revenue: 1200, ebit: 120, equity: -600 }], quarters: [] });
+  assert.equal(neg.cat, 'TA'); assert.equal(P.coreEligible({ pfc: neg.cat, pfb: neg.badges })[0], false);
+  // a lender has no operating-profit line: the operating test is not applied to it
+  const bank = P.classify({ asOf: '2026-12-24', ttm: 300, ttmAsOf: '2026-09-30', isFinancial: true, annual: [{ year: '2025-03-31', netIncome: 250, revenue: 1000, ebit: 0, equity: 500 }, { year: '2026-03-31', netIncome: 300, revenue: 1200, ebit: 0, equity: 800 }], quarters: [] });
+  assert.equal(bank.badges.includes('profit-not-from-operations'), false);
+  // an ordinary profitable company with the same flag stays in its category and in the core list, with the badge visible
+  assert.equal(P.coreEligible({ pfc: 'GR', pfb: ['profit-not-from-operations'] })[0], true);
+});
