@@ -1,7 +1,7 @@
 const { chromium } = require('playwright');
 let pass = 0, bad = 0; const ok = (c, m) => { if (c) { pass++; console.log('PASS', m); } else { bad++; console.log('FAIL', m); } };
 (async () => { const b = await chromium.launch();
-  for (const w of [390, 1440]) { const p = await b.newPage({ viewport: { width: w, height: 900 } }); p.on('pageerror', (e) => { bad++; console.log('ERR', e.message); });
+  for (const w of [390, 1440]) { const p = await b.newPage({ viewport: { width: w, height: 900 } }); await p.addInitScript(() => { try { if (!localStorage.getItem('wf.pfView')) localStorage.setItem('wf.pfView', JSON.stringify('all')); } catch (e) { /* storage off */ } }); p.on('pageerror', (e) => { bad++; console.log('ERR', e.message); });
     await p.goto('http://localhost:8766/#/performance'); await p.waitForSelector('#pf-origin'); await p.waitForTimeout(600);
     const L = await p.evaluate(async () => (await (await fetch('data/signals.json')).json()).sig);
     const og = (r) => (r.i ? 'start' : r.rc ? 'recount' : 'new'); // independent of the page code

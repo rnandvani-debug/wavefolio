@@ -4,6 +4,7 @@
 import fs from 'node:fs/promises';
 import { getFundamentals, getChart, scorecard } from '../netlify/shared/yahoo.mjs';
 import { openLedger, updateStock, closeLedger, flagLevels } from './signals.mjs';
+await import('../public/profit.js'); const PF = globalThis.WFProfit;
 await import('../public/neowave.js'); // attaches globalThis.NeoWave
 const NW = globalThis.NeoWave;
 await import('../public/vcp.js'); // attaches globalThis.VCP (trend template and contraction-base detector)
@@ -145,6 +146,8 @@ async function one({ s, n }) {
     const row = { s, n, p: r2(ch.price), pe: r2(f.pe), mc: f.marketCap ? Math.round(f.marketCap / 1e7) : null, roe: r4(f.roe), roce: r4(f.roce),
       de: r2(f.debtToEquity), pb: r2(f.pb), sg: r4(f.salesCagr3), pg: r4(f.profitCagr3), h52: r2(ch.high52), l52: r2(ch.low52), fin: f.isFinancial ? 1 : 0 };
     const sc = scorecard(f); row.q = sc.total; row.qg = sc.grade[0];
+    // profitability: sign and trajectory from the provider's statements (public/profit.js); null fields mean unknown, never a loss
+    try { const pc = PF.classify(PF.fromFund(f, new Date().toISOString().slice(0, 10))); row.pfc = pc.cat; row.pfb = pc.badges; row.plr = r2(pc.lossReductionPct); row.pch = r2(pc.profitChangePct); row.pqi = pc.qCompared ? pc.qImproved + '/' + pc.qCompared : null; row.pas = pc.curAsOf || null; row.pbs = /eight discrete/.test(pc.basis || '') ? 'Q8' : pc.basis ? 'FY' : null; } catch (e) { row.pfc = null; console.warn('profitability not classified for', s, e.message); }
     row.om = r4(f.operatingMargin); row.nm = r4(f.netMargin); row.fcf = f.fcf == null ? null : f.fcf > 0 ? 1 : 0;
     // Fundamentals tab inputs (null when the feed lacks the figure)
     Object.assign(row, { fy: r4(f.fcfYield), ey: r4(f.earningsYield), cfp: r2(f.cfoToProfit), ic: r2(f.interestCoverage), sg5: r4(f.salesCagr5), pg5: r4(f.profitCagr5),
@@ -325,6 +328,11 @@ const GATE = {};
     const { stepForward } = await import('./top-forward.mjs');
     const sessions = IXB.slice(-130).map((x) => dayOfBar(x.t));
     outF = stepForward(prevF && prevF.books ? prevF : null, outTop, (sym) => FWDBARS.get(sym) || null, sessions, BENCH, new Date().toISOString());
+    // challenger books: the same stepping code on the challenger's own lists, kept under their own name and never mixed into the original books
+    try { const prevC = (prevF && prevF.challengers) || {}, ch = {};
+      for (const name of Object.keys(outTop.challengers || {})) { const view = { days: outTop.days.filter((d) => d.policies && d.policies[name]).map((d) => ({ ...d, bull: d.policies[name].bull })) };
+        if (view.days.length) ch[name] = stepForward(prevC[name] && prevC[name].books ? prevC[name] : null, view, (sym) => FWDBARS.get(sym) || null, sessions, BENCH, new Date().toISOString()); }
+      if (Object.keys(ch).length) outF.challengers = ch; } catch (e) { console.warn('challenger forward book not stepped:', e.message); }
     console.log('Top lists forward record:', JSON.stringify(Object.fromEntries(Object.entries(outF.summary).map(([k, v]) => [k, { days: v.days, entered: v.entered, closed: v.closed, noFill: v.noFill, evidence: v.evidence }]))));
   }
   await fs.writeFile(FOUT, JSON.stringify(outF));

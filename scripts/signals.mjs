@@ -57,7 +57,8 @@ function push(ctx, recs, rec) {
 // score and its parts, and the fundamentals score. Written once, on the data date of the signal, and never recalculated.
 function snapshot(row) {
   const S = globalThis.WFScore, x = S ? S.setup(row) : null;
-  return x ? { cf: x.cf, sc: x.t, scp: x.c, q: row.q ?? null, al: x.n } : { q: row.q ?? null };
+  const pf = row.pfc ? { pf: row.pfc } : {}; // company earnings category on the day the signal is logged (never back-filled)
+  return x ? { cf: x.cf, sc: x.t, scp: x.c, q: row.q ?? null, al: x.n, ...pf } : { q: row.q ?? null, ...pf };
 }
 
 // Until the 22 Dec 2026 fix (engine v3.4), stocks with a short listing history were given weekly candles labelled as monthly,

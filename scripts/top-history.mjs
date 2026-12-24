@@ -11,16 +11,23 @@ export const TOP_RULES = {
   costModel: { slippagePctEachSide: 0.2, roundTripChargesPct: 0.25, note: 'An assumption fixed for the archive, not a broker quote. It removes setups whose reward does not cover the assumed costs; it does not change the order.' },
   fill: 'A list published after the close of day D can first be acted on at the next trading session. The close of day D is a reference, not an executable price.',
 };
+// A second, separately versioned selection policy, archived beside the original from 24 Dec 2026. The original lists above are the
+// unchanged control and are never rewritten. The challenger adds one rule and changes nothing else.
+export const CHALLENGERS = {
+  'profitable-core v1': { since: '2026-12-24', rule: 'Everything in the original policy, plus: the company\'s earnings category must be verified profitable or a recent turnaround (public/profit.js). Loss-making, break-even and unknown earnings are excluded and counted.' },
+};
 const r2 = (v) => (v == null || !isFinite(v) ? null : Math.round(v * 100) / 100);
 
 // Pure: rank one direction from list rows. S = WFScore, EM = EMAR.
-export function rankTop(stocks, side, S, EM) {
+export function rankTop(stocks, side, S, EM, earnings = null) {
   const out = { ranked: [], excluded: { notTracked: 0, otherDirection: 0, notCore: 0, noValidLevels: 0, rewardToRiskUnder1: 0 } };
+  if (earnings) out.excluded.earningsNotEligible = 0;
   const rows = [];
   for (const u of stocks) {
     const x = S.setup(u); if (!x) { out.excluded.notTracked++; continue; }
     if (x.side !== side) { out.excluded.otherDirection++; continue; }
     if (!EM.group(u.mc, u.adv).core) { out.excluded.notCore++; continue; }
+    if (earnings && !earnings(u)) { out.excluded.earningsNotEligible++; continue; }
     if (!x.lv) { out.excluded.noValidLevels++; continue; }
     const nt = S.net(u.p, x.inv, x.t1, TOP_RULES.costModel.slippagePctEachSide, TOP_RULES.costModel.roundTripChargesPct);
     if (!nt || !(nt.net >= 1)) { out.excluded.rewardToRiskUnder1++; continue; }
@@ -41,6 +48,10 @@ export function appendTop(archive, { date, built, engine, scoreVersion, stocks, 
   const last = A.days[A.days.length - 1]; if (last && last.d > date) return { archive: A, added: false, why: 'archive already holds a later date; no back-filling' };
   const bull = rankTop(stocks, 1, S, EM), bear = rankTop(stocks, -1, S, EM);
   A.days.push({ d: date, built, engine, score: scoreVersion, rules: TOP_RULES.version, universe: stocks.length, bull: { eligible: bull.eligible, excluded: bull.excluded, list: bull.ranked }, bear: { eligible: bear.eligible, excluded: bear.excluded, list: bear.ranked, note: 'Bearish lists are directional research. An overnight short in cash equities is not generally available in India.' } });
+  // challenger lists for the same day, under their own name; a row the build could not classify is not admitted
+  const P = globalThis.WFProfit;
+  if (P) { const elig = (u) => !!u.pfc && P.coreEligible(u)[0], cb = rankTop(stocks, 1, S, EM, elig), day = A.days[A.days.length - 1];
+    day.policies = { 'profitable-core v1': { earnings: P.VERSION, bull: { eligible: cb.eligible, excluded: cb.excluded, list: cb.ranked } } }; A.challengers = CHALLENGERS; }
   A.rules = TOP_RULES; A.updated = built;
   return { archive: A, added: true };
 }

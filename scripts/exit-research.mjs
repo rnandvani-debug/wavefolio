@@ -7,6 +7,18 @@ const R4 = (v) => (typeof v === 'number' && isFinite(v) ? Math.round(v * 1e4) / 
 const originOf = (r) => (r.i ? 'start' : r.rc ? 'recount' : 'new');
 const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
 const median = (a) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+// 10th, 25th, 50th, 75th and 90th percentile (linear interpolation); null when there is nothing to measure
+const quantiles = (a) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return [0.1, 0.25, 0.5, 0.75, 0.9].map((q) => { const p = (s.length - 1) * q, lo = Math.floor(p), hi = Math.ceil(p); return R4(s[lo] + (s[hi] - s[lo]) * (p - lo)); }); };
+// Selection versus entry: the same signals measured two ways. "Selection" is the stock's move from the signal-day close to the latest close
+// (what the pick did, before any execution). "Entry" is what was lost or gained by having to buy at the next session's fill instead of
+// that close. Neither is compared with a market index here: no total-return index source is connected, so "added value" stays unanswered.
+export function selectionVsEntry(rows) {
+  const f = rows.filter((r) => r.en && r.en.px != null && r.ref > 0 && r.lc != null);
+  const sel = f.map((r) => r.lc / r.ref - 1), gap = f.map((r) => r.en.px / r.ref - 1), exe = f.map((r) => r.lc / r.en.px - 1);
+  return { n: f.length, noFill: rows.filter((r) => r.en && r.en.nf).length, meanSelection: R4(mean(sel)), medianSelection: R4(median(sel)), positiveSelection: f.length ? sel.filter((v) => v > 0).length : null,
+    meanEntryGap: R4(mean(gap)), medianEntryGap: R4(median(gap)), paidUp: f.length ? gap.filter((v) => v > 0).length : null, meanFromFill: R4(mean(exe)), medianFromFill: R4(median(exe)),
+    note: 'Gross price moves, before slippage and charges. Selection = latest close against the signal-day close. Entry gap = next-session fill against the signal-day close (positive means the fill was dearer). From fill = latest close against that fill.', benchmark: null };
+}
 const CODE = { 'no-fill': 'NF', 'not-run': 'NR', open: 'O', stopped: 'S', target: 'T', time: 'X' };
 
 // One ledger record against its stock's daily candles. bars: [{ d, o, h, l, c }] ascending. Returns the linked research row.
@@ -19,7 +31,7 @@ export function studyRecord(r, bars, rules = EXIT_RULES) {
   const after = bars.slice(idx + 1), pre = bars.slice(0, idx + 1);
   if (!after.length) { row.x = 'awaiting-next-session'; return row; }
   const setup = { inv: r.inv, t1: r.t1 }, mx = matrix(after, setup, pre, rules), e = entryFill(after[0], setup), st = mx.structural;
-  row.n = after.length; row.atr = R4(mx.atr);
+  row.n = after.length; row.atr = R4(mx.atr); row.lc = after[after.length - 1].c; row.ld = after[after.length - 1].d;
   row.st = st.outcome === 'invalidated-first' ? 'I' : st.outcome === 'target-first' ? 'T' : 'O'; row.same = st.sameBar ? 1 : 0;
   if (st.breach) row.br = { d: st.breach.d, px: R4(st.breach.price), gap: st.breach.gap ? 1 : 0, wick: st.breach.wickOnly ? 1 : 0 };
   row.en = e.filled ? { d: after[0].d, px: R4(e.price) } : { nf: e.why };
@@ -38,6 +50,7 @@ export function summarise(rows, rules = EXIT_RULES) {
     return { policy: id, signals: run.length, noFill: by('NF').length, notRun: by('NR').length, filled: filled.length, open: by('O').length, stopped: by('S').length, target: by('T').length, time: by('X').length, ambiguous: t.filter((x) => x[6]).length,
       openAfterWaveFailed: t.filter((x) => x[9]).length, meanNetAll: R4(mean(nets)), medianNetAll: R4(median(nets)), closed: closed.length, meanNetClosed: R4(mean(cn)), medianNetClosed: R4(median(cn)),
       winRateClosed: closed.length ? R4(wins.length / closed.length) : null, avgWin: R4(mean(wins)), avgLoss: R4(mean(losses)), profitFactor: losses.length && gl < 0 ? R4(gw / -gl) : null, expectancyR: R4(mean(rs)),
+      meanRAll: R4(mean(filled.map((x) => x[5]).filter((v) => v != null))), maeQ: quantiles(filled.map((x) => x[2]).filter((v) => v != null)), mfeQ: quantiles(filled.map((x) => x[3]).filter((v) => v != null)),
       meanMae: R4(mean(filled.map((x) => x[2]).filter((v) => v != null))), meanMfe: R4(mean(filled.map((x) => x[3]).filter((v) => v != null))), meanHeld: R4(mean(filled.map((x) => x[4]))) };
   });
 }
@@ -53,6 +66,7 @@ export function buildExitResearch(sig, barsOf, built, rules = EXIT_RULES) {
       ledgerDisagrees: cnt((r) => r.tr && ((r.ledger === 'I') !== (r.st === 'I') || (r.ledger === 'T') !== (r.st === 'T'))) },
     summary: { all: summarise(rows, rules), confirmed: summarise(rows.filter((r) => r.k === 'CONF'), rules), developing: summarise(rows.filter((r) => r.k === 'DEV'), rules) },
     recovery: { all: recoverySummary(inv.map((r) => r.rec), rules), wickOnly: recoverySummary(inv.filter((r) => r.br && r.br.wick).map((r) => r.rec), rules), closeBreach: recoverySummary(inv.filter((r) => r.br && !r.br.wick).map((r) => r.rec), rules) },
+    selection: { all: selectionVsEntry(rows), confirmed: selectionVsEntry(rows.filter((r) => r.k === 'CONF')), developing: selectionVsEntry(rows.filter((r) => r.k === 'DEV')) },
     rows };
   return out;
 }

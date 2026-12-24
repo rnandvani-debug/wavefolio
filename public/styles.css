@@ -614,7 +614,7 @@ th { position: static; }
 .fno-g { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 6px; margin-top: 8px; }
 .fno-g div { background: var(--panel2); border-radius: 8px; padding: 6px 8px; min-width: 0; }
 .fno-g em { display: block; font-style: normal; font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); } .fno-g b { font-size: 14px; }
-@media (max-width: 1100px) { .fno-table { display: none; } .fno-cards { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); } }
+@media (max-width: 1240px) { .fno-table { display: none; } .fno-cards { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); } }
 @media (max-width: 700px) { .fno-sort { width: 100%; } .fno-sort select { flex: 1; } }
 
 /* wide table pages use the screen; tables that still do not fit become stacked cards (class set by fitTables) */
@@ -944,3 +944,8 @@ tr.wc-r { cursor: pointer; } tr.wc-r:hover td { background: rgba(56,189,248,.10)
 .bk-unk { color: var(--warn, #b45309); } .bk-r td:first-child { white-space: normal; min-width: 180px; }
 select, input, textarea { max-width: 100%; box-sizing: border-box; } label.hsort, .hsort { max-width: 100%; min-width: 0; } .hsort select { min-width: 0; }
 .fno-sort { max-width: 100%; min-width: 0; } .fno-sort select { min-width: 0; }
+/* column funnels on the F&O, Fundamentals and Alerts tables: long header labels wrap so the funnel does not widen the column */
+.fno-table th.cf-th, .fd-table th.cf-th, #al-wrap th.cf-th { white-space: normal; vertical-align: bottom; }
+.fno-table .cf-sort, .fd-table .cf-sort, #al-wrap .cf-sort { white-space: normal; text-align: inherit; padding: 2px; line-height: 1.2; }
+.fno-table .cf-fun, .fd-table .cf-fun { min-width: 24px; }
+@media (max-width: 1560px) { .fno-table td.fx .nm { max-width: 130px; } .fd-table td.fx .nm { display: inline-block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; } .fno-table td, .fno-table th, .fd-table td, .fd-table th { padding-left: 6px; padding-right: 6px; } }

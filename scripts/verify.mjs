@@ -46,7 +46,7 @@ if (process.env.VERIFY_URL) { const base = process.env.VERIFY_URL.replace(/\/$/,
 else add('published-data-gate@deployed', 'BLOCKED', 'no VERIFY_URL given');
 
 // 5. browser suites on the local rig (synthetic stocks; real provider data is NOT exercised here)
-const SUITES = ['qb', 'sc', 'pf', 'pfo', 'fw', 'ex', 'lk', 'tp2', 'bk', 'wc', 'em', 'fb', 'nv', 'geo', 'wfont', 'wa', 'icons', 'z2'];
+const SUITES = ['qb', 'sc', 'pf', 'pfo', 'fw', 'ex', 'pl', 'lk', 'tp2', 'bk', 'wc', 'em', 'fb', 'nv', 'geo', 'wfont', 'wa', 'icons', 'z2'];
 if (QUICK) for (const s of SUITES) add('browser:' + s, 'BLOCKED', 'skipped by --quick');
 else { let pw = null; try { const g = sh('npm', ['root', '-g']).stdout.trim(); for (const d of [path.join(ROOT, 'node_modules'), g]) if (fs.existsSync(path.join(d, 'playwright'))) { pw = d; break; } } catch { pw = null; }
   if (!pw) for (const s of SUITES) add('browser:' + s, 'BLOCKED', 'Playwright is not installed on this machine');

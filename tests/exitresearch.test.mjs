@@ -38,3 +38,19 @@ test('summary keeps denominators and never reports a profit factor without a los
 test('the ledger records are not changed by the study', () => {
   const before = JSON.stringify(SIG); buildExitResearch(SIG, barsOf, 'now', FREE); assert.equal(JSON.stringify(SIG), before);
 });
+
+test('selection versus entry is split by hand-checked arithmetic and percentiles are plain interpolation', async () => {
+  const { selectionVsEntry, summarise } = await import('../scripts/exit-research.mjs');
+  // signal close 100, filled next session at 102, latest close 105: selection +5%, entry gap +2%, from fill 105/102 - 1
+  const rows = [{ k: 'CONF', ref: 100, lc: 105, en: { px: 102 } }, { k: 'DEV', ref: 200, lc: 190, en: { px: 198 } }, { k: 'DEV', ref: 50, lc: 60, en: { nf: 'gap beyond target' } }];
+  const v = selectionVsEntry(rows);
+  assert.equal(v.n, 2); assert.equal(v.noFill, 1);
+  assert.equal(v.meanSelection, 0); // (+5% and -5%) / 2
+  assert.equal(v.meanEntryGap, 0.005); // (+2% and -1%) / 2
+  assert.equal(v.meanFromFill, Math.round(((105 / 102 - 1) + (190 / 198 - 1)) / 2 * 1e4) / 1e4);
+  assert.equal(v.benchmark, null); assert.equal(v.paidUp, 1); assert.equal(v.positiveSelection, 1);
+  assert.equal(selectionVsEntry([]).meanSelection, null);
+  const twelve = (t) => ({ tr: Array.from({ length: 12 }, () => t) });
+  const sm = summarise([twelve(['O', 0.01, -0.02, 0.03, 3, 0.5, 0, null, null, 0]), twelve(['S', -0.03, -0.04, 0.01, 2, -1, 0, null, null, 0])]);
+  assert.equal(sm[0].meanRAll, -0.25); assert.deepEqual(sm[0].maeQ, [-0.038, -0.035, -0.03, -0.025, -0.022]);
+});

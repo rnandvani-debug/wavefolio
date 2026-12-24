@@ -315,7 +315,7 @@ export function computeMetrics(S, price) {
     year: d.slice(0, 7), revenue: atYear(rev, d), netIncome: atYear(ni, d), ebit: atYear(ebit, d), equity: atYear(eq, d),
     roe: atYear(ni, d) != null && atYear(eq, d) ? atYear(ni, d) / atYear(eq, d) : null,
     roce: atYear(ebit, d) != null && ceAt(d) > 0 ? atYear(ebit, d) / ceAt(d) : null,
-    cfo: atYear(S.annualOperatingCashFlow, d),
+    cfo: atYear(S.annualOperatingCashFlow, d), debt: atYear(S.annualTotalDebt, d),
   }));
   return {
     price, shares, marketCap: price && shares ? price * shares : null, ttmNetIncome: ttmNI, eps, pe, peExOneOff: oneOff || undefined,
@@ -333,9 +333,10 @@ export function computeMetrics(S, price) {
     salesCagr5: cagr(rev, 5), profitCagr5: cagr(ni, 5), salesGrowth1: cagr(rev, 1), profitGrowth1: cagr(ni, 1),
     ttmAsOf: S.trailingNetIncome?.length ? S.trailingNetIncome[S.trailingNetIncome.length - 1].d : null,
     quarters: (() => { const qr = S.quarterlyOperatingRevenue?.length ? S.quarterlyOperatingRevenue : S.quarterlyTotalRevenue, qn = S.quarterlyNetIncome || [], qe = S.quarterlyEBIT || [];
-      const ds = [...new Set([...(qr || []), ...qn].map((x) => x.d))].sort().slice(-6);
+      const ds = [...new Set([...(qr || []), ...qn].map((x) => x.d))].sort().slice(-9); // up to nine, so a trailing year can be compared with the one before
       return ds.map((d) => ({ period: d, revenue: atYear(qr, d), netIncome: atYear(qn, d), ebit: atYear(qe, d) })); })(),
     isFinancial: lastV(ebit) == null && (S.annualInterestExpense?.length > 0),
+    sharesHist: (S.annualOrdinarySharesNumber || []).slice(-3),
     ...deepMetrics(S, price),
   };
 }
