@@ -328,11 +328,6 @@ const GATE = {};
     console.log('Top lists forward record:', JSON.stringify(Object.fromEntries(Object.entries(outF.summary).map(([k, v]) => [k, { days: v.days, entered: v.entered, closed: v.closed, noFill: v.noFill, evidence: v.evidence }]))));
   }
   await fs.writeFile(FOUT, JSON.stringify(outF));
-  // exit research: derived from the ledger and the candles on every full refresh; a quick build republishes the last copy
-  { const XOUT = new URL('../public/data/exit-research.json', import.meta.url); let ex = { pending: true, note: 'Exit research is worked out at the next full refresh (3:45 PM IST on trading days).' };
-    if (!FAST) { const { buildExitResearch } = await import('./exit-research.mjs'); ex = buildExitResearch(L.sig, (sym) => FWDBARS.get(sym) || null, new Date().toISOString()); console.log('Exit research:', JSON.stringify(ex.scope)); }
-    else if (process.env.URL) { try { const r = await fetch(process.env.URL + '/data/exit-research.json', { headers: { 'Cache-Control': 'no-cache' } }); if (r.ok) ex = await r.json(); } catch { /* shown as pending */ } }
-    await fs.writeFile(XOUT, JSON.stringify(ex)); }
   Object.assign(GATE, { top: outTop, prevTop, fwd: outF, prevFwd: prevF });
 }
 // run log: when the data cutoff was and when the job actually finished (kept for the last 60 runs)
@@ -342,6 +337,12 @@ await fs.writeFile(XOUT, JSON.stringify(exceptions));
 await fs.writeFile(OUT, JSON.stringify(universe));
 const dates = stocks.map((x) => x.d).filter(Boolean).sort();
 const L = FAST && ledgerRaw ? ledgerRaw : closeLedger(ledger, dates.length ? dates[dates.length - 1] : null);
+  // exit research: derived from the ledger and the candles on every full refresh; a quick build republishes the last copy
+  { const XOUT = new URL('../public/data/exit-research.json', import.meta.url); let ex = { pending: true, note: 'Exit research is worked out at the next full refresh (3:45 PM IST on trading days).' };
+    if (!FAST) { try { const { buildExitResearch } = await import('./exit-research.mjs'); ex = buildExitResearch(L.sig, (sym) => FWDBARS.get(sym) || null, new Date().toISOString()); console.log('Exit research:', JSON.stringify(ex.scope)); }
+      catch (e) { ex = { pending: true, failed: String(e && e.message || e), note: 'Exit research could not be worked out at this refresh. The signal ledger is not affected.' }; console.error('Exit research failed (derived research only; the refresh continues):', e); } }
+    else if (process.env.URL) { try { const r = await fetch(process.env.URL + '/data/exit-research.json', { headers: { 'Cache-Control': 'no-cache' } }); if (r.ok) ex = await r.json(); } catch { /* shown as pending */ } }
+    await fs.writeFile(XOUT, JSON.stringify(ex)); }
 { const nl = flagLevels(L.sig); if (nl) console.log('Signal ledger: flagged', nl, 'older records whose levels are not possible prices (records kept as published).'); } // additive flag, applied on every build
 await fs.writeFile(SIG, JSON.stringify(L));
 // EMA radar data file and EMA ledger. A quick build republishes the live copies unchanged.
