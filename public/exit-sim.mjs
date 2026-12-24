@@ -168,6 +168,7 @@ export function recovery(after, { entry, ref, t1, breachRef }, rules = EXIT_RULE
 }
 
 // Roll recovery records up with honest denominators: pending and missing windows are never counted as failures.
+const med = (a) => { if (!a.length) return null; const t = [...a].sort((x, y) => x - y), m = t.length >> 1; return t.length % 2 ? t[m] : (t[m - 1] + t[m]) / 2; };
 export function recoverySummary(list, rules = EXIT_RULES) {
   const res = {};
   for (const N of rules.recoveryHorizons) {
@@ -175,7 +176,9 @@ export function recoverySummary(list, rules = EXIT_RULES) {
     const c = (f) => mature.filter(f).length;
     res[N] = { eligible: list.length, mature: mature.length, pending: rows.filter((r) => r.status === 'pending').length, missing: rows.filter((r) => r.status === 'missing').length + (list.length - rows.length),
       entryTouch: c((r) => r.entryTouch), entryClose: c((r) => r.entryClose), aboveEntryOnDayN: c((r) => r.aboveEntryOnDayN === true), refTouch: c((r) => r.refTouch), t1Touch: c((r) => r.t1Touch),
-      declines: Object.fromEntries(rules.declineSteps.map((s) => [s, c((r) => r.declines[s])])) };
+      declines: Object.fromEntries(rules.declineSteps.map((s) => [s, c((r) => r.declines[s])])),
+      notRecovered: c((r) => !r.entryTouch), medianSessionsToEntry: med(mature.map((r) => r.entryTouch).filter((v) => v != null)),
+      medianWorstBeforeRecovery: med(mature.map((r) => r.worstBeforeRecovery).filter((v) => v != null)), medianBestAfterBreach: med(mature.map((r) => r.bestAfterBreach).filter((v) => v != null)) };
   }
   return res;
 }
