@@ -1,0 +1,38 @@
+// Performance page: exit comparison and recovery after invalidation. The data is SYNTHETIC, produced by the real research code from invented candles.
+const { chromium } = require('playwright'); const path = require('path'); const fs = require('fs');
+let pass = 0, bad = 0; const ok = (c, m, x) => { if (c) { pass++; console.log('PASS', m); } else { bad++; console.log('FAIL', m, x == null ? '' : ':: ' + x); } };
+(async () => { const { buildExitResearch } = await import(path.join(__dirname, '../../scripts/exit-research.mjs'));
+  const B = (d, o, h, l, c) => ({ d, o, h, l, c });
+  const AAA = [B('s0', 100, 101, 99.5, 100), B('d1', 100, 100.5, 99, 99.5), B('d2', 99.5, 99.6, 96, 97.2), B('d3', 97.5, 101, 97, 100.5), B('d4', 100.5, 103, 100, 102.8), B('d5', 103, 126, 102.5, 125.5), B('d6', 125, 127, 124, 126), B('d7', 126, 128, 125, 127)];
+  const BBB = [B('s0', 50, 50.5, 49.5, 50), B('d1', 50, 56, 49.9, 55)];
+  const SIG = [{ s: 'AAA', d: 's0', k: 'CONF', p: 100, inv: 98, t1: 125, o: 'I', tf: 'D' }, { s: 'BBB', d: 's0', k: 'DEV', p: 50, inv: 48, t1: 55, o: 'T', tf: 'W' }, { s: 'CCC', d: 's0', k: 'DEV', p: 10 }, { s: 'DDD', d: 'd7', k: 'DEV', p: 127, inv: 120, t1: 140 }];
+  const X = buildExitResearch(SIG, (s) => ({ AAA, BBB, DDD: AAA }[s] || null), '2027-01-08T10:20:00Z');
+  const b = await chromium.launch();
+  for (const w of [320, 390, 768, 1440]) { const ctx = await b.newContext({ viewport: { width: w, height: 900 }, acceptDownloads: true }); const p = await ctx.newPage(); p.on('pageerror', (e) => { bad++; console.log('ERR', e.message); });
+    await p.goto('http://localhost:8766/#/performance'); await p.waitForSelector('#px-none', { timeout: 15000 });
+    ok(/Not worked out yet/.test(await p.textContent('#pf-exit')), `w${w}: with no file the section says it is not worked out yet`);
+    await p.route('**/data/exit-research.json', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(X) }));
+    await p.reload(); await p.waitForSelector('#px-t', { timeout: 15000 });
+    const t = (await p.textContent('#pf-exit')).replace(/\s+/g, ' ');
+    ok(/Simulation, not a result/.test(t) && /no policy can be called better than another/.test(t), `w${w}: labelled a simulation; no policy is called better on a thin sample`);
+    ok(/1 without usable levels \+ 1 awaiting their first session \+ 0 without candles \+ 2 studied/.test(t), `w${w}: every record is accounted for`, t.slice(300, 520));
+    ok(/1 target first \+ 1 invalidated first \+ 0 open = 2/.test(t) && /agrees with the signal log on every record/.test(t), `w${w}: the wave's own result is stated separately and reconciles`);
+    ok((await p.locator('#px-t tbody tr').count()) === 12, `w${w}: twelve exit policies side by side`);
+    const cell = async (pol, i) => (await p.locator(`#px-t tr[data-pol="${pol}"] td`).nth(i).textContent()).trim();
+    ok((await cell('wave', 6)) === '1' && (await cell('wave', 7)) === '1' && (await cell('fixed-3', 6)) === '1' && (await cell('fixed-5', 7)) === '2', `w${w}: wave and 3% stop out, 5% reaches the target`);
+    ok((await cell('fixed-5', 13)) === 'undefined', `w${w}: profit factor is undefined without a losing trade`, await cell('fixed-5', 13));
+    ok((await cell('atr-2', 3)) === '2' && (await cell('atr-2', 9)) === '—', `w${w}: a policy that could not run shows not run, not zero`);
+    ok(/−/.test(await cell('wave', 14)) || (await cell('wave', 14)) === '0.00%', `w${w}: worst dip keeps its sign`, await cell('wave', 14));
+    await p.selectOption('#px-grp', 'confirmed'); ok((await cell('wave', 1)) === '1' && (await cell('wave', 7)) === '0', `w${w}: confirmed-only view has its own denominator`);
+    await p.selectOption('#px-grp', 'all');
+    const r5 = (await p.locator('#px-r tr[data-hz="5"] td').allTextContents()).map((x) => x.trim());
+    ok(r5[1] === '1' && r5[2] === '1' && r5[3] === '0' && /^1 of 1/.test(r5[5]) && /^1 of 1/.test(r5[8]), `w${w}: 5-session window is mature and counted with its denominator`, r5.join('|'));
+    const r10 = (await p.locator('#px-r tr[data-hz="10"] td').allTextContents()).map((x) => x.trim());
+    ok(r10[2] === '0' && r10[3] === '1' && r10[5] === 'pending', `w${w}: an immature window reads pending, never zero recovered`, r10.join('|'));
+    ok(/stays failed in every row/.test(t) && /never a profit/.test(t), `w${w}: a recovery never re-validates the count or counts as profit`);
+    const sx = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); ok(sx <= 1, `w${w}: page does not scroll sideways`, sx);
+    if (w === 1440) { const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#px-csv')]); const csv = fs.readFileSync(await dl.path(), 'utf8'), ln = csv.trim().split('\n');
+      ok(ln.length === 2 + 4 && /simulation, not a result/.test(ln[0]) && /wave_state/.test(ln[1]), `CSV has context, a header and all four records`, ln.length);
+      const a = ln.find((x) => x.startsWith('AAA|s0|CONF')).split(','); ok(a[8] === 'I' && a[9] === 'd2' && a[10] === '98' && a[13] === 'd1' && a[16] === 'S' && a[17] === '-2.64', `CSV row carries wave result, breach, entry and each policy (98 x 0.998 / (100 x 1.002) - 1 - 0.25% = -2.64%)`, a.slice(8, 18).join('|')); }
+    await ctx.close(); }
+  await b.close(); console.log('checks', pass + bad, 'failed', bad); })();
