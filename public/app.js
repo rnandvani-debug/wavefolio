@@ -1969,6 +1969,32 @@
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([out.join('\n')], { type: 'text/csv' })); a.download = 'wavefolio-cohort.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); });
     if (typeof fitTables === 'function') try { fitTables(); } catch { /* layout helper */ }
   }
+  // Forward record of the archived Top lists (data/top-forward.json). Separate from the signal log: this is a paper book that takes
+  // each day's ranked list at the next session's open. Shown as insufficient evidence until the pre-set counts are reached.
+  async function perfForward() {
+    const el = $('#pf-fwd'); if (!el) return; let F = null, A = null;
+    try { const [a, b] = await Promise.all([fetch('data/top-forward.json', { cache: 'no-cache' }), fetch('data/top-history.json', { cache: 'no-cache' })]); if (a.ok) F = await a.json(); if (b.ok) A = await b.json(); } catch { /* not published yet */ }
+    const nDays = A && Array.isArray(A.days) ? A.days.length : 0, head = `<h2 class="cohh">Ranked lists: forward record <small class="muted" style="font-weight:400">a paper book of the daily Top 10, 25 and 50, separate from the signal log below</small></h2>`;
+    if (!F || !F.books || !F.summary) { el.innerHTML = `${head}<div class="note warn" id="pf-fwd-none"><b>Insufficient evidence: no forward result exists yet.</b> ${nDays ? nDays + ' daily list' + (nDays > 1 ? 's have' : ' has') + ' been archived' : 'The first daily list is archived at the next 3:45 PM IST refresh'}; a position can only be opened on the session after a list is archived. Nothing here is simulated backwards from today's ranking.</div>`; return; }
+    const R = F.rules || {}, pcs = (v, d = 2) => (ok(v) ? (v > 0 ? '+' : '') + num(v * 100, d) + '%' : '<span class="dim">—</span>'), books = (R.books || [10, 25, 50]).map((n) => F.summary[n]).filter(Boolean);
+    const any = books[0] || {}, suff = books.some((b) => b.evidence !== 'insufficient'), bn = Object.keys(any.benchmarks || {});
+    const row = (l, f, tip) => `<tr><td${tip ? ` title="${esc(tip)}"` : ''}>${l}</td>${books.map((b) => `<td class="n">${f(b)}</td>`).join('')}</tr>`;
+    el.innerHTML = `${head}
+      <div class="note ${suff ? '' : 'warn'}" id="pf-fwd-ev"><b>${suff ? 'The pre-set sample counts are reached for at least one book.' : 'Insufficient evidence.'}</b> ${any.days || 0} trading day${any.days === 1 ? '' : 's'} recorded since ${esc(F.started || '—')}; the counts fixed in advance are ${(any.need || {}).days || 60} days and ${(any.need || {}).closed || 100} closed positions per book. ${suff ? '' : 'The figures below are a running record, not a result, and support no conclusion about returns.'} Forward only: every position was opened after its list was archived. Not independently verified.</div>
+      <div class="tablewrap flat" role="region" aria-label="Forward record of the ranked lists" tabindex="0"><table class="scr coh wi" id="pf-fwd-t"><thead><tr><th>Measure</th>${books.map((b) => `<th class="n">Top ${b.size}</th>`).join('')}</tr></thead><tbody>
+      ${row('Evidence', (b) => (b.evidence === 'insufficient' ? '<span class="tag tag-warn">Insufficient</span>' : '<span class="tag tag-fact">Counts reached</span>'))}
+      ${row('Listed · entered · open', (b) => `${b.listed} · ${b.entered} · ${b.open}`)}
+      ${row('Closed: target · invalidation · time limit', (b) => `${b.closed}: ${b.target} · ${b.invalidation} · ${b.timeExit}`)}
+      ${row('No fill · skipped · possible corporate action', (b) => `${b.noFill} · ${b.skipped} · ${b.corporateAction}`, 'No fill: did not trade, or opened beyond a level. Skipped: already held or no free slot.')}
+      ${row('Net result per closed position, average (expectancy)', (b) => pcs(b.netMean))}${row('Net result per closed position, median', (b) => pcs(b.netMedian))}
+      ${row('Share of closed positions with a gain', (b) => (ok(b.winShare) ? num(b.winShare * 100, 0) + '%' : '<span class="dim">—</span>'))}${row('Average gain · average loss', (b) => `${pcs(b.avgWin)} · ${pcs(b.avgLoss)}`)}
+      ${row('Book return, net of assumed costs', (b) => pcs(b.bookReturn))}${row('Largest fall from a peak', (b) => pcs(b.maxDrawdown))}
+      ${row('Average share of the book invested', (b) => (ok(b.avgExposure) ? num(b.avgExposure * 100, 0) + '%' : '<span class="dim">—</span>'))}${row('New positions per slot per day (turnover)', (b) => (ok(b.turnover) ? num(b.turnover, 3) : '<span class="dim">—</span>'))}
+      ${row('Positions larger than 5% of a day\'s traded value', (b) => b.liquidityFlag)}
+      ${bn.map((k) => row(esc(k) + ' over the same days', (b) => pcs(b.benchmarks[k]))).join('')}${bn.map((k) => row('Book minus ' + esc(k), (b) => pcs(b.excess[k]))).join('')}
+      </tbody></table></div>
+      <p class="dim small">Entry: ${esc(R.entry || '')} Exit: ${esc(R.exit || '')} Costs: ${R.costs ? R.costs.slippagePctEachSide + '% slippage each side and ' + R.costs.roundTripChargesPct + '% round-trip charges, assumed' : ''}. ${esc(R.benchmark || '')} Losing positions and unfilled entries stay in the record. <a href="data/top-forward.json" download>Download the full record</a> · <a href="data/top-history.json" download>the archived lists</a>.</p>`;
+  }
   async function perfCohorts(L) {
     const el = $('#pf-coh'); if (!el) return; await emaSigLoad(); cohReg.length = 0;
     const est = { n: 0 };
@@ -2199,6 +2225,7 @@
         <span class="sp"></span></div>
       <p class="muted small" style="margin:0 0 12px">Tracking began <b>${esc(L.started)}</b>. Prices up to the close of <b>${esc(L.asOf || '—')}</b>. A signal is logged on the day a stock’s research status first becomes one of the three below, at that day’s closing price. Returns are signed by direction: a bearish signal counts as a gain when the price falls. The percentage shown is the share of signals with a gain at that point, always with its sample size. ${nInit ? `${nInit.toLocaleString('en-IN')} stocks were already in a setup on the first day (marked “start cohort”); their setups began earlier, so judge the method mainly on new signals.` : ''} When price breaks a signal’s invalidation level, the waves are re-counted: the stock’s status changes, or if it stays the same it is logged again with the new levels (marked “re-count”).</p>
       ${L.sig.filter((r) => ok(r.r21)).length < MINN ? '<div class="note warn"><b>Insufficient sample size — performance is not statistically meaningful.</b> Fewer than ' + MINN + ' signals have a full month of history. Read the numbers below as a log, not as proof that the method works.</div>' : ''}
+      <div id="pf-fwd"></div>
       <h2 class="cohh">Summary <small class="muted" style="font-weight:400">follows the Origin and Direction controls above; not changed by the column filters in the signal log below</small></h2>
       <div class="note" id="pf-acct" style="margin-bottom:12px"></div>
       <div class="pfsum" id="pf-sum"></div>
@@ -2233,6 +2260,7 @@
       <div class="tablewrap" id="pf-wrap" data-keep="1"><table class="scr cf-t"><thead><tr id="pf-head"></tr></thead><tbody id="pf-rows"></tbody></table></div>
       <div class="note">This is a record of what happened after each signal, not a forecast and not investment advice. 1 week means 5 trading days and 1 month means 21 trading days after the signal date, using daily closing prices. Costs, slippage and position sizing are not included. Outcome compares the first touch of target 1 or the invalidation level using daily highs and lows; if both are touched on the same day it is counted as invalidated. A signal stops updating about three months after it was logged.</div>`;
     perfCohorts(L);
+    perfForward();
     CF.bind($('#pf-tbar'), cfg); CF.bind($('#pf-chips'), cfg); CF.bind($('#pf-wrap'), cfg);
     $('#pf-jump').addEventListener('click', () => { const hop = () => { const el = $('#pf-log'); if (el) el.scrollIntoView({ block: 'start', behavior: 'instant' }); }; hop(); setTimeout(hop, 300); const fb = $('#pf-fbtn'); if (fb) fb.focus({ preventScroll: true }); }); // instant: on a phone the log is many screens down and a smooth scroll stopped short of it
     $('#pf-origin').addEventListener('change', (e) => { perf.origin = e.target.value; perf.page = 0; draw(); });

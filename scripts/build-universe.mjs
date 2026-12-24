@@ -134,10 +134,13 @@ if (LIMIT) list = list.slice(0, LIMIT);
 
 const out = new Map(prev);
 if (!FAST) { try { IXB = (await getChart('^NSEI', '1d')).bars; const x = EM.analyze(IXB, 200, '1d'); if (x.ok) REGIME = x.dist > 0 && x.sl >= 0 ? 'U' : x.dist < 0 && x.sl <= 0 ? 'D' : 'M'; } catch { IXB = null; } }
+const FWDBARS = new Map(), BENCH = {}, dayOfBar = (t) => new Date(t + 19800e3).toISOString().slice(0, 10);
+const BENCH_NAMES = { '^CRSLDX': 'Nifty 500 (price index)', '^CNX100': 'Nifty 100 (price index)', 'NIFTYMIDCAP150.NS': 'Nifty Midcap 150 (price index)', 'NIFTYSMLCAP250.NS': 'Nifty Smallcap 250 (price index)' };
 let done = 0, kept = 0, failed = 0;
 async function one({ s, n }) {
   try {
     const ch = await getChart(s, '1d');
+    FWDBARS.set(s, ch.bars.slice(-130).map((x) => ({ d: dayOfBar(x.t), o: x.o, h: x.h, l: x.l, c: x.c }))); // candles for the forward record of the ranked lists
     const f = await getFundamentals(s, ch.price);
     const row = { s, n, p: r2(ch.price), pe: r2(f.pe), mc: f.marketCap ? Math.round(f.marketCap / 1e7) : null, roe: r4(f.roe), roce: r4(f.roce),
       de: r2(f.debtToEquity), pb: r2(f.pb), sg: r4(f.salesCagr3), pg: r4(f.profitCagr3), h52: r2(ch.high52), l52: r2(ch.low52), fin: f.isFinancial ? 1 : 0 };
@@ -216,6 +219,7 @@ for (const [ys, n, g, k] of INDICES) {
   const s = ys.replace(/\.NS$/, '');
   try {
     const ch = await getChart(ys, '1d');
+    if (BENCH_NAMES[ys] && ch.bars && ch.bars.length) BENCH[BENCH_NAMES[ys]] = Object.fromEntries(ch.bars.slice(-130).map((x) => [dayOfBar(x.t), x.c]));
     if (!ch.bars || ch.bars.length < 30) {
       // The feed has a quote for this index but no price history: show the value, and say the wave count is unavailable.
       const qp = ch.quote && ch.quote.p; if (!(qp > 0)) throw new Error('no quote');
@@ -309,6 +313,20 @@ if (FAST) { universe.cutoff = old.cutoff || null; universe.dataCheck = old.dataC
   if (!FAST) { const { appendTop } = await import('./top-history.mjs'); const dd = stocks.map((x) => x.d).filter(Boolean).sort(); const r = appendTop(prevTop, { date: dd.length ? dd[dd.length - 1] : null, built: new Date().toISOString(), engine: NW.VERSION, scoreVersion: globalThis.WFScore.VERSION, stocks, S: globalThis.WFScore, EM: globalThis.EMAR }); outTop = r.archive; console.log('Top setups archive:', r.added ? 'added ' + outTop.days[outTop.days.length - 1].d : 'not added (' + r.why + ')', '· days held', outTop.days.length); }
   await fs.mkdir(new URL('../public/data/', import.meta.url), { recursive: true });
   await fs.writeFile(TOUT, JSON.stringify(outTop));
+  // ---------- forward record of those lists: read back from the live site, moved forward on a full refresh, never rebuilt from scratch ----------
+  const FOUT = new URL('../public/data/top-forward.json', import.meta.url);
+  let prevF = null, fOk = false;
+  if (process.env.URL) { for (let i = 0; i < 3 && !fOk; i++) { try { const r = await fetch(process.env.URL + '/data/top-forward.json', { headers: { 'Cache-Control': 'no-cache' } }); if (r.ok) { prevF = await r.json(); fOk = true; } else if (r.status === 404) { fOk = true; } } catch { /* retry */ } } }
+  else fOk = true;
+  if (!fOk) { console.error('Could not read the live forward record of the Top lists. Stopping so the record is not lost.'); process.exit(1); }
+  let outF = prevF || { pending: true, note: 'The forward record starts with the first archived list.', books: null };
+  if (!FAST && outTop.days && outTop.days.length && IXB && IXB.length) {
+    const { stepForward } = await import('./top-forward.mjs');
+    const sessions = IXB.slice(-130).map((x) => dayOfBar(x.t));
+    outF = stepForward(prevF && prevF.books ? prevF : null, outTop, (sym) => FWDBARS.get(sym) || null, sessions, BENCH, new Date().toISOString());
+    console.log('Top lists forward record:', JSON.stringify(Object.fromEntries(Object.entries(outF.summary).map(([k, v]) => [k, { days: v.days, entered: v.entered, closed: v.closed, noFill: v.noFill, evidence: v.evidence }]))));
+  }
+  await fs.writeFile(FOUT, JSON.stringify(outF));
 }
 // run log: when the data cutoff was and when the job actually finished (kept for the last 60 runs)
 universe.runs = [...(old.runs || []), { kind: FAST ? 'quick' : 'full', started: new Date(t0).toISOString(), finished: new Date().toISOString(), cutoff: FAST ? (old.cutoff || null) : (latestD || null), updated: done, failed, skipped: kept }].slice(-60);
