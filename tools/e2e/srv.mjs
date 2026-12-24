@@ -56,7 +56,7 @@ for (let k = 0; k < 260; k++) { const b = base[k % base.length]; uni.stocks.push
 for (const x of uni.stocks) { if (!(x.pe > 0) || rnd() < .1) continue; const fs = 2 + Math.floor(rnd() * 8);
   Object.assign(x, { fy: x.fin ? null : +(rnd() * .12 - .02).toFixed(4), ey: x.fin ? null : +(rnd() * .15).toFixed(4), cfp: +(rnd() * 1.8).toFixed(2), ic: +(rnd() * 40).toFixed(2), sg5: x.sg, pg5: x.pg, fs: x.fin ? null : fs, fsn: x.fin ? null : 9, cmin: +((x.fin ? x.roe : x.roce) * (.6 + rnd() * .4)).toFixed(4), gy: 1 + Math.floor(rnd() * 4), gyn: 4, ag: +(rnd() * .3).toFixed(4), eg: +(rnd() * .4).toFixed(4) }); }
 let qn = 0;
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
 http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x'); const j = (b, s = 200) => { res.writeHead(s, { 'content-type': 'application/json' }); res.end(JSON.stringify(b)); };
   const s = (u.searchParams.get('s') || '').toUpperCase();

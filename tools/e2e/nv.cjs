@@ -5,7 +5,7 @@ const spill = (sel) => [...document.querySelectorAll(sel)].map((e) => e.scrollWi
 (async () => {
   const b = await chromium.launch();
   for (const w of [320, 360, 390, 430]) {
-    const p = await b.newPage({ viewport: { width: w, height: 760 } }); const T = '[' + w + '] ';
+    const p = await b.newPage({ viewport: { width: w, height: 760 } }); await p.addInitScript(() => { try { if (!localStorage.getItem('wf.pfView')) localStorage.setItem('wf.pfView', JSON.stringify('all')); } catch (e) { /* storage off */ } }); const T = '[' + w + '] ';
     p.on('pageerror', (e) => ck(T + 'no page error', false, e.message));
     await p.goto('http://localhost:8766/#/'); await p.waitForSelector('.scard'); await p.waitForTimeout(600);
     ck(T + 'menu button visible, strip hidden', await p.isVisible('#navbtn') && !(await p.isVisible('.nav a')));

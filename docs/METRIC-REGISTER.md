@@ -54,3 +54,58 @@ pillars; P/E, ROE, ROCE and other ratios as received from the provider; setup sc
 ## Forward record of ranked lists (scripts/top-forward.mjs)
 
 Net return per position = exit / entry after slippage on both sides and round-trip charges. Book return compounds the equal-slot daily returns, idle slots at zero. Maximum drawdown is on that daily book curve. Expectancy = mean net return of closed positions. Exposure = filled slot-days / all slot-days. Turnover = new entries per day as a share of book size. Excess = book return minus the price index return over the same days.
+
+## Company earnings category (public/profit.js, "profitability v1 (24 Dec 2026)")
+
+Source: the data provider's annual and quarterly statements (net income, revenue, EBIT, equity, debt, operating cash flow, share count). Not exchange filings. Unknown for every company: filing time, audit status, restatements, whether figures are consolidated or standalone, exceptional items. Units: rupees. Missing is unknown, never a loss.
+
+- **Trend basis.** Trailing four discrete quarters against the four before them when eight consecutive quarters exist; otherwise the latest financial year against the one before. The sign always comes from the trailing twelve months when available.
+- **Order of the truth table.** Unknown sign → Insufficient data. Zero → Break-even. Positive: was negative a year earlier → Recent turnaround; else up more than 5% → Profitable and growing; down more than 5% → Profitable and declining; within 5% → Profitable, stable; no comparison → Profitable, trend unknown. Negative: was positive or zero → New loss; loss narrower → Losses reducing; wider → Losses increasing; within 5% or mixed → Persistent or mixed losses; no comparison → Loss-making, trend unknown.
+- **Loss reduction %** = 100 × (|earlier loss| − |current loss|) ÷ |earlier loss|, only when both periods are losses. Worked: −100 to −70 gives +30%; −70 to −100 gives −42.86%. Never worked out across a change of sign or from zero.
+- **Profit change %** only when both periods are profits.
+- **Strict improving-losses screen** (opt-in): at least 20% narrower loss in each of the last two annual comparisons; trailing year still a loss and narrower; three of the latest four quarters better than a year earlier; revenue not falling; operating margin improving; operating cash flow positive or improving; debt stable or falling against revenue; positive net worth. A test that cannot be run is N/A and the screen is not passed. Worked: annual losses −500, −350, −200, −80, −10 pass the annual test (30%, 42.9%, 60%, 87.5%) and nothing else without quarters.
+- **Core list eligibility**: categories Recent turnaround and the four Profitable ones. A row the build has not classified yet falls back to the legacy rule (trailing PE above 0) and says so.
+- Independent references: tests/profit.test.mjs, figures worked by hand.
+
+## Exit research (public/exit-sim.mjs, scripts/exit-research.mjs, "exit-research v1 (24 Dec 2026)")
+
+- **Entry fill**: open of the first session after the signal date, plus 0.2% slippage. No fill if that open is at or below the invalidation or at or above target 1.
+- **Fixed stop** = entry × (1 − p ÷ 100). **ATR stop** = entry − k × ATR(14, Wilder), ATR from the last completed candle before entry, frozen.
+- **Net return** = exit × (1 − 0.2%) ÷ (entry × (1 + 0.2%)) − 1 − 0.25%. Worked: in at 100, out at 98: 98 × 0.998 ÷ (100 × 1.002) − 1 − 0.0025 = −2.64%.
+- **Worst dip / best rise** (MAE, MFE): lowest low and highest high against the entry while the trade is open; on the exit candle the bound is the exit price, because daily data cannot show more.
+- **R** = net return ÷ planned risk (entry to stop). Not defined for the time-only policy.
+- **Gross reward to risk at entry** = (target − entry) ÷ (entry − stop). Worked: entry 100, target 120: 5% stop gives 4, 10% stop gives 2; break-even hit rates before costs 20% and 33.33%.
+- **Equal planned risk**: exposure = planned loss ÷ stop distance. Worked: ₹50,000 at 5% = ₹10,00,000; at 10% = ₹5,00,000; at 15% = ₹3,33,333.
+- **Selection versus entry**: selection = latest close ÷ signal close − 1; entry gap = fill ÷ signal close − 1; from fill = latest close ÷ fill − 1. Gross, no index comparison (none connected).
+- **Recovery windows**: counted in sessions after the breach candle; a window is mature only when that many candles exist.
+- Independent references: tests/exitsim.test.mjs and tests/exitresearch.test.mjs, figures worked by hand; browser fixture in tools/e2e/ex.cjs.
+
+## Data dictionary: fields added 24 Dec 2026
+
+| Field | Where | Meaning | Unit | Missing means |
+|---|---|---|---|---|
+| pfc | list row | Earnings category code (U, BE, TA, GR, DE, ST, PU, NL, LR, LI, LP, LU) | code | not classified yet |
+| pfb | list row | Badges: consistent, early-recovery-watch, negative-net-worth, dilution-over-10pct, revenue-falling, strict-improving-losses | list | none apply or unknown |
+| plr / pch | list row | Loss reduction % / profit change % | percent | not defined for this pair of periods |
+| pqi | list row | Quarters better than a year earlier, as "n/m" | count | fewer than five quarters |
+| pas / pbs | list row | Latest period end / basis (Q8 trailing quarters, FY annual) | date / code | unknown |
+| pf | signal record | Earnings category on the day the signal was logged | code | logged before 24 Dec 2026: not recorded, never back-filled |
+| policies | top-history day | Challenger lists by policy name | object | policy did not exist that day |
+| challengers | top-forward | Forward books of challenger policies | object | not started |
+| selection | exit-research | Selection versus entry figures | fractions | not worked out yet |
+
+## Added 25 Dec 2026
+
+| Measure | Formula | Worked example | Missing input |
+| --- | --- | --- | --- |
+| Stop of an exit | Wave: the setup's invalidation. Fixed: fill × (1 − pct ÷ 100). ATR: fill − k × ATR(14) frozen before entry | Fill 100, 5% stop = 95 | No stop = the exit is not run |
+| Reward to risk of an exit, gross | (target 1 − fill) ÷ (fill − that exit's stop) | Fill 50, stop 48, target 55: 5 ÷ 2 = 2.50 | Shown as a dash |
+| Reward to risk of an exit, net | (target × (1 − s) − fill × (1 + s) − fill × c) ÷ (fill × (1 + s) − stop × (1 − s) + fill × c), s = slippage a side, c = charges | Fill 50, stop 48, target 55, s 0.2%, c 0.25%: 4.665 ÷ 2.321 = 2.01 | Shown as a dash |
+| Worst dip on ₹10 lakh | floor(10,00,000 ÷ (fill × (1 + s))) shares × fill × worst dip % | Fill 100, dip −4%: 9,980 × 100 × −0.04 = −₹39,920 | Shown as a dash |
+| Portfolio final value | Capital + realised profit and loss + open positions marked to the latest close net of exit costs | ₹1 crore, three positions of ₹9,99,996 at +9.31%, −2.64%, −2.64%: ₹1,00,40,300 | Trades without a fill are never taken |
+| Largest fall, closed trades | Largest (peak − value) ÷ peak on the curve of capital plus realised result | Peak 30,00,000 then 29,60,000: 1.33% | 0 when nothing has closed |
+| Turnover | Total bought ÷ capital | ₹29,99,988 bought on ₹1 crore = 0.30× | — |
+| Cash burn | −(free cash flow) when negative; operating cash flow is used, and named, when free cash flow is missing | FCF −200: burn 200 | Unknown |
+| Years of cash at this burn | Cash and equivalents ÷ burn | 150 ÷ 200 = 0.75 | Unknown when either input is missing |
+| Lender screen | Loss narrowing 20% twice; quarters better year on year; income not falling; net worth positive and not shrinking; NPA, capital adequacy, provision cover, net interest margin | — | The last four need exchange filings and read N/A, so the screen cannot pass |
+| Statement age | Whole months from the period end the earnings category is based on to today | Period ending Sep 2026, today Dec 2026: 3 | Not available |
