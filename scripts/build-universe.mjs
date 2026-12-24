@@ -3,7 +3,7 @@
 // Env: UNIVERSE_LIMIT (test with a few symbols), UNIVERSE_BUDGET_MIN (stop early, keep old values; default 11).
 import fs from 'node:fs/promises';
 import { getFundamentals, getChart, scorecard } from '../netlify/shared/yahoo.mjs';
-import { openLedger, updateStock, closeLedger } from './signals.mjs';
+import { openLedger, updateStock, closeLedger, flagLevels } from './signals.mjs';
 await import('../public/neowave.js'); // attaches globalThis.NeoWave
 const NW = globalThis.NeoWave;
 await import('../public/vcp.js'); // attaches globalThis.VCP (trend template and contraction-base detector)
@@ -337,6 +337,7 @@ await fs.writeFile(XOUT, JSON.stringify(exceptions));
 await fs.writeFile(OUT, JSON.stringify(universe));
 const dates = stocks.map((x) => x.d).filter(Boolean).sort();
 const L = FAST && ledgerRaw ? ledgerRaw : closeLedger(ledger, dates.length ? dates[dates.length - 1] : null);
+{ const nl = flagLevels(L.sig); if (nl) console.log('Signal ledger: flagged', nl, 'older records whose levels are not possible prices (records kept as published).'); } // additive flag, applied on every build
 await fs.writeFile(SIG, JSON.stringify(L));
 // EMA radar data file and EMA ledger. A quick build republishes the live copies unchanged.
 const lastD = dates.length ? dates[dates.length - 1] : null;
