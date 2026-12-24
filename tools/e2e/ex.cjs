@@ -42,6 +42,8 @@ let pass = 0, bad = 0; const ok = (c, m, x) => { if (c) { pass++; console.log('P
     const sel = (await p.textContent('#px-sel')).replace(/\s+/g, ' ');
     ok(/\+12(\.00?)?%/.test(sel) && /Unavailable/.test(sel) && /cannot be answered yet/.test(sel), `w${w}: selection is (127/100 - 1 + 55/50 - 1 + 99/100 - 1) / 3 = +12%, and the market comparison is unavailable, not invented`, sel.slice(0, 260));
     ok((await p.locator('#px-q tbody tr').count()) === 12 && /R/.test(await cell('wave', 16)), `w${w}: excursion spread per policy and the equal-risk (R) column are present`, await cell('wave', 16));
+    { const br = (await p.locator('#px-bridge-t tbody tr').allTextContents()).map((x) => x.replace(/\s+/g, ' ').trim());
+      ok(br.length === 12 && /scope of this study\)\s*5/.test(br[5]) && /= studied\s*3/.test(br[9]) && /no trade\)\s*0$/.test(br[10]) && /= simulated fills\s*3/.test(br[11]), `w${w}: the bridge from every stock to a simulated fill lists each step: 5 signals, 3 studied, 3 filled`, br.slice(5).join(' / ')); }
     // ---- second pass: portfolio test, custom stop, failed waves under each exit, windows, breakdowns, sort and filter
     // Hand arithmetic. Fills: AAA 100, BBB 50, EEE 100; slippage 0.2% a side, charges 0.25%. Rs 10 lakh a position in whole shares:
     //   AAA and EEE: floor(1,000,000 / 100.2) = 9,980 shares = Rs 999,996. BBB: floor(1,000,000 / 50.1) = 19,960 shares = Rs 999,996.

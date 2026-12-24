@@ -93,3 +93,19 @@ Source: the data provider's annual and quarterly statements (net income, revenue
 | policies | top-history day | Challenger lists by policy name | object | policy did not exist that day |
 | challengers | top-forward | Forward books of challenger policies | object | not started |
 | selection | exit-research | Selection versus entry figures | fractions | not worked out yet |
+
+## Added 25 Dec 2026
+
+| Measure | Formula | Worked example | Missing input |
+| --- | --- | --- | --- |
+| Stop of an exit | Wave: the setup's invalidation. Fixed: fill × (1 − pct ÷ 100). ATR: fill − k × ATR(14) frozen before entry | Fill 100, 5% stop = 95 | No stop = the exit is not run |
+| Reward to risk of an exit, gross | (target 1 − fill) ÷ (fill − that exit's stop) | Fill 50, stop 48, target 55: 5 ÷ 2 = 2.50 | Shown as a dash |
+| Reward to risk of an exit, net | (target × (1 − s) − fill × (1 + s) − fill × c) ÷ (fill × (1 + s) − stop × (1 − s) + fill × c), s = slippage a side, c = charges | Fill 50, stop 48, target 55, s 0.2%, c 0.25%: 4.665 ÷ 2.321 = 2.01 | Shown as a dash |
+| Worst dip on ₹10 lakh | floor(10,00,000 ÷ (fill × (1 + s))) shares × fill × worst dip % | Fill 100, dip −4%: 9,980 × 100 × −0.04 = −₹39,920 | Shown as a dash |
+| Portfolio final value | Capital + realised profit and loss + open positions marked to the latest close net of exit costs | ₹1 crore, three positions of ₹9,99,996 at +9.31%, −2.64%, −2.64%: ₹1,00,40,300 | Trades without a fill are never taken |
+| Largest fall, closed trades | Largest (peak − value) ÷ peak on the curve of capital plus realised result | Peak 30,00,000 then 29,60,000: 1.33% | 0 when nothing has closed |
+| Turnover | Total bought ÷ capital | ₹29,99,988 bought on ₹1 crore = 0.30× | — |
+| Cash burn | −(free cash flow) when negative; operating cash flow is used, and named, when free cash flow is missing | FCF −200: burn 200 | Unknown |
+| Years of cash at this burn | Cash and equivalents ÷ burn | 150 ÷ 200 = 0.75 | Unknown when either input is missing |
+| Lender screen | Loss narrowing 20% twice; quarters better year on year; income not falling; net worth positive and not shrinking; NPA, capital adequacy, provision cover, net interest margin | — | The last four need exchange filings and read N/A, so the screen cannot pass |
+| Statement age | Whole months from the period end the earnings category is based on to today | Period ending Sep 2026, today Dec 2026: 3 | Not available |

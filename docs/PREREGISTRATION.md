@@ -67,3 +67,31 @@ Each is compared with the unchanged baseline on the same horizon. Primary measur
 - **D. Wave alone against wave plus one confirmation.** Arms: bullish wave signals where, on the signal day, the stock also passed the Stage 2 trend template (8 of 8), against all bullish wave signals. One confirmation only; EMA state is not added on top, to avoid counting related evidence twice. The Stage 2 result is stored on the signal (`s2`) from the first refresh after 24 Dec 2026; earlier signals are not in this test.
 
 Evaluation windows shown as experiments beside the unchanged 63-session books: daily 5, 10 and 20 sessions; weekly 20, 40 and 60; monthly 63, 126 and 252. Every label carries its session count. No exchange holiday calendar is connected, so sessions are counted from the candles that exist.
+
+## Portfolio test of the exits (registered 25 Dec 2026, before any result was read)
+
+Rules `portfolio-test v1 (25 Dec 2026)`, in `public/exit-sim.mjs` (`PORTFOLIO_RULES`, `portfolioRun`).
+
+- One paper book per exit policy: ₹1 crore, at most 10 positions, one position per stock at a time.
+- Same-session candidates are taken in this order: higher setup score stored with the signal, then confirmed before developing, then symbol A to Z. A candidate with no free slot or not enough cash is skipped and counted. Nothing is queued.
+- Equal capital: ₹10 lakh a position in whole shares at the fill including assumed slippage.
+- Equal planned risk: shares = ₹1 lakh ÷ (fill − that exit's own stop), whole shares, capped at ₹20 lakh and at free cash. The exit with no price stop is left out.
+- Cash from an exit is usable from the next session.
+- Open positions are carried at cost in the dated curve and marked to the latest close, net of assumed exit costs, only in the final figure. The drawdown figure covers closed trades only and says so.
+- Not applied, and stated on the page: sector limits (no verified sector source), liquidity limits, taxes, margin.
+- Primary measure, read only when every book has 100 closed trades and 60 sessions: final value net of costs. Secondary: largest fall, longest run of losses, turnover, trades skipped.
+- No comparison with the market is made until a total-return index source is connected.
+
+### Custom stop sizes
+
+The page lets a reader try any fixed stop percentage on the same candles. This is exploration after the fact. A custom stop is not one of the registered exits, its result is labelled as such, and it must never be used to name a best stop.
+
+## Blind review pack (registered 25 Dec 2026)
+
+Rules `review-pack v1 (25 Dec 2026)`, in `scripts/review-pack.mjs`.
+
+- 200 windows: 160 from the signal ledger (one per stock and chart; flagged records left out) and 40 control windows where the engine tracked no setup.
+- Groups are chart × research status. Each group gives at least five windows when it has five; the rest are shared so that every group gives about the same share of itself. Order inside a group is a fixed hash of the record id. No randomness, no hand selection.
+- The reviewer sheet holds only stock, chart and window dates. The engine's reading is in a separate answer key.
+- Scoring fixed in advance: agreement on direction, agreement on pattern family, invalidation within 2% of the engine's, and for controls whether the reviewer also sees no setup.
+- Nothing is called validation until a named human reviewer has labelled all 200. Labels from an AI model are never presented as expert validation.
