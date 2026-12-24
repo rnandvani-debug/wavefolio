@@ -7,6 +7,7 @@ const CORE = new Set(['GR', 'DE', 'TA']);                                 // the
 (async () => { const b = await chromium.launch();
   for (const w of [390, 1440]) { const ctx = await b.newContext({ viewport: { width: w, height: 900 } }); const p = await ctx.newPage(); const T = `w${w}: `;
     p.on('pageerror', (e) => { bad++; console.log('ERR', e.message); });
+    if (process.env.WIDE) await p.addInitScript(() => { const st = document.createElement('style'); st.textContent = "* { font-family: 'DejaVu Serif', serif !important; }"; document.addEventListener('DOMContentLoaded', () => document.head.appendChild(st)); }); // a machine without the theme fonts
     const cat = new Map(), pe = new Map();
     await p.route('**/data/universe.json', async (r) => { const res = await r.fetch(), u = await res.json(); (u.stocks || []).forEach((x, i) => { const c = CYCLE[i % CYCLE.length]; if (c) x.pfc = c; else delete x.pfc; if (c === 'LR') x.plr = 30; cat.set(x.s, c); pe.set(x.s, x.pe); }); await r.fulfill({ response: res, json: u }); });
 
@@ -97,4 +98,4 @@ const CORE = new Set(['GR', 'DE', 'TA']);                                 // the
     if (w === 1440) { await p.click('#al-head button[data-fun="sym"]'); await p.waitForSelector('.cf-pop [data-v]'); await p.fill('.cf-pop [data-v]', 'TCS'); await p.click('.cf-pop [data-apply]'); await p.waitForTimeout(300);
       ok((await p.locator('#al-rows tr').count()) === 1 && /1 of 2 alerts/.test(await p.textContent('#al-count')), T + 'Alerts: a stock filter leaves one of two and says so'); }
     await ctx.close(); }
-  await b.close(); console.log('checks', pass + bad, 'failed', bad); })();
+  await b.close(); console.log('checks', pass + bad, 'failed', bad); })().catch((e) => { console.log('CRASH', String(e && e.message).split('\n').slice(0, 4).join(' / ')); console.log('checks', pass + bad + 1, 'failed', bad + 1); process.exit(1); });
