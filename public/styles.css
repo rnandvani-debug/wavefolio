@@ -949,3 +949,12 @@ select, input, textarea { max-width: 100%; box-sizing: border-box; } label.hsort
 .fno-table .cf-sort, .fd-table .cf-sort, #al-wrap .cf-sort { white-space: normal; text-align: inherit; padding: 2px; line-height: 1.2; }
 .fno-table .cf-fun, .fd-table .cf-fun { min-width: 24px; }
 @media (max-width: 1560px) { .fno-table td.fx .nm { max-width: 130px; } .fd-table td.fx .nm { display: inline-block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; } .fno-table td, .fno-table th, .fd-table td, .fd-table th { padding-left: 6px; padding-right: 6px; } }
+/* Table mode of the card lists (Top setups, VCP, EMA Radar, Indices): one real table that scrolls inside its own labelled region */
+main:has(.tp-table), main:has(.vc-table), main:has(.em-table), main:has(.idx-table) { max-width: 1760px; }
+.tp-table, .vc-table, .em-table, .idx-table { width: 100%; }
+.tp-table th.cf-th, .vc-table th.cf-th, .em-table th.cf-th, .idx-table th.cf-th { white-space: normal; vertical-align: bottom; }
+.tp-table .cf-sort, .vc-table .cf-sort, .em-table .cf-sort, .idx-table .cf-sort { white-space: normal; text-align: inherit; padding: 2px; line-height: 1.2; }
+.tp-table .cf-fun, .vc-table .cf-fun, .em-table .cf-fun, .idx-table .cf-fun { min-width: 24px; }
+.tp-table td.fx .sc-nm, .vc-table td.fx .sc-nm, .em-table td.fx .sc-nm { display: block; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
+.tp-table tr.rowlink, .vc-table tr.rowlink, .em-table tr.rowlink, .idx-table tr.rowlink { cursor: pointer; }
+.tp-table td, .vc-table td, .em-table td, .idx-table td, .tp-table th, .vc-table th, .em-table th, .idx-table th { padding-left: 8px; padding-right: 8px; }

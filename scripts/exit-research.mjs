@@ -1,7 +1,8 @@
 // Runs the exit research (public/exit-sim.mjs) over the signal ledger at each full refresh and writes public/data/exit-research.json.
 // Scope: NEW bullish signals (not the start cohort, not re-counts, not bearish research). The original ledger records are read,
 // never changed. Everything here is a simulation on daily candles: none of it is a realised result and none of it is advice.
-import { EXIT_RULES, matrix, entryFill, recovery, recoverySummary, allPolicies, policyId } from '../public/exit-sim.mjs';
+import { EXIT_RULES, PORTFOLIO_RULES, GROUPS, matrix, entryFill, recovery, recoverySummary, allPolicies, policyId, portfolioRun } from '../public/exit-sim.mjs';
+export { GROUPS };
 
 const R4 = (v) => (typeof v === 'number' && isFinite(v) ? Math.round(v * 1e4) / 1e4 : null);
 const originOf = (r) => (r.i ? 'start' : r.rc ? 'recount' : 'new');
@@ -19,11 +20,18 @@ export function selectionVsEntry(rows) {
     meanEntryGap: R4(mean(gap)), medianEntryGap: R4(median(gap)), paidUp: f.length ? gap.filter((v) => v > 0).length : null, meanFromFill: R4(mean(exe)), medianFromFill: R4(median(exe)),
     note: 'Gross price moves, before slippage and charges. Selection = latest close against the signal-day close. Entry gap = next-session fill against the signal-day close (positive means the fill was dearer). From fill = latest close against that fill.', benchmark: null };
 }
+const groupBy = (rows, f) => { const m = new Map(); for (const r of rows) { const k = f(r); if (!m.has(k)) m.set(k, []); m.get(k).push(r); } return m; };
+// One policy's trades in the shape the portfolio test takes
+export const tradesFor = (rows, i) => rows.filter((r) => r.tr && r.en && r.en.px != null && r.tr[i] && r.tr[i][0] !== 'NF' && r.tr[i][0] !== 'NR').map((r) => ({ id: r.id, s: r.s, k: r.k, score: r.sc, ed: r.en.d, xd: r.tr[i][10] || null, entry: r.en.px, stop: r.tr[i][11], net: r.tr[i][1], open: r.tr[i][0] === 'O' }));
+// Evaluation windows registered before any result: how many signals of each chart have been open long enough to be judged at each window.
+export const EVAL_WINDOWS = { D: [5, 10, 20], W: [20, 40, 60], M: [63, 126, 252] };
+export function evaluationWindows(rows) { const out = {}; for (const [tf, ws] of Object.entries(EVAL_WINDOWS)) { const f = rows.filter((r) => r.tf === tf && r.tr); out[tf] = ws.map((n) => ({ sessions: n, signals: f.length, mature: f.filter((r) => (r.n || 0) >= n).length, pending: f.filter((r) => (r.n || 0) < n).length })); } return out; }
 const CODE = { 'no-fill': 'NF', 'not-run': 'NR', open: 'O', stopped: 'S', target: 'T', time: 'X' };
 
 // One ledger record against its stock's daily candles. bars: [{ d, o, h, l, c }] ascending. Returns the linked research row.
 export function studyRecord(r, bars, rules = EXIT_RULES) {
-  const row = { id: `${r.s}|${r.d}|${r.k}`, s: r.s, d: r.d, k: r.k, tf: r.tf || null, cf: r.cf || null, mc: r.mc ?? null, adv: r.adv ?? null, ref: r.p, inv: r.inv ?? null, t1: r.t1 ?? null, ledger: r.o || null };
+  const row = { id: `${r.s}|${r.d}|${r.k}`, s: r.s, d: r.d, k: r.k, tf: r.tf || null, cf: r.cf || null, mc: r.mc ?? null, adv: r.adv ?? null, ref: r.p, inv: r.inv ?? null, t1: r.t1 ?? null, ledger: r.o || null,
+    sc: r.sc ?? null, m: r.m || null, w: r.w || null, pf: r.pf || null, s2: r.s2 ?? null };
   if (r.lq || r.inv == null || r.t1 == null) { row.x = 'no-levels'; return row; }
   if (!bars || !bars.length) { row.x = 'no-candles'; return row; }
   const idx = bars.findIndex((b) => b.d === r.d);
@@ -35,7 +43,9 @@ export function studyRecord(r, bars, rules = EXIT_RULES) {
   row.st = st.outcome === 'invalidated-first' ? 'I' : st.outcome === 'target-first' ? 'T' : 'O'; row.same = st.sameBar ? 1 : 0;
   if (st.breach) row.br = { d: st.breach.d, px: R4(st.breach.price), gap: st.breach.gap ? 1 : 0, wick: st.breach.wickOnly ? 1 : 0 };
   row.en = e.filled ? { d: after[0].d, px: R4(e.price) } : { nf: e.why };
-  row.tr = mx.trades.map((t) => [CODE[t.state], R4(t.net), R4(t.mae), R4(t.mfe), t.held, R4(t.r), t.ambiguous ? 1 : 0, R4(t.maeBound), R4(t.mfeBound), t.waveFailedWhileOpen ? 1 : 0]);
+  row.tr = mx.trades.map((t) => [CODE[t.state], R4(t.net), R4(t.mae), R4(t.mfe), t.held, R4(t.r), t.ambiguous ? 1 : 0, R4(t.maeBound), R4(t.mfeBound), t.waveFailedWhileOpen ? 1 : 0, t.exitDate || null, R4(t.stop), R4(t.rr)]);
+  // the candles after the signal, kept compactly so a stop of any size can be re-run in the browser on exactly the same data
+  row.path = after.slice(0, rules.maxHold + 1).map((b) => [b.d, b.o, b.h, b.l, b.c]);
   if (st.breach && st.outcome === 'invalidated-first') row.rec = recovery(after.slice(st.breach.i + 1), { entry: e.filled ? e.price : null, ref: r.p, t1: r.t1, breachRef: st.breach.price }, rules);
   return row;
 }
@@ -68,5 +78,20 @@ export function buildExitResearch(sig, barsOf, built, rules = EXIT_RULES) {
     recovery: { all: recoverySummary(inv.map((r) => r.rec), rules), wickOnly: recoverySummary(inv.filter((r) => r.br && r.br.wick).map((r) => r.rec), rules), closeBreach: recoverySummary(inv.filter((r) => r.br && !r.br.wick).map((r) => r.rec), rules) },
     selection: { all: selectionVsEntry(rows), confirmed: selectionVsEntry(rows.filter((r) => r.k === 'CONF')), developing: selectionVsEntry(rows.filter((r) => r.k === 'DEV')) },
     rows };
+  // what each exit did with the trades whose original wave was invalidated: how many it kept open, stopped, or took to the old target
+  out.afterInvalidation = summarise(inv, rules);
+  // recovery and exit results by group, each with its own denominators
+  out.recoveryBy = {}; out.summaryBy = {};
+  for (const [key, [label, f]] of Object.entries(GROUPS)) {
+    out.recoveryBy[key] = { label, groups: [...groupBy(inv, f)].map(([name, g]) => ({ name, events: g.length, stocks: new Set(g.map((r) => r.s)).size, summary: recoverySummary(g.map((r) => r.rec), rules) })).sort((a, b) => b.events - a.events) };
+    if (key !== 'breach') out.summaryBy[key] = { label, groups: [...groupBy(rows.filter((r) => r.tr), f)].map(([name, g]) => ({ name, signals: g.length, summary: summarise(g, rules) })).sort((a, b) => b.signals - a.signals) };
+  }
+  out.windows = evaluationWindows(rows);
+  // capital-limited book for every exit: equal capital, and equal planned risk
+  out.portfolioRules = PORTFOLIO_RULES;
+  out.portfolio = out.policies.map((id, i) => { const t = tradesFor(rows, i), a = portfolioRun(t, 'capital', rules), b = id === 'time' ? null : portfolioRun(t, 'risk', rules); const slim = (x) => { if (!x) return null; const { takenIds, ...rest } = x; return rest; }; return { policy: id, capital: slim(a), risk: slim(b) }; });
+  // the candle paths go to their own file (public/data/exit-paths.json): loaded only when a custom stop is asked for
+  { const cal = [...new Set(rows.flatMap((r) => (r.path || []).map((b) => b[0])))].sort(), ix = new Map(cal.map((d, i) => [d, i]));
+    out.paths = { rules: rules.version, built, calendar: cal, note: 'Daily candles after each signal: [calendar index, open, high, low, close]. The first candle is the entry session.', rows: Object.fromEntries(rows.filter((r) => r.path).map((r) => [r.id, r.path.map((b) => [ix.get(b[0]), b[1], b[2], b[3], b[4]])])) }; for (const r of rows) delete r.path; }
   return out;
 }

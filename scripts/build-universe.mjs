@@ -175,7 +175,9 @@ async function one({ s, n }) {
     try { const em = EM.all({ '1d': ch.bars, '1wk': B['1wk'], '1mo': B['1mo'] }); EMROWS[s] = EM.TFS.map((tf) => em[tf].map(EM.pack)); updateEma(eledger, EM, s, row, em, ch.bars, { regime: REGIME, engine: EM.VERSION }); } catch (e) { console.warn('ema', s, e.message); }
     try { row.rsr = r4(VC.rsScore(ch.bars)); VCT.set(s, { tt: VC.trendTemplate(ch.bars, null), v: VC.detect(ch.bars, IXB) }); } catch (e) { row.rsr = null; }
     out.set(s, row);
-    try { updateStock(ledger, s, row, ch.bars, { coarseMonthly }); } catch (e) { console.warn('ledger', s, e.message); }
+    // the pivots of the count that produced each chart's reading, kept with a new signal so the setup can be re-drawn and reviewed later
+    const piv = {}; try { for (const [K, tf] of [['D', '1d'], ['W', '1wk'], ['M', '1mo']]) { const pr = R[tf] && R[tf].primary; if (pr && Array.isArray(pr.P) && B[tf]) piv[K] = pr.P.map((q, i) => [B[tf][q.i] ? dayOfBar(B[tf][q.i].t) : null, r2(q.p), (pr.labels || [])[i] ?? null]); } } catch { /* optional detail */ }
+    try { updateStock(ledger, s, row, ch.bars, { coarseMonthly, piv }); } catch (e) { console.warn('ledger', s, e.message); }
   } catch { failed++; if (!out.has(s)) out.set(s, { s, n }); }
   done++;
   if (done % 100 === 0) console.log(`${done}/${list.length}  ${Math.round((Date.now() - t0) / 1000)}s`);
@@ -350,6 +352,9 @@ const L = FAST && ledgerRaw ? ledgerRaw : closeLedger(ledger, dates.length ? dat
     if (!FAST) { try { const { buildExitResearch } = await import('./exit-research.mjs'); ex = buildExitResearch(L.sig, (sym) => FWDBARS.get(sym) || null, new Date().toISOString()); console.log('Exit research:', JSON.stringify(ex.scope)); }
       catch (e) { ex = { pending: true, failed: String(e && e.message || e), note: 'Exit research could not be worked out at this refresh. The signal ledger is not affected.' }; console.error('Exit research failed (derived research only; the refresh continues):', e); } }
     else if (process.env.URL) { try { const r = await fetch(process.env.URL + '/data/exit-research.json', { headers: { 'Cache-Control': 'no-cache' } }); if (r.ok) ex = await r.json(); } catch { /* shown as pending */ } }
+    const POUT = new URL('../public/data/exit-paths.json', import.meta.url); let paths = ex.paths || null; delete ex.paths;
+    if (!paths && FAST && process.env.URL) { try { const r = await fetch(process.env.URL + '/data/exit-paths.json', { headers: { 'Cache-Control': 'no-cache' } }); if (r.ok) paths = await r.json(); } catch { /* shown as unavailable */ } }
+    await fs.writeFile(POUT, JSON.stringify(paths || { pending: true }));
     await fs.writeFile(XOUT, JSON.stringify(ex)); }
 { const nl = flagLevels(L.sig); if (nl) console.log('Signal ledger: flagged', nl, 'older records whose levels are not possible prices (records kept as published).'); } // additive flag, applied on every build
 await fs.writeFile(SIG, JSON.stringify(L));

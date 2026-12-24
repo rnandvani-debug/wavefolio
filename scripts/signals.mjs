@@ -42,8 +42,12 @@ function levels(row, side) {
   if (!pick) return {};
   const [tf, w] = pick;
   const okSide = w.inv > 0 && w.t1 > 0 && (side === 1 ? (w.inv < row.p && w.t1 > row.p) : (w.inv > row.p && w.t1 < row.p)); // a level that is not a possible price is never logged
-  return { tf, w: w.c, m: w.m, inv: okSide ? r2(w.inv) : null, t1: okSide ? r2(w.t1) : null };
+  const more = {}; if (w.dg != null) more.dg = w.dg; if (w.sl) more.sl = w.sl; // degree of the count and how many of its legs are short, as read that day
+  return { tf, w: w.c, m: w.m, inv: okSide ? r2(w.inv) : null, t1: okSide ? r2(w.t1) : null, ...more };
 }
+
+// Pivots of the count behind the record's driving chart: [date, price, label] each. Written once with a new record, never back-filled.
+function pivots(rec, info) { const pv = info && info.piv && rec.tf ? info.piv[rec.tf] : null; if (Array.isArray(pv) && pv.length) rec.pv = pv; }
 
 // A new record replaces any record of the same stock already logged for the same data date (a same-day rebuild must not add signals).
 function push(ctx, recs, rec) {
@@ -90,6 +94,7 @@ export function updateStock(ctx, s, row, bars, info) {
   if (code === prev && TRACK[code] && live && live.o === 'I' && live.od < row.d) {
     live.x = row.d;
     const rec = { s, k: code, sd: TRACK[code], d: row.d, p: r2(bars.at(-1).c), ...levels(row, TRACK[code]), rc: 1, mc: row.mc ?? null, adv: row.adv ?? null, ...snapshot(row) };
+    pivots(rec, info);
     push(ctx, recs, rec); by.set(s, recs);
   }
   if (code !== prev) {
@@ -98,6 +103,7 @@ export function updateStock(ctx, s, row, bars, info) {
     if (TRACK[code]) {
       const side = TRACK[code];
       const rec = { s, k: code, sd: side, d: row.d, p: r2(bars.at(-1).c), ...levels(row, side), mc: row.mc ?? null, adv: row.adv ?? null, ...snapshot(row) };
+      pivots(rec, info);
       if (first) rec.i = 1; // already in this state when tracking began, so the true start date is unknown
       push(ctx, recs, rec); by.set(s, recs);
     }

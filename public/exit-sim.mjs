@@ -182,3 +182,47 @@ export function recoverySummary(list, rules = EXIT_RULES) {
   }
   return res;
 }
+
+// ---- Portfolio test: the same trades put through one capital-limited book, so exits are compared with cash, slots and whole shares.
+// Pre-declared rules (docs/PREREGISTRATION.md): Rs 1 crore, at most 10 positions, one position per stock at a time. Candidates that
+// enter on the same session are taken in the order: higher stored setup score, confirmed before developing, then symbol A to Z.
+// Cash from an exit can be used from the next session. Nothing here is a realised result: fills are daily-candle simulations.
+export const PORTFOLIO_RULES = { version: 'portfolio-test v1 (25 Dec 2026)', capital: 1e7, maxPositions: 10, perPosition: 1e6, riskPerTrade: 1e5, maxPositionForRisk: 2e6,
+  order: 'Same-session candidates: higher stored setup score first, then confirmed before developing, then symbol A to Z. A candidate that finds no free slot or not enough cash is skipped and counted, never queued.',
+  equalCapital: 'Rs 10 lakh a position, whole shares at the fill price including assumed slippage.',
+  equalRisk: 'Shares = Rs 1 lakh divided by the rupee distance from fill to that exit\'s own stop, whole shares, capped at Rs 20 lakh a position and at free cash. Exits without a price stop are left out.',
+  marks: 'Open positions are carried at cost in the dated curve and marked to the latest close, net of assumed exit costs, only in the final figure. Drawdown is therefore measured on closed trades and understates drawdown inside open trades.' };
+// trades: [{ id, s, k, score, ed (entry date), xd (exit date or null when open), entry, stop, net (net return on cost, marked for open trades), open }]
+export function portfolioRun(trades, mode = 'capital', rules = EXIT_RULES, P = PORTFOLIO_RULES) {
+  const slip = rules.costs.slippagePctEachSide / 100;
+  const cand = trades.filter((t) => t && t.ed && pos(t.entry) && ok(t.net)).slice().sort((a, b) => (a.ed < b.ed ? -1 : a.ed > b.ed ? 1 : 0) || (b.score ?? -1) - (a.score ?? -1) || (a.k === b.k ? 0 : a.k === 'CONF' ? -1 : 1) || String(a.s).localeCompare(String(b.s)));
+  let cash = P.capital, realised = 0, peak = P.capital, maxDd = 0, bought = 0, streak = 0, worstStreak = 0;
+  const open = [], taken = [], curve = [], skipped = { noSlot: 0, noCash: 0, sameStock: 0, noStop: 0, zeroShares: 0 };
+  const closeUpTo = (date) => { // settle every position whose exit date is before `date` (cash usable from the next session)
+    const due = open.filter((p) => p.xd && (date == null || p.xd < date)).sort((a, b) => (a.xd < b.xd ? -1 : a.xd > b.xd ? 1 : 0) || String(a.s).localeCompare(String(b.s)));
+    for (const p of due) { open.splice(open.indexOf(p), 1); const pnl = p.cost * p.net; cash += p.cost + pnl; realised += pnl; streak = pnl < 0 ? streak + 1 : 0; worstStreak = Math.max(worstStreak, streak);
+      const eq = P.capital + realised; peak = Math.max(peak, eq); maxDd = Math.max(maxDd, peak > 0 ? (peak - eq) / peak : 0); curve.push([p.xd, Math.round(eq)]); }
+  };
+  for (const t of cand) {
+    closeUpTo(t.ed);
+    if (open.some((p) => p.s === t.s)) { skipped.sameStock++; continue; }
+    if (open.length >= P.maxPositions) { skipped.noSlot++; continue; }
+    const px = t.entry * (1 + slip); let budget;
+    if (mode === 'risk') { if (!pos(t.stop) || !(t.stop < t.entry)) { skipped.noStop++; continue; } budget = Math.min(P.maxPositionForRisk, (P.riskPerTrade / (px - t.stop)) * px); } else budget = P.perPosition;
+    if (cash < Math.min(budget, px)) { skipped.noCash++; continue; }
+    const shares = Math.floor(Math.min(budget, cash) / px); if (shares < 1) { skipped.zeroShares++; continue; }
+    const cost = shares * px; cash -= cost; bought += cost; open.push({ s: t.s, xd: t.open ? null : t.xd, cost, net: t.net }); taken.push({ id: t.id, shares, cost: Math.round(cost) });
+  }
+  closeUpTo(null);
+  const openMark = open.reduce((s, p) => s + p.cost * p.net, 0), openCost = open.reduce((s, p) => s + p.cost, 0);
+  return { mode, candidates: cand.length, taken: taken.length, skipped, closed: taken.length - open.length, stillOpen: open.length, realised: Math.round(realised), openMarked: Math.round(openMark), openCost: Math.round(openCost),
+    finalEquity: Math.round(P.capital + realised + openMark), returnPct: R6((realised + openMark) / P.capital), maxDrawdownClosed: R6(maxDd), worstLosingStreak: worstStreak, turnover: R6(bought / P.capital), cashIdle: Math.round(cash), curve, takenIds: taken };
+}
+
+// Groups used to break results down. Every group is formed from what was stored with the signal on its own day: nothing is back-filled.
+const capBand = (mc) => (mc == null ? 'Unknown' : mc >= 20000 ? 'Large (Rs 20,000 Cr or more)' : mc >= 5000 ? 'Mid (Rs 5,000 to 20,000 Cr)' : mc >= 1000 ? 'Small (Rs 1,000 to 5,000 Cr)' : 'Micro (under Rs 1,000 Cr)');
+const liqBand = (adv) => (adv == null ? 'Unknown' : adv >= 50 ? 'Rs 50 Cr a day or more' : adv >= 5 ? 'Rs 5 to 50 Cr a day' : adv >= 1 ? 'Rs 1 to 5 Cr a day' : 'Under Rs 1 Cr a day');
+export const GROUPS = { status: ['Research status', (r) => (r.k === 'CONF' ? 'Confirmed' : 'Developing')], chart: ['Driving chart', (r) => ({ D: 'Daily', W: 'Weekly', M: 'Monthly' }[r.tf] || 'Unknown')],
+  method: ['Wave method', (r) => (r.m === 'N' ? 'NEoWave' : r.m === 'E' ? 'Elliott' : 'Unknown')], pattern: ['Pattern stage', (r) => r.w || 'Unknown'], confidence: ['Count confidence', (r) => ({ H: 'High', M: 'Medium', L: 'Low' }[r.cf] || 'Not stored')],
+  cap: ['Market-cap band', (r) => capBand(r.mc)], liquidity: ['Traded value', (r) => liqBand(r.adv)], earnings: ['Company earnings at signal', (r) => r.pf || 'Not stored (signal older than the earnings field)'],
+  stage2: ['Stage 2 trend template at signal', (r) => (r.s2 === 1 ? 'Passed' : r.s2 === 0 ? 'Not passed' : 'Not stored')], breach: ['Breach type', (r) => (!r.br ? 'No breach' : r.br.gap ? 'Gap through the level' : r.br.wick ? 'Wick only (close stayed above)' : 'Closed below the level')] };
