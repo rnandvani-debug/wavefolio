@@ -328,6 +328,11 @@ const GATE = {};
     console.log('Top lists forward record:', JSON.stringify(Object.fromEntries(Object.entries(outF.summary).map(([k, v]) => [k, { days: v.days, entered: v.entered, closed: v.closed, noFill: v.noFill, evidence: v.evidence }]))));
   }
   await fs.writeFile(FOUT, JSON.stringify(outF));
+  // exit research: derived from the ledger and the candles on every full refresh; a quick build republishes the last copy
+  { const XOUT = new URL('../public/data/exit-research.json', import.meta.url); let ex = { pending: true, note: 'Exit research is worked out at the next full refresh (3:45 PM IST on trading days).' };
+    if (!FAST) { const { buildExitResearch } = await import('./exit-research.mjs'); ex = buildExitResearch(L.sig, (sym) => FWDBARS.get(sym) || null, new Date().toISOString()); console.log('Exit research:', JSON.stringify(ex.scope)); }
+    else if (process.env.URL) { try { const r = await fetch(process.env.URL + '/data/exit-research.json', { headers: { 'Cache-Control': 'no-cache' } }); if (r.ok) ex = await r.json(); } catch { /* shown as pending */ } }
+    await fs.writeFile(XOUT, JSON.stringify(ex)); }
   Object.assign(GATE, { top: outTop, prevTop, fwd: outF, prevFwd: prevF });
 }
 // run log: when the data cutoff was and when the job actually finished (kept for the last 60 runs)
