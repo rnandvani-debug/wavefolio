@@ -37,3 +37,20 @@ These figures are computed by the site and have unit tests of behaviour, but no 
 EMA values and distance to EMA; ATR and volatility; VCP detection, pullback depths and pivot; relative strength rank; trend-template checks; fundamentals score and its
 pillars; P/E, ROE, ROCE and other ratios as received from the provider; setup score total (its parts are shown, and it is a ranking aid, not a probability);
 1 day, 1 week and 1 month signal returns; cohort tables; F&O notional; wave targets (the projection method is unchanged, only validated for possibility).
+
+## Paper basket (public/basket.js, "paper-basket v2 (24 Dec 2026)")
+
+| Figure | How it is worked out | Unknown when |
+|---|---|---|
+| Holding value | quantity x current price, or the typed value | neither is given |
+| Existing loss at invalidation | sum of quantity x (price - invalidation) | any holding lacks quantity, price or an invalidation below price |
+| Existing loss beyond invalidation | the same with the exit a set percentage further | as above |
+| Existing loss under own stress | value x the holder's own stress fall | any holding has no stress figure |
+| Loss if no exit is possible | full value of the positions | never (always known) |
+| Whole-portfolio loss | existing + proposed | either part is unknown; then shown as "Unknown", with "at least" the known part |
+| Days to exit | value / (participation % x average daily traded value), two decimals, "under 0.01" for a positive holding | no traded-value figure |
+| Diversification | a statement is made only when every position has a sector | any sector is missing |
+
+## Forward record of ranked lists (scripts/top-forward.mjs)
+
+Net return per position = exit / entry after slippage on both sides and round-trip charges. Book return compounds the equal-slot daily returns, idle slots at zero. Maximum drawdown is on that daily book curve. Expectancy = mean net return of closed positions. Exposure = filled slot-days / all slot-days. Turnover = entries plus exits as a share of book size. Excess = book return minus the price index return over the same days.
