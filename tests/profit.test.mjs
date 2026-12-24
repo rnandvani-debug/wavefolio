@@ -57,13 +57,17 @@ test('strict screen: the path -500, -350, -200, -80, -10 passes the annual narro
   assert.equal(t.annual, 'pass'); assert.equal(t.ttm, 'na'); assert.equal(t.quarters, 'na'); assert.equal(c.strict.pass, false); assert.ok(!c.badges.includes('strict-improving-losses'));
   assert.equal(c.cat, 'LR'); near(c.lossReductionPct, 87.5);
 });
-test('strict screen: full evidence passes; a missing cash flow is N/A and blocks the pass; lenders are not screened', () => {
+test('strict screen: full evidence passes; a missing cash flow is N/A and blocks the pass; lenders have their own list and cannot pass without filings', () => {
   const full = { ttm: -44, ttmAsOf: '2026-12-30', annual: [{ year: '2024-03', netIncome: -200, revenue: 800, ebit: -150, cfo: -90, debt: 400, equity: 300 }, { year: '2025-03', netIncome: -120, revenue: 900, ebit: -80, cfo: -40, debt: 420, equity: 250 }, { year: '2026-03', netIncome: -60, revenue: 1000, ebit: -30, cfo: -10, debt: 430, equity: 220 }],
     quarters: qs(-30, -25, -20, -15, -14, -12, -10, -8) };
   const c = C(full); assert.deepEqual(c.strict.tests.map((x) => x.res), ['pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass']); assert.equal(c.strict.pass, true); assert.ok(c.badges.includes('strict-improving-losses'));
   const noCf = structuredClone(full); for (const a of noCf.annual) delete a.cfo; const d = C(noCf); assert.equal(d.strict.tests.find((x) => x.id === 'cashflow').res, 'na'); assert.equal(d.strict.pass, false);
   const worse = structuredClone(full); worse.annual[2].equity = -10; assert.equal(C(worse).strict.pass, false);
-  const bank = C({ ...full, isFinancial: true }); assert.equal(bank.strict.applicable, false); assert.equal(bank.strict.pass, false);
+  // 25 Dec 2026: lenders now get their own list instead of no list. Profit direction is tested; asset quality, capital and provisioning are N/A
+  // (they need exchange filings), so a lender can never pass this screen on provider data alone. -200 to -120 is 40%, -120 to -60 is 50%.
+  const bank = C({ ...full, isFinancial: true }); assert.equal(bank.strict.applicable, true); assert.equal(bank.strict.lender, true); assert.equal(bank.strict.pass, false);
+  assert.deepEqual(bank.strict.tests.map((x) => [x.id, x.res]), [['annual', 'pass'], ['quarters', 'pass'], ['income', 'pass'], ['networth', 'pass'], ['networth-trend', 'fail'], ['npa', 'na'], ['capital', 'na'], ['provisions', 'na'], ['margin', 'na']]);
+  assert.ok(!bank.badges.includes('strict-improving-losses'));
 });
 test('an unclassified row is admitted only on the legacy rule and is never called verified; legacy lens is kept', () => {
   assert.deepEqual(P.coreEligible({ pe: 14 })[0], true); assert.match(P.coreEligible({ pe: 14 })[1], /legacy rule/); assert.equal(P.coreEligible({ pe: null })[0], false);
@@ -91,4 +95,16 @@ test('a turnaround made by a one-off, or with negative net worth, is labelled a 
   assert.equal(bank.badges.includes('profit-not-from-operations'), false);
   // an ordinary profitable company with the same flag stays in its category and in the core list, with the badge visible
   assert.equal(P.coreEligible({ pfc: 'GR', pfb: ['profit-not-from-operations'] })[0], true);
+});
+
+test('cash view: burn, runway and financing dependence come only from supplied figures', () => {
+  const V = globalThis.WFProfit.cashView, yr = (cfo, debt) => ({ year: '2026-03', netIncome: -1, cfo, debt });
+  // free cash flow -200 with 150 of cash: 150 / 200 = 0.75 years
+  const a = V({ fcf: -200, cash: 150, annual: [{ year: '2025-03', debt: 100 }, yr(-120, 160)] }); assert.equal(a.burn, 200); assert.equal(a.runwayYears, 0.75); assert.match(a.state, /under one year.*depends on new financing; debt rose/);
+  const b = V({ fcf: 50, cash: 10, annual: [yr(80, 0)] }); assert.equal(b.burn, 0); assert.equal(b.runwayYears, null); assert.match(b.state, /Not burning cash/);
+  // no free cash flow: operating cash flow is used and the basis says so; no cash balance means the runway is unknown, not zero
+  const c = V({ annual: [yr(-100, null)] }); assert.equal(c.burn, 100); assert.equal(c.runwayYears, null); assert.match(c.basis, /operating cash flow/); assert.match(c.state, /runway is unknown/);
+  const d = V({ annual: [{ year: '2026-03' }] }); assert.equal(d.burn, null); assert.match(d.state, /^Unknown/);
+  // 500 of cash against a burn of 200 is 2.5 years
+  assert.match(V({ fcf: -200, cash: 500, annual: [yr(-1, 1)] }).state, /two years or more/);
 });

@@ -79,6 +79,7 @@
     { const eq = lastA && lastA.equity; if (ok(eq) && eq <= 0) out.badges.push('negative-net-worth'); }
     { const sh = fin.shares || []; if (sh.length >= 2 && ok(sh[sh.length - 1].v) && ok(sh[sh.length - 2].v) && sh[sh.length - 2].v > 0 && sh[sh.length - 1].v / sh[sh.length - 2].v > 1.1) out.badges.push('dilution-over-10pct'); }
     if (lastA && prevA && ok(lastA.revenue) && ok(prevA.revenue) && lastA.revenue < prevA.revenue) out.badges.push('revenue-falling');
+    out.cash = cashView(fin);
     out.strict = strictScreen(fin, out);
     if (out.strict.pass) out.badges.push('strict-improving-losses');
     return out;
@@ -87,7 +88,7 @@
   // The stricter opt-in screen. Every test is listed with pass / fail / N/A and its measured figures. One N/A = not passed.
   function strictScreen(fin, c) {
     const A = (fin.annual || []).filter((x) => x && x.year), tests = [], add = (id, label, res, detail) => tests.push({ id, label, res, detail });
-    if (fin.isFinancial) return { pass: false, applicable: false, why: 'Lenders and other financial firms need sector-specific criteria; this screen is not applied to them.', tests };
+    if (fin.isFinancial) return lenderScreen(fin, c);
     const a3 = A.slice(-3);
     if (a3.length < 3 || !a3.every((x) => ok(x.netIncome))) add('annual', 'At least 20% narrower loss in each of the last two annual comparisons', 'na', 'Three comparable financial years are not available');
     else if (!a3.every((x) => x.netIncome < 0)) add('annual', 'At least 20% narrower loss in each of the last two annual comparisons', 'fail', 'Not all three years are losses: ' + a3.map((x) => x.netIncome).join(', '));
@@ -104,6 +105,37 @@
     { const have = both('debt') && both('revenue') && L.revenue > 0 && P.revenue > 0; add('debt', 'Debt stable or falling relative to revenue', have ? (L.debt / L.revenue <= P.debt / P.revenue * 1.02 ? 'pass' : 'fail') : 'na', have ? `${(L.debt / L.revenue).toFixed(2)} from ${(P.debt / P.revenue).toFixed(2)} times revenue` : 'Debt or revenue is not available, or revenue is zero'); }
     add('networth', 'Positive net worth', L && ok(L.equity) ? (L.equity > 0 ? 'pass' : 'fail') : 'na', L && ok(L.equity) ? String(L.equity) : 'Net worth is not available');
     return { pass: tests.every((t) => t.res === 'pass'), applicable: true, tests };
+  }
+
+  // Banks and lenders: their own list of tests. Profit direction can be read from the provider's statements; asset quality, capital
+  // and provisioning cannot (they need exchange filings), so those tests are listed as N/A and the screen cannot pass until they are sourced.
+  function lenderScreen(fin, c) {
+    const A = (fin.annual || []).filter((x) => x && x.year), tests = [], add = (id, label, res, detail) => tests.push({ id, label, res, detail }), a3 = A.slice(-3);
+    const T1 = 'At least 20% narrower loss in each of the last two annual comparisons';
+    if (a3.length < 3 || !a3.every((x) => ok(x.netIncome))) add('annual', T1, 'na', 'Three comparable financial years are not available');
+    else if (!a3.every((x) => x.netIncome < 0)) add('annual', T1, 'fail', 'Not all three years are losses: ' + a3.map((x) => x.netIncome).join(', '));
+    else { const r1 = lossReductionPct(a3[0].netIncome, a3[1].netIncome), r2 = lossReductionPct(a3[1].netIncome, a3[2].netIncome); add('annual', T1, r1 >= 20 && r2 >= 20 ? 'pass' : 'fail', `${r1.toFixed(1)}% then ${r2.toFixed(1)}%`); }
+    if (c.qCompared < 4) add('quarters', 'Three of the latest four quarters better than the same quarter a year earlier', 'na', `${c.qCompared} of 4 quarter pairs available`);
+    else add('quarters', 'Three of the latest four quarters better than the same quarter a year earlier', c.qImproved >= 3 ? 'pass' : 'fail', `${c.qImproved} of 4 improved`);
+    const L = A[A.length - 1], P = A[A.length - 2], both = (k) => L && P && ok(L[k]) && ok(P[k]);
+    add('income', 'Total income not falling', both('revenue') ? (L.revenue >= P.revenue ? 'pass' : 'fail') : 'na', both('revenue') ? `${P.revenue} to ${L.revenue}` : 'Income for two years is not available');
+    add('networth', 'Positive net worth', L && ok(L.equity) ? (L.equity > 0 ? 'pass' : 'fail') : 'na', L && ok(L.equity) ? String(L.equity) : 'Net worth is not available');
+    add('networth-trend', 'Net worth not shrinking', both('equity') ? (L.equity >= P.equity ? 'pass' : 'fail') : 'na', both('equity') ? `${P.equity} to ${L.equity}` : 'Net worth for two years is not available');
+    const NEED = 'Needs the company\'s exchange filings; no verified source is connected';
+    add('npa', 'Gross and net bad loans (NPA) falling', 'na', NEED); add('capital', 'Capital adequacy above the regulatory minimum with a margin', 'na', NEED); add('provisions', 'Provision coverage stable or rising', 'na', NEED); add('margin', 'Net interest margin stable or rising', 'na', NEED);
+    return { pass: false, applicable: true, lender: true, why: 'Lender criteria: asset quality, capital and provisioning are not available from the data provider, so this screen cannot be passed yet.', tests };
+  }
+  // Cash position of the latest financial year, for loss-makers above all: how long the cash lasts at the current burn, and whether
+  // interest is covered. Every figure is from the provider's statements; a missing input gives "unknown", never a zero.
+  function cashView(fin) {
+    const A = ((fin && fin.annual) || []).filter((x) => x && x.year), L = A[A.length - 1] || {}, P = A[A.length - 2] || {};
+    const fcf = ok(fin && fin.fcf) ? fin.fcf : null, cfo = ok(L.cfo) ? L.cfo : null, cash = ok(fin && fin.cash) ? fin.cash : null, flow = fcf != null ? fcf : cfo;
+    const burn = flow == null ? null : flow < 0 ? -flow : 0;
+    const out = { cfo, fcf, cash, basis: fcf != null ? 'free cash flow' : cfo != null ? 'operating cash flow (free cash flow not supplied)' : null, burn, runwayYears: burn > 0 && cash != null ? cash / burn : null, interestCover: ok(fin && fin.interestCover) ? fin.interestCover : null,
+      debtChange: ok(L.debt) && ok(P.debt) ? L.debt - P.debt : null, state: null };
+    out.state = burn == null ? 'Unknown: no cash-flow figure' : burn === 0 ? 'Not burning cash in the latest year' : out.runwayYears == null ? 'Burning cash; cash balance unknown, so the runway is unknown' : out.runwayYears < 1 ? 'Burning cash: under one year of cash at this rate, so it depends on new financing' : out.runwayYears < 2 ? 'Burning cash: one to two years of cash at this rate' : 'Burning cash: two years or more of cash at this rate';
+    if (burn > 0 && out.debtChange > 0) out.state += '; debt rose in the year';
+    return out;
   }
 
   // Lens test on a list row. Row fields written by the build: pfc (category code), pfb (badge list). A row the build has not
@@ -127,7 +159,8 @@
   };
   // Shape the provider's fundamentals answer (the /api/fund object) into the classifier's input. Used by the build and the stock page.
   const fromFund = (f, asOf) => ({ asOf, ttm: ok(f.ttmNetIncome) ? f.ttmNetIncome : null, ttmAsOf: f.ttmAsOf || null, annual: (f.history || []).map((h) => ({ year: h.year, netIncome: h.netIncome, revenue: h.revenue, ebit: h.ebit, cfo: h.cfo, equity: h.equity, debt: h.debt })),
-    quarters: (f.quarters || []).map((q) => ({ period: q.period, netIncome: q.netIncome, revenue: q.revenue })), isFinancial: !!f.isFinancial, oneOff: !!f.peExOneOff, shares: f.sharesHist || [] });
-  const api = { VERSION, RULES, CATS, LENSES, classify, fromFund, strictScreen, lossReductionPct, profitChangePct, inLens, coreEligible, label: (c) => (CATS[c] ? CATS[c][0] : 'Not classified yet') };
+    quarters: (f.quarters || []).map((q) => ({ period: q.period, netIncome: q.netIncome, revenue: q.revenue })), isFinancial: !!f.isFinancial, oneOff: !!f.peExOneOff, shares: f.sharesHist || [],
+    cash: ok(f.cash) ? f.cash : null, fcf: ok(f.fcf) ? f.fcf : null, interestCover: ok(f.interestCoverage) ? f.interestCoverage : null });
+  const api = { VERSION, RULES, CATS, LENSES, classify, fromFund, strictScreen, lenderScreen, cashView, lossReductionPct, profitChangePct, inLens, coreEligible, label: (c) => (CATS[c] ? CATS[c][0] : 'Not classified yet') };
   root.WFProfit = api; if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

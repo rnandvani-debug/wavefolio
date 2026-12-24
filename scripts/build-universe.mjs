@@ -356,6 +356,11 @@ const L = FAST && ledgerRaw ? ledgerRaw : closeLedger(ledger, dates.length ? dat
     if (!paths && FAST && process.env.URL) { try { const r = await fetch(process.env.URL + '/data/exit-paths.json', { headers: { 'Cache-Control': 'no-cache' } }); if (r.ok) paths = await r.json(); } catch { /* shown as unavailable */ } }
     await fs.writeFile(POUT, JSON.stringify(paths || { pending: true }));
     await fs.writeFile(XOUT, JSON.stringify(ex)); }
+// blind review pack: prepared from the ledger at every full refresh; a quick build republishes the last copy. Preparing it is not a review.
+{ const ROUT = new URL('../public/data/review-pack.json', import.meta.url); let pack = { pending: true, note: 'The review pack is prepared at the next full refresh (3:45 PM IST on trading days).' };
+  if (!FAST) { try { const { buildReviewPack } = await import('./review-pack.mjs'); pack = buildReviewPack(L.sig, stocks, new Date().toISOString()); console.log('Review pack:', JSON.stringify(pack.counts)); } catch (e) { pack = { pending: true, failed: String(e && e.message || e), note: 'The review pack could not be prepared at this refresh.' }; console.error('Review pack failed (the refresh continues):', e); } }
+  else if (process.env.URL) { try { const r = await fetch(process.env.URL + '/data/review-pack.json', { headers: { 'Cache-Control': 'no-cache' } }); if (r.ok) pack = await r.json(); } catch { /* shown as pending */ } }
+  await fs.writeFile(ROUT, JSON.stringify(pack)); }
 { const nl = flagLevels(L.sig); if (nl) console.log('Signal ledger: flagged', nl, 'older records whose levels are not possible prices (records kept as published).'); } // additive flag, applied on every build
 await fs.writeFile(SIG, JSON.stringify(L));
 // EMA radar data file and EMA ledger. A quick build republishes the live copies unchanged.
