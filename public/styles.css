@@ -942,4 +942,5 @@ tr.wc-r { cursor: pointer; } tr.wc-r:hover td { background: rgba(56,189,248,.10)
 @media (max-width: 640px) { .tp-calc summary { min-height: 44px; display: flex; align-items: center; } }
 .tp-calc summary { min-height: 24px; padding: 3px 0; }
 .bk-unk { color: var(--warn, #b45309); } .bk-r td:first-child { white-space: normal; min-width: 180px; }
-@media (max-width: 380px) { .fno-p { max-width: 46vw; overflow-wrap: anywhere; word-break: break-word; } .fno-p .lq, .fno-p .lq * { white-space: normal; } }
+select, input, textarea { max-width: 100%; box-sizing: border-box; } label.hsort, .hsort { max-width: 100%; min-width: 0; } .hsort select { min-width: 0; }
+.fno-sort { max-width: 100%; min-width: 0; } .fno-sort select { min-width: 0; }
