@@ -5,21 +5,22 @@
 //   3. the price path         - what price did afterwards, described, never counted as profit.
 // A percentage or volatility stop never changes whether the count failed. A later recovery never re-validates a failed count.
 // Pure functions, no network, no clock. Long cash positions only: a bearish view is research, not an executable overnight short.
-import { FWD_RULES } from './top-forward.mjs';
+// Served to the browser as well as used by the build, so it imports nothing. A unit test holds these to the forward book's rules.
+const BOOK = { entry: 'Open of the first trading session after the list date. No fill if the stock does not trade that session, or opens at or below its invalidation, or at or above target 1.', costs: { slippagePctEachSide: 0.2, roundTripChargesPct: 0.25, note: 'Assumptions, not broker quotes. Impact cost by order size, taxes on gains and stamp duty are not modelled.' }, maxHold: 63 };
 
 export const EXIT_RULES = {
   version: 'exit-research v1 (24 Dec 2026)',
   fixedPct: [3, 5, 7.5, 10, 12.5, 15, 20],
   atrMult: [1.5, 2, 3],
   atr: 'Wilder ATR(14) on daily candles, from the last completed candle before the entry session. Frozen at entry: never recalculated or trailed. Fewer than 15 candles before entry = no ATR, and the policy is not run.',
-  entry: FWD_RULES.entry,
+  entry: BOOK.entry,
   target: 'Target 1 of the original setup, frozen. After the wave fails it is only a historical reference level for comparing exits.',
   sameBar: 'Daily candles do not show the order of the high and the low. When one candle touches both the stop and the target, the stop is assumed first and the trade is marked ambiguous; the opposite assumption is reported beside it.',
   gaps: 'An open at or through a stop exits at that open, not at the stop. An open at or above the target exits at the target level (the forward book\'s rule).',
   closeTrigger: 'A close-confirmed stop triggers on a close at or below the stop and is filled at the next session\'s open.',
   timeOnly: 'Target or time, no price stop. Simulation only. It has no defined initial risk, so it is left out of equal-risk comparisons.',
-  costs: FWD_RULES.costs,
-  maxHold: FWD_RULES.maxHold,
+  costs: BOOK.costs,
+  maxHold: BOOK.maxHold,
   recoveryHorizons: [5, 10, 20, 40, 60],
   declineSteps: [5, 10, 15, 20],
 };

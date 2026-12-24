@@ -1,7 +1,8 @@
 // Exit research. Every expected figure below is worked by hand from the candles written here (no production function produces it).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EXIT_RULES, wilderAtr, stopOf, rrOf, breakEvenRate, exposureForRisk, entryFill, structural, simulate, matrix, recovery, recoverySummary, allPolicies, policyId } from '../scripts/exit-sim.mjs';
+import { EXIT_RULES, wilderAtr, stopOf, rrOf, breakEvenRate, exposureForRisk, entryFill, structural, simulate, matrix, recovery, recoverySummary, allPolicies, policyId } from '../public/exit-sim.mjs';
+import { FWD_RULES } from '../scripts/top-forward.mjs';
 
 const FREE = { ...EXIT_RULES, costs: { slippagePctEachSide: 0, roundTripChargesPct: 0 } }; // the brief's fixture has no costs
 const B = (d, o, h, l, c) => ({ d, o, h, l, c });
@@ -100,4 +101,7 @@ test('recovery after the breach: touch and close kept apart, immature windows ar
   const sum = recoverySummary([recovery(five, { entry: 100, ref: 100, t1: 125, breachRef: 98 }, FREE), recovery(down, { entry: 100, ref: 100, t1: 125, breachRef: 98 }, FREE), r3, null], FREE);
   assert.deepEqual([sum[5].eligible, sum[5].mature, sum[5].pending, sum[5].missing, sum[5].entryTouch, sum[5].entryClose, sum[5].t1Touch], [4, 2, 1, 1, 2, 1, 1]);
   assert.equal(sum[10].mature, 0); assert.equal(sum[10].pending, 3);
+});
+test('exit research uses the forward book\'s entry rule, costs and holding limit, word for word', () => {
+  assert.equal(EXIT_RULES.entry, FWD_RULES.entry); assert.deepEqual(EXIT_RULES.costs, FWD_RULES.costs); assert.equal(EXIT_RULES.maxHold, FWD_RULES.maxHold);
 });
