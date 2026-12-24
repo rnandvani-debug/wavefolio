@@ -53,4 +53,4 @@ pillars; P/E, ROE, ROCE and other ratios as received from the provider; setup sc
 
 ## Forward record of ranked lists (scripts/top-forward.mjs)
 
-Net return per position = exit / entry after slippage on both sides and round-trip charges. Book return compounds the equal-slot daily returns, idle slots at zero. Maximum drawdown is on that daily book curve. Expectancy = mean net return of closed positions. Exposure = filled slot-days / all slot-days. Turnover = entries plus exits as a share of book size. Excess = book return minus the price index return over the same days.
+Net return per position = exit / entry after slippage on both sides and round-trip charges. Book return compounds the equal-slot daily returns, idle slots at zero. Maximum drawdown is on that daily book curve. Expectancy = mean net return of closed positions. Exposure = filled slot-days / all slot-days. Turnover = new entries per day as a share of book size. Excess = book return minus the price index return over the same days.
