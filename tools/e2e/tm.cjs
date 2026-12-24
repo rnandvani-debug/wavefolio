@@ -49,6 +49,7 @@ const path = require('path'), fs = require('fs');
     await p.click('[data-tn="25"]'); await p.waitForTimeout(200);
     await p.reload(); await p.waitForSelector('#fb', { timeout: 15000 }); await p.waitForTimeout(500);
     ok((await p.locator('.tp-table').count()) === 1 && /on/.test(await p.getAttribute('[data-tn="25"]', 'class')), T + 'Top setups: layout and “Top 25” survive a reload');
+    if (w === 1440) ok(await p.evaluate(() => { const r = document.querySelector('#tp-wrap tbody tr'); const c = [...r.children]; return getComputedStyle(r).display === 'table-row' && c.every((d) => getComputedStyle(d).display === 'table-cell') && c[1].getBoundingClientRect().left > c[0].getBoundingClientRect().left + 5; }), T + 'Top table: each row lays out as a row of cells under its headings');
     if (w === 1440) { // a header funnel: score of 60 or more
       const all = (await p.$$eval('.tp-table tbody tr td:nth-child(3)', (a) => a.map((x) => +x.textContent.trim()))).sort((x, y) => x - y), thr = all[Math.floor(all.length / 2)]; // the middle score on screen
       await p.click('#tp-wrap button[data-fun="n_sc"]'); await p.waitForSelector('.cf-pop [data-a]'); await p.fill('.cf-pop [data-a]', String(thr)); await p.click('.cf-pop [data-apply]'); await p.waitForTimeout(400);

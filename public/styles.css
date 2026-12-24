@@ -958,3 +958,6 @@ main:has(.tp-table), main:has(.vc-table), main:has(.em-table), main:has(.idx-tab
 .tp-table td.fx .sc-nm, .vc-table td.fx .sc-nm, .em-table td.fx .sc-nm { display: block; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
 .tp-table tr.rowlink, .vc-table tr.rowlink, .em-table tr.rowlink, .idx-table tr.rowlink { cursor: pointer; }
 .tp-table td, .vc-table td, .em-table td, .idx-table td, .tp-table th, .vc-table th, .em-table th, .idx-table th { padding-left: 8px; padding-right: 8px; }
+/* table rows reuse the card class for their click handlers: they must still lay out as rows */
+.tablewrap:not(.stk) tr.tpc, .tablewrap:not(.stk) tr.scard { display: table-row; transform: none; }
+.tablewrap.stk tr.tpc, .tablewrap.stk tr.scard { display: block; transform: none; }
