@@ -32,6 +32,16 @@ const sh = (cmd, args, opt = {}) => spawnSync(cmd, args, { cwd: ROOT, encoding: 
 if (process.env.VERIFY_URL) { try { const r = await fetch(process.env.VERIFY_URL.replace(/\/$/, '') + '/data/level-scan.json', { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error('HTTP ' + r.status); const j = await r.json();
     add('level-scan@' + process.env.VERIFY_URL, j.invalidEligible === 0 && j.scanned > 0 ? 'PASS' : 'FAIL', `scanned ${j.scanned}, withdrawn ${j.withdrawn}, invalid still eligible ${j.invalidEligible}, engine ${j.engine}`); } catch (e) { add('level-scan@' + process.env.VERIFY_URL, 'BLOCKED', 'could not read the published scan from here: ' + (e.message || e)); } }
 else add('level-scan@deployed', 'BLOCKED', 'no VERIFY_URL given, so no deployed environment was read in this run');
+// 4b. the same publication gate the build runs, applied to what the deployed environment is actually serving
+if (process.env.VERIFY_URL) { const base = process.env.VERIFY_URL.replace(/\/$/, ''), id = 'published-data-gate@' + base;
+  try { const get = async (p, opt) => { const r = await fetch(base + p, { signal: AbortSignal.timeout(60000) }); if (r.status === 404 && opt) return null; if (!r.ok) throw new Error(p + ' HTTP ' + r.status); return r.json(); };
+    await import(path.join(ROOT, 'public/neowave.js')); const { publishGate } = await import(path.join(ROOT, 'scripts/publish-check.mjs'));
+    const [universe, ledger, top, fwd] = [await get('/data/universe.json'), await get('/data/signals.json'), await get('/data/top-history.json', true), await get('/data/top-forward.json', true)];
+    for (const x of universe.stocks || []) for (const k of ['wd', 'ww', 'wm']) globalThis.NeoWave.auditStage(x[k], x.p); // the page applies the same audit to whatever copy it is served
+    const bad = publishGate({ universe, validate: globalThis.NeoWave.validateLevels, ledger, prevLedger: null, top, prevTop: null, fwd, prevFwd: null });
+    add(id, bad.length ? 'FAIL' : 'PASS', bad.length ? bad.slice(0, 5).join(' | ') : `${universe.stocks.length} stocks, ${ledger.sig.length} signals, ${(top && top.days || []).length} archived days: nothing impossible is being served`); }
+  catch (e) { add(id, 'BLOCKED', 'could not read the published data from here: ' + (e.message || e)); } }
+else add('published-data-gate@deployed', 'BLOCKED', 'no VERIFY_URL given');
 
 // 5. browser suites on the local rig (synthetic stocks; real provider data is NOT exercised here)
 const SUITES = ['qb', 'sc', 'pf', 'pfo', 'fw', 'lk', 'tp2', 'bk', 'wc', 'em', 'fb', 'nv', 'geo', 'icons', 'z2'];

@@ -302,6 +302,7 @@ if (FAST) { universe.cutoff = old.cutoff || null; universe.dataCheck = old.dataC
   console.log('Level scan:', JSON.stringify(sum));
   if (LS.invalidEligible > 0) { console.error(`Level scan failed: ${LS.invalidEligible} rows carry a risk/reward on levels that do not pass validation. Stopping; the last published copy stays live.`); process.exit(1); }
 }
+const GATE = {};
 // ---------- daily archive of the ranked Top setups lists (full refresh only; never back-filled, never rewritten) ----------
 {
   const TOUT = new URL('../public/data/top-history.json', import.meta.url);
@@ -327,6 +328,7 @@ if (FAST) { universe.cutoff = old.cutoff || null; universe.dataCheck = old.dataC
     console.log('Top lists forward record:', JSON.stringify(Object.fromEntries(Object.entries(outF.summary).map(([k, v]) => [k, { days: v.days, entered: v.entered, closed: v.closed, noFill: v.noFill, evidence: v.evidence }]))));
   }
   await fs.writeFile(FOUT, JSON.stringify(outF));
+  Object.assign(GATE, { top: outTop, prevTop, fwd: outF, prevFwd: prevF });
 }
 // run log: when the data cutoff was and when the job actually finished (kept for the last 60 runs)
 universe.runs = [...(old.runs || []), { kind: FAST ? 'quick' : 'full', started: new Date(t0).toISOString(), finished: new Date().toISOString(), cutoff: FAST ? (old.cutoff || null) : (latestD || null), updated: done, failed, skipped: kept }].slice(-60);
@@ -344,5 +346,11 @@ await fs.writeFile(EOUT, JSON.stringify(emaFile));
 const EL = FAST && eRaw ? eRaw : closeEmaLedger(eledger, lastD);
 await fs.writeFile(ESIG, JSON.stringify(EL));
 console.log(`EMA radar: ${Object.keys(emaFile.rows || {}).length} stocks. EMA ledger: ${EL.sig.length} setups (${EL.added || 0} new today).`);
+// ---------- publication gate: the last step. Anything financially impossible or rewritten stops the build and the previous deploy stays live. ----------
+{ const { publishGate } = await import('./publish-check.mjs');
+  const bad = publishGate({ universe, validate: NW.validateLevels, ledger: L, prevLedger: ledgerRaw, ...GATE });
+  await fs.writeFile(new URL('../public/data/publish-check.json', import.meta.url), JSON.stringify({ at: new Date().toISOString(), kind: FAST ? 'quick' : 'full', engine: NW.VERSION, failures: bad, checked: { stocks: stocks.length, signals: L.sig.length, archivedDays: (GATE.top && GATE.top.days || []).length } }));
+  if (bad.length) { console.error('Publication gate FAILED (' + bad.length + '):\n' + bad.join('\n')); process.exit(1); }
+  console.log('Publication gate: passed.'); }
 console.log(`Signal ledger: ${L.sig.length} signals since ${L.started}.`);
 console.log(`Universe: ${stocks.length} symbols, ${stocks.filter((x) => x.pe > 0).length} with PE > 0. Updated ${done}, skipped (time budget) ${kept}, failed ${failed}.`);

@@ -1284,7 +1284,8 @@
     const daily = A.charts.find((c) => !c.error);
     if (!daily) { app.innerHTML = `<div class="err">Could not load <b>${esc(sym)}</b>: ${esc(A.charts[0].error)}. Check the NSE symbol (for example <b>M&amp;M</b>, <b>BAJAJ-AUTO</b>). <a href="#/">Back to the screener</a></div>`; return; }
     view.link = setupLink();
-    view.tf = view.link && !A.res[view.link.tf].error ? view.link.tf : TFS.includes(prefs.tf) && !A.res[prefs.tf].error ? prefs.tf : TFS.find((t) => !A.res[t].error) || '1d'; view.scen = 0; view.log = null;
+    const vq = TFLINK[hashParts().q.get('v')]; view.userTf = !!vq; // v = the chart being viewed, kept in the address so a shared link reopens the same chart
+    view.tf = vq && !A.res[vq].error ? vq : view.link && !A.res[view.link.tf].error ? view.link.tf : TFS.includes(prefs.tf) && !A.res[prefs.tf].error ? prefs.tf : TFS.find((t) => !A.res[t].error) || '1d'; view.scen = 0; view.log = null;
     if (view.link && !wsWant) wsWant = 'tech'; // a ranked link opens on the chart of that setup; the remembered section is not changed
     const prev = daily.prevClose, chg = prev ? (daily.price - prev) / prev : null;
     const kind = kindOf(u, sym), isIdx = !!u.idx || !!kind || sym.startsWith('^') || /^NIFTY/.test(sym), cur = kind === 'cmd' ? '$' : kind === 'etf' || !isIdx ? '₹' : '';
@@ -1379,7 +1380,7 @@
       </div>`;
     $('#star').addEventListener('click', (e) => { watch.has(sym) ? watch.delete(sym) : watch.add(sym); saveWatch(); e.target.textContent = watch.has(sym) ? '★ In watchlist' : '☆ Add to watchlist'; });
     $('#mkalert').addEventListener('click', () => alertBox(sym, A, daily));
-    $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !b.disabled) { view.tf = b.dataset.t; view.scen = 0; view.log = null; renderTF(sym, view.A || A); } });
+    $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !b.disabled) { view.tf = b.dataset.t; view.userTf = true; view.scen = 0; view.log = null; renderTF(sym, view.A || A); } });
     $('#scen').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { view.scen = +b.dataset.k; renderTF(sym, view.A || A); } });
     $$('[data-ov]').forEach((c) => c.addEventListener('change', () => { view.ov[c.dataset.ov] = c.checked; store.set('overlays', view.ov); renderTF(sym, view.A || A, true); }));
     $('#tg-log').addEventListener('change', (e) => { view.log = e.target.checked; renderTF(sym, view.A || A, true); });
@@ -1448,7 +1449,7 @@
         <button class="linkbtn" data-t="${t}">View full count →</button>
       </div>`;
     }).join('');
-    $$('.tfcard[data-t]').forEach((c) => { const f = () => { view.tf = c.dataset.t; view.scen = 0; view.log = null; renderTF(sym, view.A || A); $('#chartcard').scrollIntoView({ behavior: 'smooth', block: 'start' }); }; c.addEventListener('click', f); c.addEventListener('keydown', (e) => { if (e.key === 'Enter') f(); }); });
+    $$('.tfcard[data-t]').forEach((c) => { const f = () => { view.tf = c.dataset.t; view.userTf = true; view.scen = 0; view.log = null; renderTF(sym, view.A || A); $('#chartcard').scrollIntoView({ behavior: 'smooth', block: 'start' }); }; c.addEventListener('click', f); c.addEventListener('keydown', (e) => { if (e.key === 'Enter') f(); }); });
   }
 
   function renderVerdict(A, f, daily) {
@@ -1591,6 +1592,9 @@
     $$('#tabs button').forEach((b) => { b.classList.toggle('on', b.dataset.t === view.tf); b.setAttribute('aria-selected', b.dataset.t === view.tf); });
     $$('#tfsum .tfcard').forEach((x) => x.classList.toggle('on', x.dataset.t === view.tf));
     const sc = scenarios(r), p = sc[view.scen] || null, primary = sc[0];
+    { // keep the address in step with the chart on screen: the ranked setup stays in tf/dir/m/d, the chart being viewed goes in v
+      const hp = hashParts(), k0 = view.link, want = (k0 ? view.tf !== k0.tf : view.userTf) ? TFBACK[view.tf] : null;
+      if (hp.path === 's/' + encodeURIComponent(sym) || hp.path === 's/' + sym) { if (want) hp.q.set('v', want); else hp.q.delete('v'); const qs = hp.q.toString(), nh = '#/' + hp.path + (qs ? '?' + qs : ''); if (nh !== location.hash) try { history.replaceState(null, '', nh); } catch { /* address unchanged */ } } }
     { const sb = $('#setupbar'), k = view.link; if (sb) { if (!k) sb.hidden = true; else { sb.hidden = false;
       const SRC = { top: 'Top setups', perf: 'the signal log', scr: 'the Screener' }, nm = `${NW.TF[k.tf].name} ${k.dir === 1 ? 'bullish' : k.dir === -1 ? 'bearish' : ''} setup`, from = `${SRC[k.src] || 'a list'}${k.rank ? ', rank ' + k.rank : ''}${k.d ? ', list of ' + esc(k.d) : ''}`;
       const lastD = bars && bars.length ? new Date(bars[bars.length - 1].t + 19800e3).toISOString().slice(0, 10) : '', same = view.tf === k.tf, cur = primary && primary.dir;
