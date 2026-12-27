@@ -191,8 +191,9 @@
   document.addEventListener('click', (e) => { $$('details.dd[open]').forEach((d) => { if (!d.contains(e.target)) d.open = false; }); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $$('details.dd[open]').forEach((d) => (d.open = false)); });
   // ---------- router ----------
-  let activeChart = null;
+  let activeChart = null, pageNo = 0; // pageNo: goes up on every page change, so a page that finishes loading late can tell the reader has left
   function route() {
+    pageNo++;
     if (activeChart) { activeChart.remove(); activeChart = null; }
     const h = location.hash.replace(/^#\/?/, '');
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -1019,8 +1020,9 @@
   }
 
   async function emaPage() {
-    app.innerHTML = '<div class="loading">Loading EMA Radar…</div>';
+    app.innerHTML = '<div class="loading">Loading EMA Radar…</div>'; const mine = pageNo;
     await uniReady; await Promise.all([emaLoad(), emaSigLoad()]);
+    if (mine !== pageNo) return; // the reader moved on while the figures were loading: do not draw over the new page
     document.title = 'EMA Radar · WaveFolio';
     if (emaData.missing) { app.innerHTML = `<div class="about"><h1>EMA Radar</h1><div class="note warn"><b>Unavailable for now.</b> The EMA figures are calculated at the daily refresh (3:45 PM IST) and have not been built yet.</div></div>`; return; }
     const stocks = (universe.stocks || []).filter((u) => emaData.rows[u.s] && ok(u.p));
@@ -2139,12 +2141,14 @@
   async function perfExit() {
     const el = $('#pf-exit'); if (!el) return; let X = null;
     try { const r = await fetch('data/exit-research.json', { cache: 'no-cache' }); if (r.ok) X = await r.json(); } catch { /* not published yet */ }
+    if (!el.isConnected) return; // the reader left this page while the file was loading
     const head = `<h2 class="cohh">Signal analysis: exits and recovery <small class="muted" style="font-weight:400">simulations on daily candles for new bullish signals; separate from the ranked lists above</small></h2>`;
     if (!X || X.pending || !X.summary) { el.innerHTML = `${head}<div class="note warn" id="px-none"><b>Not worked out yet.</b> ${esc((X && X.note) || 'Exit research is worked out at the next full refresh (3:45 PM IST on trading days).')}</div>`; return; }
     const sc = X.scope, R = X.rules, pcs = (v, d = 2) => (ok(v) ? (v > 0 ? '+' : v < 0 ? '−' : '') + num(Math.abs(v) * 100, d) + '%' : '<span class="dim">—</span>'), nn = (v) => (ok(v) ? Math.round(v).toLocaleString('en-IN') : '—');
     const PN = (id) => (id === 'wave' ? 'Original wave invalidation' : id === 'time' ? 'Target or time, no price stop' : id.startsWith('fixed-') ? 'Fixed ' + id.slice(6) + '% stop' : id.startsWith('atr-') ? 'ATR × ' + id.slice(4) + ' stop' : id);
     const GR = [['all', 'Confirmed and developing'], ['confirmed', 'Confirmed only'], ['developing', 'Developing only']], CUT = [['all', 'All invalidations'], ['wickOnly', 'Wick only (close stayed above)'], ['closeBreach', 'Closed at or below the level']];
     let XS = null; try { XS = await import('./exit-sim.mjs'); } catch { /* the breakdowns and the custom stop need this module; the published tables do not */ }
+    if (!el.isConnected) return; // the reader left this page while the file was loading
     // "by|<group key>|<group name>": one group of a breakdown the refresh worked out (cap band, chart, method, confidence, earnings and so on)
     const byOf = (v) => { const m = /^by\|([^|]+)\|(.*)$/.exec(v || ''); return m ? { key: m[1], name: m[2] } : null; };
     const byOpts = (B, cnt, cur) => Object.entries(B || {}).filter(([k]) => k !== 'status').map(([k, g]) => `<optgroup label="${esc(g.label)}">${g.groups.map((x) => `<option value="${esc('by|' + k + '|' + x.name)}" ${cur === 'by|' + k + '|' + x.name ? 'selected' : ''}>${esc(x.name)} (${nn(x[cnt])})</option>`).join('')}</optgroup>`).join('');
@@ -2256,6 +2260,7 @@
   async function perfReview() {
     const el = $('#pf-rev'); if (!el) return; let P = null;
     try { const r = await fetch('data/review-pack.json', { cache: 'no-cache' }); if (r.ok) P = await r.json(); } catch { /* not published yet */ }
+    if (!el.isConnected) return; // the reader left this page while the file was loading
     const head = `<h2 class="cohh">Independent review pack <small class="muted" style="font-weight:400">chart windows for a human wave analyst to label blind</small></h2>`;
     if (!P || P.pending || !Array.isArray(P.sheet)) { el.innerHTML = `${head}<div class="note warn" id="rv-none"><b>Not prepared yet.</b> ${esc((P && P.note) || 'The review pack is prepared at the next full refresh (3:45 PM IST on trading days).')}</div>`; return; }
     const C = P.counts, R = P.rules, TF = { D: 'Daily', W: 'Weekly', M: 'Monthly' }, q = (v) => (v == null ? '' : /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v));
@@ -2277,6 +2282,7 @@
   async function perfForward() {
     const el = $('#pf-fwd'); if (!el) return; let F = null, A = null;
     try { const [a, b] = await Promise.all([fetch('data/top-forward.json', { cache: 'no-cache' }), fetch('data/top-history.json', { cache: 'no-cache' })]); if (a.ok) F = await a.json(); if (b.ok) A = await b.json(); } catch { /* not published yet */ }
+    if (!el.isConnected) return; // the reader left this page while the file was loading
     { const rk = $('#pf-rank'), day = A && Array.isArray(A.days) && A.days.length ? A.days[A.days.length - 1] : null, nn = (v) => (ok(v) ? v.toLocaleString('en-IN') : '—');
       if (rk) rk.innerHTML = !day ? '' : (() => { const X = day.bull.excluded || {}, ch = day.policies && day.policies['profitable-core v1'], CX = ch ? ch.bull.excluded || {} : null, RN = { notTracked: 'Not in a tracked research status', otherDirection: 'Setup points the other way', notCore: 'Not core investable (size or traded value)', earningsNotEligible: 'Earnings not eligible (loss-making, break-even, unknown or not classified)', noValidLevels: 'No valid levels', rewardToRiskUnder1: 'Net reward to risk under 1' };
         const keys = Object.keys(RN).filter((k) => k in X || (CX && k in CX)), sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
@@ -2423,11 +2429,11 @@
   }
 
   async function perfPage() {
-    app.innerHTML = '<div class="loading">Loading signal log…</div>';
+    app.innerHTML = '<div class="loading">Loading signal log…</div>'; const mine = pageNo;
     let L = null;
     try { const r = await fetch('data/signals.json', { cache: 'no-cache' }); if (r.ok) L = fixLedger(await r.json()); } catch { /* none yet */ }
     await uniReady;
-    if (!/^#\/?performance(\?|$)/.test(location.hash || '')) return; // the reader moved to another page while the log was loading: do not draw over it
+    if (mine !== pageNo) return; // the reader moved to another page while the log was loading: do not draw over it
     if (!L || !Array.isArray(L.sig) || !L.sig.length) {
       app.innerHTML = `<div class="about"><h1>Signal performance record</h1><div class="note warn"><b>No signals logged yet.</b> Tracking starts at the next 3:45 PM IST refresh. From then on every bullish and bearish setup is recorded with its date and closing price, and its returns after 1 day, 1 week and 1 month are filled in as the days pass.</div></div>`;
       return;

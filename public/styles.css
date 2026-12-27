@@ -961,3 +961,8 @@ main:has(.tp-table), main:has(.vc-table), main:has(.em-table), main:has(.idx-tab
 /* table rows reuse the card class for their click handlers: they must still lay out as rows */
 .tablewrap:not(.stk) tr.tpc, .tablewrap:not(.stk) tr.scard { display: table-row; transform: none; }
 .tablewrap.stk tr.tpc, .tablewrap.stk tr.scard { display: block; transform: none; }
+/* the footer starts below the first screen, so content arriving in the page does not push it through view */
+#app { min-height: 100vh; }
+/* the status text arrives after the first paint: give it its own row, with room for the lines it needs, so the bar does not re-wrap and move the page */
+@media (min-width: 761px) and (max-width: 1799px) { .statusbar #mkt { flex: 1 1 100%; min-height: 18px; } }
+@media (min-width: 761px) and (max-width: 1399px) { .statusbar #mkt { min-height: 36px; } }
