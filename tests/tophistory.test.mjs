@@ -36,3 +36,13 @@ test('a setup whose reward does not cover the assumed costs is not ranked (gross
   const r = rankTop([row('THINRR', { wd: { d: 1, c: 'BUY', cf: 'H', inv: 95, t1: 106, m: 'N' } }), row('OK')], 1, S, EM);
   assert.deepEqual(r.ranked.map((x) => x.s), ['OK']); assert.equal(r.excluded.rewardToRiskUnder1, 1); assert.ok(Math.abs(r.ranked[0].nrr - (15 - 0.65) / (5 + 0.65)) < 0.006);
 });
+test('challenger policy is archived beside the original and never changes it', async () => {
+  await import('../public/profit.js');
+  const stocks = [row('PROF', { pfc: 'GR' }), row('TURN', { pfc: 'TA' }), row('LOSS', { pfc: 'LR' }), row('UNK', { pfc: 'U' }), row('NOTYET')];
+  const control = rankTop(stocks, 1, S, EM).ranked.map((x) => x.s);
+  const r = appendTop(null, { built: 'b', engine: 'e', scoreVersion: 's', stocks, S, EM, date: '2026-12-24' }), day = r.archive.days[0];
+  assert.deepEqual(day.bull.list.map((x) => x.s), control); assert.equal(day.bull.list.length, 5); // original list untouched: all five
+  const ch = day.policies['profitable-core v1'];
+  assert.deepEqual(ch.bull.list.map((x) => x.s).sort(), ['PROF', 'TURN']); // loss-making, unknown and unclassified are out
+  assert.equal(ch.bull.excluded.earningsNotEligible, 3); assert.ok(r.archive.challengers['profitable-core v1'].rule);
+});

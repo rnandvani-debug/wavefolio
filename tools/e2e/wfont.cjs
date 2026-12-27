@@ -8,7 +8,7 @@ const ROUTES = ['#/', '#/top', '#/ema', '#/vcp', '#/fno', '#/indices', '#/commod
 (async () => {
   const b = await chromium.launch();
   for (const font of ['DejaVu Serif', 'serif']) for (const w of [320, 360]) {
-    const pg = await b.newPage({ viewport: { width: w, height: 700 } });
+    const pg = await b.newPage({ viewport: { width: w, height: 700 } }); await pg.addInitScript(() => { try { if (!localStorage.getItem('wf.pfView')) localStorage.setItem('wf.pfView', JSON.stringify('all')); } catch (e) { /* storage off */ } });
     await pg.addInitScript(() => { localStorage.setItem('wf-theme', 'paper'); });
     for (const r of ROUTES) {
       await pg.goto(B + r); await pg.waitForTimeout(700);

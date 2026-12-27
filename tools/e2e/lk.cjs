@@ -2,7 +2,7 @@ const { chromium } = require('playwright');
 let pass = 0, bad = 0; const ok = (c, m) => { if (c) { pass++; console.log('PASS', m); } else { bad++; console.log('FAIL', m); } };
 (async () => { const b = await chromium.launch();
   for (const w of [390, 1440]) for (const pref of ['1d', '1mo', null]) {
-    const ctx = await b.newContext({ viewport: { width: w, height: 900 } }); const p = await ctx.newPage(); p.on('pageerror', (e) => { bad++; console.log('ERR', e.message, (e.stack || '').split('\n')[1]); });
+    const ctx = await b.newContext({ viewport: { width: w, height: 900 } }); const p = await ctx.newPage(); await p.addInitScript(() => { try { if (!localStorage.getItem('wf.pfView')) localStorage.setItem('wf.pfView', JSON.stringify('all')); } catch (e) { /* storage off */ } }); p.on('pageerror', (e) => { bad++; console.log('ERR', e.message, (e.stack || '').split('\n')[1]); });
     // one bearish row is given an impossible target in the served file, to prove the browser refuses it too
     await p.route('**/data/universe.json', async (r) => { const res = await r.fetch(); const j = await res.json(); const x = j.stocks.find((s) => s.v && s.v.c === 'BEAR' && s.ww && s.ww.d === -1) || j.stocks.find((s) => s.ww && s.ww.d === -1); if (x) { x.ww.t1 = -20.28; x.ww.rr = 6.8; x.ww.inv = x.p * 1.1; j.__bad = x.s; } await r.fulfill({ response: res, json: j }); });
     await p.goto('http://localhost:8766/#/top'); if (pref) await p.evaluate((t) => localStorage.setItem('wf.prefs', JSON.stringify({ tf: t })), pref); await p.reload(); await p.waitForSelector('#tp-list .tpc');

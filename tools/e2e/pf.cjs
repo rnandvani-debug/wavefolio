@@ -12,7 +12,7 @@ const L = { started: '2030-01-02', asOf: '2030-03-10', sig };
 const R = []; let bad = 0; const ck = (name, cond, extra) => { R.push((cond ? 'PASS ' : 'FAIL ') + name + (extra ? ' :: ' + extra : '')); if (!cond) bad++; };
 (async () => { const b = await chromium.launch();
   for (const [w, h, th] of [[1280, 800, 'midnight'], [390, 844, 'daylight'], [1440, 900, 'paper'], [360, 740, 'midnight'], [768, 1024, 'daylight']]) {
-    const ctx = await b.newContext({ viewport: { width: w, height: h }, acceptDownloads: true }); const p = await ctx.newPage(); const T = `[${w} ${th}] `;
+    const ctx = await b.newContext({ viewport: { width: w, height: h }, acceptDownloads: true }); const p = await ctx.newPage(); await p.addInitScript(() => { try { if (!localStorage.getItem('wf.pfView')) localStorage.setItem('wf.pfView', JSON.stringify('all')); } catch (e) { /* storage off */ } }); const T = `[${w} ${th}] `;
     p.on('pageerror', (e) => ck(T + 'no page error', false, e.message));
     await p.addInitScript((t) => localStorage.setItem('wf-theme', t), th);
     await p.route('**/data/signals.json*', (r) => r.fulfill({ json: L }));

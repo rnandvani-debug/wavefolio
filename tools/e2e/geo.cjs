@@ -8,7 +8,7 @@ const ck = (ok, name, extra) => { if (ok) { pass++; console.log('PASS', name); }
   for (const theme of ['midnight', 'daylight', 'paper']) for (const w of [320, 360, 390]) {
     const ctx = await br.newContext({ viewport: { width: w, height: 800 }, isMobile: true, hasTouch: true });
     await ctx.addInitScript((t) => { try { localStorage.setItem('wf-theme', t); } catch (e) { /* none */ } }, theme);
-    const pg = await ctx.newPage(); const T = `${theme} ${w}`;
+    const pg = await ctx.newPage(); await pg.addInitScript(() => { try { if (!localStorage.getItem('wf.pfView')) localStorage.setItem('wf.pfView', JSON.stringify('all')); } catch (e) { /* storage off */ } }); const T = `${theme} ${w}`;
     await pg.goto(B); await pg.waitForSelector('.scard'); await pg.waitForTimeout(500);
     const g = await pg.evaluate(() => {
       const r = (el) => el.getBoundingClientRect(), bar = document.querySelector('.hbar');
@@ -50,7 +50,7 @@ const ck = (ok, name, extra) => { if (ok) { pass++; console.log('PASS', name); }
     await ctx.close();
   }
   // 200% zoom of a 1440 desktop = 720 CSS px, no touch
-  const ctx = await br.newContext({ viewport: { width: 720, height: 450 } }); const pg = await ctx.newPage();
+  const ctx = await br.newContext({ viewport: { width: 720, height: 450 } }); const pg = await ctx.newPage(); await pg.addInitScript(() => { try { if (!localStorage.getItem('wf.pfView')) localStorage.setItem('wf.pfView', JSON.stringify('all')); } catch (e) { /* storage off */ } });
   for (const h of ['', '#/performance', '#/fno', '#/vcp', '#/sources', '#/alerts', '#/s/TCS']) { await pg.goto(B + h); await pg.reload(); await pg.waitForTimeout(1500); const sx = await pg.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); ck(sx <= 1, `200% zoom ${h || 'home'}: no sideways scroll`, sx); }
   await br.close();
   console.log('checks', pass + fail, 'failed', fail);

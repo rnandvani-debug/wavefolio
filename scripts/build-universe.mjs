@@ -4,6 +4,7 @@
 import fs from 'node:fs/promises';
 import { getFundamentals, getChart, scorecard } from '../netlify/shared/yahoo.mjs';
 import { openLedger, updateStock, closeLedger, flagLevels } from './signals.mjs';
+await import('../public/profit.js'); const PF = globalThis.WFProfit;
 await import('../public/neowave.js'); // attaches globalThis.NeoWave
 const NW = globalThis.NeoWave;
 await import('../public/vcp.js'); // attaches globalThis.VCP (trend template and contraction-base detector)
@@ -145,6 +146,8 @@ async function one({ s, n }) {
     const row = { s, n, p: r2(ch.price), pe: r2(f.pe), mc: f.marketCap ? Math.round(f.marketCap / 1e7) : null, roe: r4(f.roe), roce: r4(f.roce),
       de: r2(f.debtToEquity), pb: r2(f.pb), sg: r4(f.salesCagr3), pg: r4(f.profitCagr3), h52: r2(ch.high52), l52: r2(ch.low52), fin: f.isFinancial ? 1 : 0 };
     const sc = scorecard(f); row.q = sc.total; row.qg = sc.grade[0];
+    // profitability: sign and trajectory from the provider's statements (public/profit.js); null fields mean unknown, never a loss
+    try { const pc = PF.classify(PF.fromFund(f, new Date().toISOString().slice(0, 10))); row.pfc = pc.cat; row.pfb = pc.badges; row.plr = r2(pc.lossReductionPct); row.pch = r2(pc.profitChangePct); row.pqi = pc.qCompared ? pc.qImproved + '/' + pc.qCompared : null; row.pas = pc.curAsOf || null; row.pbs = /eight discrete/.test(pc.basis || '') ? 'Q8' : pc.basis ? 'FY' : null; } catch (e) { row.pfc = null; console.warn('profitability not classified for', s, e.message); }
     row.om = r4(f.operatingMargin); row.nm = r4(f.netMargin); row.fcf = f.fcf == null ? null : f.fcf > 0 ? 1 : 0;
     // Fundamentals tab inputs (null when the feed lacks the figure)
     Object.assign(row, { fy: r4(f.fcfYield), ey: r4(f.earningsYield), cfp: r2(f.cfoToProfit), ic: r2(f.interestCoverage), sg5: r4(f.salesCagr5), pg5: r4(f.profitCagr5),
@@ -172,7 +175,9 @@ async function one({ s, n }) {
     try { const em = EM.all({ '1d': ch.bars, '1wk': B['1wk'], '1mo': B['1mo'] }); EMROWS[s] = EM.TFS.map((tf) => em[tf].map(EM.pack)); updateEma(eledger, EM, s, row, em, ch.bars, { regime: REGIME, engine: EM.VERSION }); } catch (e) { console.warn('ema', s, e.message); }
     try { row.rsr = r4(VC.rsScore(ch.bars)); VCT.set(s, { tt: VC.trendTemplate(ch.bars, null), v: VC.detect(ch.bars, IXB) }); } catch (e) { row.rsr = null; }
     out.set(s, row);
-    try { updateStock(ledger, s, row, ch.bars, { coarseMonthly }); } catch (e) { console.warn('ledger', s, e.message); }
+    // the pivots of the count that produced each chart's reading, kept with a new signal so the setup can be re-drawn and reviewed later
+    const piv = {}; try { for (const [K, tf] of [['D', '1d'], ['W', '1wk'], ['M', '1mo']]) { const pr = R[tf] && R[tf].primary; if (pr && Array.isArray(pr.P) && B[tf]) piv[K] = pr.P.map((q, i) => [B[tf][q.i] ? dayOfBar(B[tf][q.i].t) : null, r2(q.p), (pr.labels || [])[i] ?? null]); } } catch { /* optional detail */ }
+    try { updateStock(ledger, s, row, ch.bars, { coarseMonthly, piv }); } catch (e) { console.warn('ledger', s, e.message); }
   } catch { failed++; if (!out.has(s)) out.set(s, { s, n }); }
   done++;
   if (done % 100 === 0) console.log(`${done}/${list.length}  ${Math.round((Date.now() - t0) / 1000)}s`);
@@ -325,6 +330,11 @@ const GATE = {};
     const { stepForward } = await import('./top-forward.mjs');
     const sessions = IXB.slice(-130).map((x) => dayOfBar(x.t));
     outF = stepForward(prevF && prevF.books ? prevF : null, outTop, (sym) => FWDBARS.get(sym) || null, sessions, BENCH, new Date().toISOString());
+    // challenger books: the same stepping code on the challenger's own lists, kept under their own name and never mixed into the original books
+    try { const prevC = (prevF && prevF.challengers) || {}, ch = {};
+      for (const name of Object.keys(outTop.challengers || {})) { const view = { days: outTop.days.filter((d) => d.policies && d.policies[name]).map((d) => ({ ...d, bull: d.policies[name].bull })) };
+        if (view.days.length) ch[name] = stepForward(prevC[name] && prevC[name].books ? prevC[name] : null, view, (sym) => FWDBARS.get(sym) || null, sessions, BENCH, new Date().toISOString()); }
+      if (Object.keys(ch).length) outF.challengers = ch; } catch (e) { console.warn('challenger forward book not stepped:', e.message); }
     console.log('Top lists forward record:', JSON.stringify(Object.fromEntries(Object.entries(outF.summary).map(([k, v]) => [k, { days: v.days, entered: v.entered, closed: v.closed, noFill: v.noFill, evidence: v.evidence }]))));
   }
   await fs.writeFile(FOUT, JSON.stringify(outF));
@@ -337,6 +347,20 @@ await fs.writeFile(XOUT, JSON.stringify(exceptions));
 await fs.writeFile(OUT, JSON.stringify(universe));
 const dates = stocks.map((x) => x.d).filter(Boolean).sort();
 const L = FAST && ledgerRaw ? ledgerRaw : closeLedger(ledger, dates.length ? dates[dates.length - 1] : null);
+  // exit research: derived from the ledger and the candles on every full refresh; a quick build republishes the last copy
+  { const XOUT = new URL('../public/data/exit-research.json', import.meta.url); let ex = { pending: true, note: 'Exit research is worked out at the next full refresh (3:45 PM IST on trading days).' };
+    if (!FAST) { try { const { buildExitResearch } = await import('./exit-research.mjs'); ex = buildExitResearch(L.sig, (sym) => FWDBARS.get(sym) || null, new Date().toISOString()); console.log('Exit research:', JSON.stringify(ex.scope)); }
+      catch (e) { ex = { pending: true, failed: String(e && e.message || e), note: 'Exit research could not be worked out at this refresh. The signal ledger is not affected.' }; console.error('Exit research failed (derived research only; the refresh continues):', e); } }
+    else if (process.env.URL) { try { const r = await fetch(process.env.URL + '/data/exit-research.json', { headers: { 'Cache-Control': 'no-cache' } }); if (r.ok) ex = await r.json(); } catch { /* shown as pending */ } }
+    const POUT = new URL('../public/data/exit-paths.json', import.meta.url); let paths = ex.paths || null; delete ex.paths;
+    if (!paths && FAST && process.env.URL) { try { const r = await fetch(process.env.URL + '/data/exit-paths.json', { headers: { 'Cache-Control': 'no-cache' } }); if (r.ok) paths = await r.json(); } catch { /* shown as unavailable */ } }
+    await fs.writeFile(POUT, JSON.stringify(paths || { pending: true }));
+    await fs.writeFile(XOUT, JSON.stringify(ex)); }
+// blind review pack: prepared from the ledger at every full refresh; a quick build republishes the last copy. Preparing it is not a review.
+{ const ROUT = new URL('../public/data/review-pack.json', import.meta.url); let pack = { pending: true, note: 'The review pack is prepared at the next full refresh (3:45 PM IST on trading days).' };
+  if (!FAST) { try { const { buildReviewPack } = await import('./review-pack.mjs'); pack = buildReviewPack(L.sig, stocks, new Date().toISOString()); console.log('Review pack:', JSON.stringify(pack.counts)); } catch (e) { pack = { pending: true, failed: String(e && e.message || e), note: 'The review pack could not be prepared at this refresh.' }; console.error('Review pack failed (the refresh continues):', e); } }
+  else if (process.env.URL) { try { const r = await fetch(process.env.URL + '/data/review-pack.json', { headers: { 'Cache-Control': 'no-cache' } }); if (r.ok) pack = await r.json(); } catch { /* shown as pending */ } }
+  await fs.writeFile(ROUT, JSON.stringify(pack)); }
 { const nl = flagLevels(L.sig); if (nl) console.log('Signal ledger: flagged', nl, 'older records whose levels are not possible prices (records kept as published).'); } // additive flag, applied on every build
 await fs.writeFile(SIG, JSON.stringify(L));
 // EMA radar data file and EMA ledger. A quick build republishes the live copies unchanged.

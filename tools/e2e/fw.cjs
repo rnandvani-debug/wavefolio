@@ -8,7 +8,7 @@ let pass = 0, bad = 0; const ok = (c, m) => { if (c) { pass++; console.log('PASS
   const bench = { 'Nifty 500 (price index)': { [S[0]]: 1000, [S[1]]: 1010, [S[2]]: 1005 } };
   let L = stepForward(null, A, (s) => bars[s], [S[0]], bench, 'b0'); L = stepForward(L, A, (s) => bars[s], S, bench, 'b2');
   const b = await chromium.launch();
-  for (const w of [320, 390, 768, 1440]) { const p = await b.newPage({ viewport: { width: w, height: 900 } }); p.on('pageerror', (e) => { bad++; console.log('ERR', e.message); });
+  for (const w of [320, 390, 768, 1440]) { const p = await b.newPage({ viewport: { width: w, height: 900 } }); await p.addInitScript(() => { try { if (!localStorage.getItem('wf.pfView')) localStorage.setItem('wf.pfView', JSON.stringify('all')); } catch (e) { /* storage off */ } }); p.on('pageerror', (e) => { bad++; console.log('ERR', e.message); });
     await p.goto('http://localhost:8766/#/performance'); await p.waitForSelector('#pf-fwd-none', { timeout: 15000 });
     ok(/Insufficient evidence: no forward result exists yet/.test(await p.textContent('#pf-fwd')), `w${w}: with no record the page says insufficient evidence`);
     ok(!/simulat\w+ result|backtest shows/i.test(await p.textContent('#pf-fwd')), `w${w}: nothing is presented as a result`);
