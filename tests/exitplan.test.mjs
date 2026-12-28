@@ -1,0 +1,15 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { exitPlan, CHOICES } from '../public/exit-plan.mjs';
+await import('../public/score.js'); await import('../public/basket.js'); const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) <= e, `${a} is not ${b}`);
+const O = { entry: 100, inv: 98, t1: 120, atr: 4, adv: 1, cap: 1e6, risk: 1, slip: 0.2, cost: 0.25 };
+test('entry 100, target 120: 5% and 10% stops give gross 4 and 2 (hand arithmetic for the rest)', () => { const a = exitPlan(O, 'fixed-5'), b = exitPlan(O, 'fixed-10'); near(a.gross, 4); near(b.gross, 2);
+  // costs per share: 100 x (0.4 + 0.25)% = 0.65; loss 5.65; 10,000 / 5.65 = 1769.9 -> 1,769 shares; reward 19.35 / 5.65
+  near(a.perShare, 5.65); assert.equal(a.qty, 1769); near(a.net, 19.35 / 5.65); near(a.atStop, 1769 * 5.65, 1e-6); near(a.stressed, 1769 * (100 - 90.25 + 0.65), 1e-6); near(a.part, 176900 / 1e7); assert.ok(a.atStop <= a.budget); });
+test('default is the wave invalidation and matches the ranked list\'s after-cost figure', () => { const p = exitPlan(O); assert.equal(p.id, 'wave'); assert.equal(p.stop, 98); near(p.net, globalThis.WFScore.net(100, 98, 120, 0.2, 0.25).net, 1e-9); });
+test('ATR exits need an ATR; a stop at or below zero is refused', () => { assert.equal(exitPlan(O, 'atr-2').stop, 92); const n = exitPlan({ ...O, atr: null }, 'atr-2'); assert.equal(n.stop, null); assert.equal(n.qty, null); assert.match(n.why, /no ATR/); assert.match(exitPlan({ ...O, atr: 60 }, 'atr-2').why, /not be a positive price/); });
+test('no price stop: no size, no R/R, unknown risk and never zero', () => { const t = exitPlan(O, 'time'); for (const k of ['stop', 'gross', 'net', 'qty', 'atStop', 'stressed']) assert.equal(t[k], null, k); assert.match(t.why, /unknown, not zero/); });
+test('own percentage: accepted between 0 and 100 only', () => { near(exitPlan(O, 'custom', 8).stop, 92); for (const v of [0, -5, 100, 'abc', null, '']) assert.equal(exitPlan(O, 'custom', v).stop, null, String(v)); });
+test('closing trigger keeps the level but says the price is uncertain; an invalid setup level gives nothing', () => { const c = exitPlan(O, 'wave-close'); assert.equal(c.stop, 98); assert.match(c.notes.join(), /not known in advance/); assert.equal(exitPlan({ ...O, inv: 101 }).stop, null); assert.equal(exitPlan({ ...O, inv: -20 }).stop, null); });
+test('every exit of the comparison is offered', () => { const ids = CHOICES.map((c) => c.id); for (const p of ['wave', 'wave-close', 'fixed-3', 'fixed-5', 'fixed-7.5', 'fixed-10', 'fixed-12.5', 'fixed-15', 'fixed-20', 'custom', 'atr-1.5', 'atr-2', 'atr-3', 'time']) assert.ok(ids.includes(p), p); });
+test('the basket sizes to the chosen stop and refuses an exit with none', () => { const B = globalThis.WFBasket, it = { s: 'X', dir: 1, ref: 100, t1: 120, sector: 'S', adv: 100 }, a = B.allocate({ ...B.DEF }, [{ ...it, inv: 90, winv: 98, pol: 'fixed-10' }], [], []), n = B.allocate({ ...B.DEF }, [{ ...it, inv: null, pol: 'time' }], [], []); assert.ok(a.lines[0].qty > 0); assert.equal(n.lines[0].qty, 0); assert.equal(n.complete, false); });
