@@ -96,3 +96,15 @@ Rules `review-pack v1 (25 Dec 2026)`, in `scripts/review-pack.mjs`.
 - The reviewer sheet holds only stock, chart and window dates. The engine's reading is in a separate answer key.
 - Scoring fixed in advance: agreement on direction, agreement on pattern family, invalidation within 2% of the engine's, and for controls whether the reviewer also sees no setup.
 - Nothing is called validation until a named human reviewer has labelled all 200. Labels from an AI model are never presented as expert validation.
+
+## Completed-close exit (added 28 Dec 2026, after the first results had been seen)
+
+Rules `completed-close exit v1`, in `public/exit-books.mjs` (`CLOSE_RULES`). This is an experiment, not one of the exits registered on 24 Dec 2026. A completed daily close at or below the frozen original invalidation sends a sale to the next open that can be traded, whatever the price. Target 1 is a resting order and goes first within a session. The original wave count still fails at the first touch. It is judged only on signals dated 29 Dec 2026 or later, against the original exit on the same fills, at 100 closed pairs and 60 sessions. Until then the page shows the difference with "too early to judge".
+
+## Constrained account (fixed 28 Dec 2026)
+
+`constrained-book v1`: the limits are listed in `LIMITS` and on the page. Candidates are taken in the order registered on 25 Dec. "Strict" rejects a candidate with no recorded sector; "sector unknown allowed" lets it through and is not a clearance for sector concentration. The older account without these limits stays as it was, under its own name.
+
+## Confidence cap (challenger, declared 28 Dec 2026)
+
+`confidence-cap v1`: a setup whose driving chart is graded Low has its score capped at 54. Not used in any list. Compared only on signals dated 29 Dec 2026 or later, after 60 signal dates and 100 resolved signals, then repeated on the next 60 dates. If it does not do better on both, it is dropped and that is reported.

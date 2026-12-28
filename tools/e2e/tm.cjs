@@ -44,7 +44,7 @@ const path = require('path'), fs = require('fs');
     const trs = await p.$$eval('.tp-table tbody tr td.fx .sym', (a) => a.map((x) => x.textContent.trim()));
     ok(cards.length > 0 && JSON.stringify(cards) === JSON.stringify(trs), T + 'Top setups: Table mode lists the same stocks in the same rank order as the cards', `${cards.length} cards, ${trs.length} rows`);
     ok((await p.locator('#tp-wrap button[data-fun]').count()) >= 9, T + 'Top setups table: funnels sit in the column headings', await p.locator('#tp-wrap button[data-fun]').count());
-    ok((await p.locator('.tp-table thead th').count()) === 15 && /Company earnings/.test(await p.textContent('.tp-table thead')), T + 'Top setups table: fifteen columns including company earnings');
+    ok((await p.locator('.tp-table thead th').count()) === 20 && /Published rank/.test(await p.textContent('.tp-table thead')) && /Confirmation/.test(await p.textContent('.tp-table thead')) && /Company earnings/.test(await p.textContent('.tp-table thead')), T + 'Top setups table: twenty columns including the published rank and company earnings');
     const sx1 = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); ok(sx1 <= 1, T + 'Top setups table: the page itself does not scroll sideways (the table scrolls inside its own region)', sx1);
     await p.click('[data-tn="25"]'); await p.waitForTimeout(200);
     await p.reload(); await p.waitForSelector('#fb', { timeout: 15000 }); await p.waitForTimeout(500);
