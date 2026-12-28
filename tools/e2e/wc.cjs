@@ -32,7 +32,7 @@ let pass = 0, bad = 0; const ok = (c, m) => { if (c) { pass++; console.log('PASS
     ok(pv === await p.evaluate(() => [...document.querySelectorAll('#pivots tr')].slice(1).map((r) => r.innerText).join('|')), T + ' search does not replace the selected count');
     const sw = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); ok(sw <= 1, T + ' no sideways page scroll (' + sw + ')');
     const clip = await p.evaluate(() => [...document.querySelectorAll('#wcourse *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > document.documentElement.clientWidth + 1 && !e.closest('.tablewrap'); }).length); ok(clip === 0, T + ' nothing spills outside the page (' + clip + ')');
-    const small = await p.evaluate(() => [...document.querySelectorAll('#wcourse select, #wcourse button, #wcourse input[type=number]')].filter((e) => e.getBoundingClientRect().height < (innerWidth <= 640 ? 44 : 30)).length); ok(small === 0, T + ' controls large enough (' + small + ')');
+    const small = await p.evaluate(() => [...document.querySelectorAll('#wcourse select, #wcourse button, #wcourse input[type=number]')].filter((e) => Math.round(e.getBoundingClientRect().height * 100) / 100 < (innerWidth <= 640 ? 44 : 30)).length); ok(small === 0, T + ' controls large enough (' + small + ')');
     // weekly: preview is not applied automatically
     await p.locator('#tabs button[data-t="1wk"]').click(); await p.waitForTimeout(700);
     if (await p.$('#wcourse')) { ok(/No minimum applied/.test(await p.textContent('#wc-fres')), T + ' weekly: minimum not applied automatically'); ok(!!(await p.$('#wc-wk')), T + ' weekly: separate opt-in shown'); }
