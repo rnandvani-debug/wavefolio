@@ -27,12 +27,12 @@ const ck = (ok, name, extra) => { if (ok) { pass++; console.log('PASS', name); }
     ck(g.stars.every((s) => s.outTop <= s.pad), `${T}: star overhang of the card header stays inside the card padding`, JSON.stringify(g.stars[0]));
     ck(g.cover === 0, `${T}: nothing covers a star's touch area`, g.cover);
     ck(g.sx <= 1, `${T}: screener does not scroll sideways`, g.sx);
-    await pg.goto(B + '#/performance'); await pg.waitForSelector('#pf-jump'); await pg.waitForTimeout(600);
-    const j = await pg.evaluate(() => { const b = document.querySelector('#pf-jump'), a = b.getBoundingClientRect(); return { vis: a.width > 0 && a.height > 0 && getComputedStyle(b).visibility !== 'hidden', h: a.height, top: a.top, vh: innerHeight }; });
-    ck(j.vis && j.h >= 40, `${T}: "Jump to signal log" is shown and tappable`, JSON.stringify(j));
-    await pg.click('#pf-jump'); await pg.waitForTimeout(900);
+    await pg.goto(B + '#/performance'); await pg.waitForSelector('#pf-jump', { state: 'attached' }); await pg.waitForTimeout(600); const JUMP = (await pg.$('#p3-t-log')) ? '#p3-t-log' : '#pf-jump'; // the four-tab page reaches the log with its own tab
+    const j = await pg.evaluate((q) => { const b = document.querySelector(q), a = b.getBoundingClientRect(); return { vis: a.width > 0 && a.height > 0 && getComputedStyle(b).visibility !== 'hidden', h: a.height, top: a.top, vh: innerHeight }; }, JUMP);
+    ck(j.vis && j.h >= 40, `${T}: the way to the signal log is shown and tappable`, JSON.stringify(j));
+    await pg.click(JUMP); await pg.waitForTimeout(900);
     const y = await pg.evaluate(() => document.querySelector('#pf-log').getBoundingClientRect().top);
-    ck(y >= -4 && y < 400, `${T}: the jump lands on the signal log`, y);
+    ck(y >= -4 && y < (JUMP === '#pf-jump' ? 400 : 844), `${T}: the jump lands on the signal log`, y);
     await pg.goto(B + '#/fno'); await pg.waitForSelector('.fno-c'); await pg.waitForTimeout(400);
     const f = await pg.evaluate(() => ({ t: document.querySelector('#app').innerText, sx: document.documentElement.scrollWidth - document.documentElement.clientWidth }));
     { const m = f.t.replace(/capital required/gi, '').match(/[^\n]{0,30}\bCapital(?: for| at|:|,| 1 lot| \w+-\d\d lot)[^\n]{0,20}/); ck(!m, `${T}: F&O page no longer calls notional "Capital"`, m && m[0]); }
