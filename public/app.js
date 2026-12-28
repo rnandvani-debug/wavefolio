@@ -207,7 +207,7 @@
   // Chart structure (public/structure/): an optional, separately versioned layer. With the switch off none of the lines below fetches, calculates or draws anything.
   const structOn = () => !!(window.WFStructureOn && window.WFStructureOn());
   const structSt = store.get('structure', null) || { preset: 'waves' }; let structNo = 0, structTemp = false, structFail = false;
-  if (structOn()) { const v = $('.nav a[href="#/vcp"]'); if (v) { const a = document.createElement('a'); a.href = '#/patterns'; a.textContent = 'Pattern Radar'; v.after(a); a.addEventListener('click', () => navOpen(false)); } }
+  if (!structOn()) { const a = $('.nav a[href="#/patterns"]'); if (a) a.remove(); } // it stands in the page itself, so the header does not move when this file loads
   async function radarPage() { const mine = pageNo; app.innerHTML = '<div class="loading">Loading Pattern Radar…</div>'; document.title = 'Pattern Radar · WaveFolio';
     try { const M = await import('./structure/radar.mjs'); await uniReady; if (mine === pageNo) await M.page({ app, CF: window.CF, store, universe, esc, px, num, route, toSym: (u) => '#/s/' + u, isCurrent: () => mine === pageNo, viewsBox, keepSt }); }
     catch (e) { if (mine === pageNo) app.innerHTML = `<div class="about"><h1>Pattern Radar</h1><div class="note warn"><b>Unavailable.</b> ${esc(e.message)}. The rest of the site is not affected.</div></div>`; } }

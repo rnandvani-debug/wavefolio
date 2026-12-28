@@ -12,7 +12,7 @@ const spill = (sel) => [...document.querySelectorAll(sel)].map((e) => e.scrollWi
     ck(T + 'menu names the current page', /Screener/.test(await p.textContent('#navcur')));
     await p.focus('#navbtn'); await p.keyboard.press('Enter'); await p.waitForTimeout(150);
     const links = await p.$$eval('.nav a', (a) => a.filter((x) => x.getBoundingClientRect().height >= 44 && x.getBoundingClientRect().right <= innerWidth).length);
-    ck(T + 'all 15 destinations reachable, 44px tall, on screen', links === 15, String(links));
+    ck(T + 'all 16 destinations reachable, 44px tall, on screen', links === 16, String(links));
     await p.keyboard.press('Escape'); ck(T + 'Escape closes the menu and returns focus', !(await p.isVisible('.nav a')) && await p.evaluate(() => document.activeElement.id === 'navbtn'));
     await p.click('#navbtn'); await p.click('.nav a[href="#/vcp"]'); await p.waitForSelector('.vc-cards', { timeout: 20000 }).catch(() => {}); await p.waitForTimeout(700);
     ck(T + 'menu closes after choosing, active page updates', !(await p.isVisible('.nav a')) && /VCP/.test(await p.textContent('#navcur')));

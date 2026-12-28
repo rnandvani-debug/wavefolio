@@ -1,13 +1,14 @@
 /* Batch job for the chart-structure layer. It runs after everything else in the build and can never fail the build.
    STRUCTURE_SCAN unset or 0 : returns at once. Nothing is fetched, read or written.
-   STRUCTURE_SCAN=1          : scans when the build was started by a hook with "structure" in its title, or with --scan; any other build carries the last good files forward.
+   STRUCTURE_SCAN=1          : scans when the build was started by a hook call that says "structure" (title or body), or with --scan; any other build carries the last good files
+                               forward, and scans only when there is nothing to carry yet. Does nothing while the switch in public/switches.js is off.
    STRUCTURE_SCAN=preview    : scans on deploy previews only, for review.
    Each run starts from the last good copy, does only what is not yet done for the latest session, and stops at its time budget; the next run carries on.
    Files (own folder, nothing else is touched): data/structure/{manifest.json, radar.json, s/NN.json.gz, ledger/YYYY-MM.json.gz}. The manifest is written last. */
 import fs from 'node:fs/promises'; import fss from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import zlib from 'node:zlib';
 import { Worker, isMainThread, parentPort } from 'node:worker_threads'; import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.resolve(HERE, '..');
-await import('../public/calendar.js'); const Cal = globalThis.WFCal;
+await import('../public/switches.js'); await import('../public/calendar.js'); const Cal = globalThis.WFCal;
 const { compute, trim } = await import('../public/structure/compute.mjs'), { rowsFor, COLS, PER_TF } = await import('../public/structure/rows.mjs'), { RULES, configHash, shardOf } = await import('../public/structure/core.mjs'), { istDate, period } = await import('../public/structure/bars.mjs');
 const LEDGER = new Set(['breakout', 'breakdown', 'failed break', 'held retest', 'structure failed', 'window complete', 'zone breakout', 'zone breakdown']);
 
@@ -47,14 +48,23 @@ export async function runBatch(o) {
 }
 export function offlineLoader(folder) { return async (s) => { const f = path.join(folder, s.replace('^', 'IDX_').replace('&', '_') + '.json'); return JSON.parse(await fs.readFile(f, 'utf8')); }; }
 
+// Every deploy replaces the whole site, so a build that cannot scan (data not there yet, provider down) must put the last good files back, ledger included.
+export async function scanOrKeep(o, scan, tries = 3) {
+  const keep = async () => { for (let i = 1; ; i++) { try { return await runBatch({ ...o, carry: true }); } catch (e) { if (i >= tries) throw e; await new Promise((z) => setTimeout(z, (o.retryMs ?? 3000) * i)); } } };
+  if (!scan) { const k = await keep(); return k.status === 'nothing to carry' ? runBatch(o) : k; }
+  let r; try { r = await runBatch(o); } catch (e) { r = { status: 'failed', why: String(e && e.message || e) }; }
+  return r.status === 'waiting' || r.status === 'failed' ? { ...r, kept: (await keep()).status } : r;
+}
+
 async function main() {
   const env = process.env, mode = env.STRUCTURE_SCAN || '0', arg = (k) => { const i = process.argv.indexOf(k); return i < 0 ? null : process.argv[i + 1]; }; if (mode === '0' && !process.argv.includes('--scan')) { console.log('Structure layer: switched off, nothing done.'); return; }
+  if (mode === '1' && !(globalThis.WFSwitch && globalThis.WFSwitch.structure) && !process.argv.includes('--scan')) { console.log('Structure layer: switched off, nothing done.'); return; }
   const preview = env.CONTEXT === 'deploy-preview'; if (mode === 'preview' && !preview && !process.argv.includes('--scan')) { console.log('Structure layer: previews only, nothing done.'); return; }
-  const offline = arg('--candles'), dir = arg('--out') || path.join(ROOT, 'public/data/structure'), base = preview ? env.DEPLOY_PRIME_URL : env.URL || null, scan = process.argv.includes('--scan') || mode === 'preview' || /structure/i.test(env.INCOMING_HOOK_TITLE || '');
+  const offline = arg('--candles'), dir = arg('--out') || path.join(ROOT, 'public/data/structure'), base = preview ? env.DEPLOY_PRIME_URL : env.URL || null, scan = process.argv.includes('--scan') || mode === 'preview' || /structure/i.test((env.INCOMING_HOOK_TITLE || '') + ' ' + (env.INCOMING_HOOK_BODY || ''));
   let load, list; if (offline) { load = offlineLoader(offline); list = fss.readdirSync(offline).filter((f) => f.endsWith('.json') && !f.startsWith('IDX_')).map((f) => ({ s: f.slice(0, -5) })); }
   else { const { getChart } = await import('../netlify/shared/yahoo.mjs'); load = async (s) => { const d = await getChart(s, '1d'), o = { '1d': d.bars }; for (const i of ['1wk', '1mo']) { try { o[i] = (await getChart(s, i, { daily: d.bars, held: d.todayHeld })).bars; } catch { /* that interval is reported as unavailable */ } } return o; }; const U = JSON.parse(await fs.readFile(path.join(ROOT, 'public/data/universe.json'), 'utf8')); list = U.stocks.filter((x) => x.p > 0).sort((a, b) => (b.mc || 0) - (a.mc || 0)).map((x) => ({ s: x.s })); let ld = {}; try { ld = await listingDates(); } catch (e) { console.warn('Listing dates not available:', e.message); } for (const x of list) x.listing = ld[x.s] || null; }
   if (env.STRUCTURE_LIMIT) list = list.slice(0, +env.STRUCTURE_LIMIT); let expect = null; { const n = Date.now(), d = istDate(n), m = Math.floor((n + 198e5) / 6e4) % 1440; if (!offline) expect = Cal.isSession(d) && m >= 945 ? d : Cal.prev(d); }
-  const r = await runBatch({ list, load, dir, base, carry: !scan, budgetMs: +(env.STRUCTURE_BUDGET_MIN || 6) * 60e3, expect: preview ? null : expect }); console.log('Structure layer:', JSON.stringify({ status: r.status, why: r.why, asOf: r.asOf, coverage: r.coverage, timing: r.timing }));
+  const r = await scanOrKeep({ list, load, dir, base, budgetMs: +(env.STRUCTURE_BUDGET_MIN || 6) * 60e3, expect: preview ? null : expect }, scan); console.log('Structure layer:', JSON.stringify({ status: r.status, why: r.why, asOf: r.asOf, coverage: r.coverage, timing: r.timing }));
 }
 async function listingDates() { const r = await fetch('https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv', { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36', Accept: 'text/csv,*/*' } }); if (!r.ok) throw Error('HTTP ' + r.status); const L = (await r.text()).trim().split(/\r?\n/).map((l) => l.split(',').map((x) => x.trim())), h = L.shift(), s = h.indexOf('SYMBOL'), d = h.indexOf('DATE OF LISTING'), M = { JAN: '01', FEB: '02', MAR: '03', APR: '04', MAY: '05', JUN: '06', JUL: '07', AUG: '08', SEP: '09', OCT: '10', NOV: '11', DEC: '12' }, out = {}; if (d < 0) throw Error('no listing-date column'); for (const c of L) { const m = /^(\d\d)-([A-Z]{3})-(\d{4})$/i.exec(c[d] || ''); if (m) out[c[s]] = `${m[3]}-${M[m[2].toUpperCase()]}-${m[1]}`; } return out; }
 if (isMainThread && process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch((e) => { console.error('Structure layer failed; the site is not affected and the last good copy stays where it was:', e); process.exitCode = 0; });
