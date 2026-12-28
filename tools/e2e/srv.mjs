@@ -3,6 +3,8 @@ const HERE = path.dirname(new URL(import.meta.url).pathname), R = path.resolve(H
 const { computeMetrics, qualityScore, scorecard } = await import(R + '/netlify/shared/yahoo.mjs');
 await import(R + '/public/neowave.js'); const NW = globalThis.NeoWave;
 const M = JSON.parse(fs.readFileSync(path.join(HERE, 'mock.json')));
+// optional: a private folder of real candles kept outside the repo (REAL_DIR), for checks on actual stocks
+if (process.env.REAL_DIR) for (const f of fs.readdirSync(process.env.REAL_DIR)) if (f.endsWith('.json')) M[f.slice(0, -5).replace(/^IDX_/, '^')] = JSON.parse(fs.readFileSync(path.join(process.env.REAL_DIR, f)));
 M.NEWCO = { '1d': M.TCS['1d'].slice(-25), '1wk': M.TCS['1wk'].slice(-6), '1mo': M.TCS['1mo'].slice(-2) };
 const yrs = ['2022-03-31', '2023-03-31', '2024-03-31', '2025-03-31', '2026-03-31'];
 const ser = (b, g) => yrs.map((d, k) => ({ d, v: b * Math.pow(1 + g, k) }));

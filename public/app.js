@@ -204,6 +204,20 @@
   }
   let restoring = false, yT = 0;
   window.addEventListener('scroll', () => { if (restoring) return; clearTimeout(yT); const v = visit; yT = setTimeout(() => { if (v === visit) try { sessionStorage.setItem('wf.y.' + v, String(Math.round(window.scrollY))); } catch { /* private mode */ } }, 120); }, { passive: true });
+  // Chart structure (public/structure/): an optional, separately versioned layer. With the switch off none of the lines below fetches, calculates or draws anything.
+  const structOn = () => !!(window.WFStructureOn && window.WFStructureOn());
+  const structSt = store.get('structure', null) || { preset: 'waves' }; let structNo = 0, structTemp = false, structFail = false;
+  if (structOn()) { const v = $('.nav a[href="#/vcp"]'); if (v) { const a = document.createElement('a'); a.href = '#/patterns'; a.textContent = 'Pattern Radar'; v.after(a); a.addEventListener('click', () => navOpen(false)); } }
+  async function radarPage() { const mine = pageNo; app.innerHTML = '<div class="loading">Loading Pattern Radar…</div>'; document.title = 'Pattern Radar · WaveFolio';
+    try { const M = await import('./structure/radar.mjs'); await uniReady; if (mine === pageNo) await M.page({ app, CF: window.CF, store, universe, esc, px, num, route, toSym: (u) => '#/s/' + u, isCurrent: () => mine === pageNo, viewsBox, keepSt }); }
+    catch (e) { if (mine === pageNo) app.innerHTML = `<div class="about"><h1>Pattern Radar</h1><div class="note warn"><b>Unavailable.</b> ${esc(e.message)}. The rest of the site is not affected.</div></div>`; } }
+  async function structChart(sym, A, drawn, redraw) { const no = ++structNo, card = $('#chartcard'); if (!card || !drawn) return; let bar = $('#sx-bar'), panel = $('#sx-panel'), tip = $('#sx-tip');
+    if (!bar) { bar = document.createElement('div'); bar.id = 'sx-bar'; $('#toggles').after(bar); panel = document.createElement('div'); panel.id = 'sx-panel'; panel.hidden = true; $('#chart').after(panel); tip = document.createElement('div'); tip.id = 'sx-tip'; tip.hidden = true; tip.setAttribute('aria-hidden', 'true'); $('#hover').after(tip); }
+    const q = hashParts().q, link = q.get('sx') ? { id: q.get('sx'), d: q.get('sd') || '', name: q.get('sn') || '' } : null;
+    try { const M = await import('./structure/ui.mjs'); if (no !== structNo || activeChart !== drawn.ch) return; const st = Object.assign(structSt, M.pref({ get: () => structSt }));
+      await M.attach({ sym, A, tf: view.tf, ch: drawn.ch, cs: drawn.cs, TH, store, st, bar, panel, tip, temp: structTemp, link: link && (TFLINK[q.get('v')] || prefs.tf) === view.tf ? link : null, isCurrent: () => no === structNo && activeChart === drawn.ch, onPreset: () => { structTemp = false; redraw(); } }); }
+    catch (e) { console.warn('structure layer:', e); if (panel && no === structNo) { if (structSt.preset === 'structure') { structSt.preset = 'waves'; structFail = true; return redraw(); } structFail = true; } } // the waves come back when they were hidden for this layer
+    if (structFail && no === structNo) { structFail = false; panel.hidden = false; panel.innerHTML = '<div class="note warn"><b>Structure is unavailable.</b> The chart and the wave count are not affected.</div>'; } }
   let activeChart = null, pageNo = 0; // pageNo: goes up on every page change, so a page that finishes loading late can tell the reader has left
   function route() {
     pageNo++;
@@ -229,6 +243,7 @@
     if (h === 'alerts') return alertsPage();
     if (h === 'basket') return basketPage();
     if (h === 'watchlist') return screenerPage(true);
+    if (h.split('?')[0] === 'patterns' && structOn()) return radarPage();
     return screenerPage(false);
   }
   // No table may scroll sideways: a table that does not fit its box is redrawn as stacked cards, each value beside its column name.
@@ -1567,6 +1582,7 @@
     view.link = setupLink();
     const vq = TFLINK[hashParts().q.get('v')]; view.userTf = !!vq; // v = the chart being viewed, kept in the address so a shared link reopens the same chart
     view.tf = vq && !A.res[vq].error ? vq : view.link && !A.res[view.link.tf].error ? view.link.tf : TFS.includes(prefs.tf) && !A.res[prefs.tf].error ? prefs.tf : TFS.find((t) => !A.res[t].error) || '1d'; view.scen = 0; view.log = null;
+    if (structOn()) { structTemp = !!hashParts().q.get('sx'); Object.assign(structSt, store.get('structure', null) || { preset: 'waves' }); if (structTemp) { structSt.preset = 'combined'; if (!wsWant) wsWant = 'tech'; } } // a Pattern Radar link shows the setup for this visit; the saved choice is not changed
     if (view.link && !wsWant) wsWant = 'tech'; // a ranked link opens on the chart of that setup; the remembered section is not changed
     const prev = daily.prevClose, chg = prev ? (daily.price - prev) / prev : null;
     const kind = kindOf(u, sym), isIdx = !!u.idx || !!kind || sym.startsWith('^') || /^NIFTY/.test(sym), cur = kind === 'cmd' ? '$' : kind === 'etf' || !isIdx ? '₹' : '';
@@ -1877,7 +1893,7 @@
     if (r.error) {
       const msg = `<div class="note warn"><b>Insufficient data.</b> ${esc(r.error)} on the ${esc(r.name)} chart (${bars ? bars.length : 0} bars; the engine needs at least 60). No wave count, levels or verdict are produced. Only the price history is shown.</div>`;
       $('#scen').innerHTML = ''; $('#tg-log').checked = false;
-      if (bars && bars.length > 1) drawChart(bars, { ich: { sa: [], sb: [] }, pivots: [] }, null, false, false);
+      if (bars && bars.length > 1) { const dc = drawChart(bars, { ich: { sa: [], sb: [] }, pivots: [] }, null, false, false); if (structOn()) structChart(sym, A, dc, () => renderTF(sym, A, true)); }
       $('#scenario').innerHTML = `<h3>${esc(r.name)} scenario</h3>${msg}`;
       $('#levels').innerHTML = `<h3>Levels</h3><div class="na">Unavailable: no count to derive levels from.</div>`;
       $('#rules').innerHTML = `<h3>NEoWave rule validation</h3><div class="na">Not enough data to test any rule.</div>`;
@@ -1906,7 +1922,7 @@
       const bk = $('#sb-back'); if (bk) bk.addEventListener('click', (e) => { e.preventDefault(); view.tf = k.tf; view.scen = 0; view.log = null; renderTF(sym, A); }); } } }
     $('#scen').innerHTML = sc.map((s, k) => `<button data-k="${k}" class="${k === view.scen ? 'on' : ''} ${k ? 'alt' : ''}" title="${esc(s.name)}">${k ? (s.impAlt ? '1-5 alternate' : 'Alternate ' + k) : 'Primary'}${s.method === 'EW' ? '<b class="mth mth-e">EW</b>' : '<b class="mth mth-n">NW</b>'}</button>`).join('');
     const useLog = view.log ?? view.tf === '1mo'; $('#tg-log').checked = useLog;
-    drawChart(bars, r, p, useLog, keepRange);
+    { const only = structOn() && structSt.preset === 'structure', dc = drawChart(bars, only ? { ...r, pivots: [] } : r, only ? null : p, useLog, keepRange); if (structOn()) structChart(sym, A, dc, () => renderTF(sym, A, true)); }
     const isAlt = view.scen > 0, b = isAlt ? null : r.bias, close = r.close;
     const lv = p && p.check.ok ? p.levels : {}, ck = p ? p.check : null;
     const up = p && p.dir === 1;
@@ -2070,6 +2086,7 @@
       const from = p ? Math.min(p.P[0].i - 15, bars.length - minBars) : bars.length - minBars;
       ch.timeScale().setVisibleLogicalRange({ from: Math.max(0, from), to: bars.length + 6 });
     }
+    return { ch, cs };
   }
 
   // ---------- audit trail (per browser) ----------
