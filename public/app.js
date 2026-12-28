@@ -69,9 +69,8 @@
 
   // ---------- market status (schedule based) ----------
   function marketState() {
-    const now = new Date(Date.now() + 19800e3), day = now.getUTCDay(), m = now.getUTCHours() * 60 + now.getUTCMinutes();
-    const open = day >= 1 && day <= 5 && m >= 555 && m <= 930;
-    return { open, text: open ? 'NSE session scheduled' : 'NSE closed' };
+    const now = Date.now(), day = window.WFQuote.istDay(now), open = window.WFQuote.clockOpen(now), why = !open && window.WFCal ? window.WFCal.why(day) : null;
+    return { open, text: open ? 'NSE session scheduled' : 'NSE closed' + (why ? ` (${why})` : '') };
   }
   function headerStatus() {
     const el = $('#mkt'); if (!el) return; const ms = marketState();
@@ -1826,7 +1825,7 @@
     const d = new Date(t * 1000);
     if (tf === '1mo') { d.setUTCMonth(d.getUTCMonth() + 1); return d.getTime() / 1000; }
     if (tf === '1wk') return t + 7 * 86400;
-    do { d.setUTCDate(d.getUTCDate() + 1); } while (d.getUTCDay() === 0 || d.getUTCDay() === 6);
+    do { d.setUTCDate(d.getUTCDate() + 1); } while (!window.WFQuote.isSessionDay(d.toISOString().slice(0, 10)));
     return d.getTime() / 1000;
   }
   const EMAS = [[21, '#f472b6'], [50, '#a78bfa'], [100, '#fb923c'], [200, '#e2e8f0']];
@@ -2740,7 +2739,7 @@
   }
   function liveLoop() {
     clearTimeout(live.timer); if (document.hidden) return;
-    const now = new Date(Date.now() + 19800e3), m = now.getUTCHours() * 60 + now.getUTCMinutes(), wd = now.getUTCDay() >= 1 && now.getUTCDay() <= 5;
+    const now = new Date(Date.now() + 19800e3), m = now.getUTCHours() * 60 + now.getUTCMinutes(), wd = WQ.isSessionDay(WQ.istDay(Date.now()));
     const active = wd && m >= 555 && m <= 935; // 9:15 AM to 3:35 PM IST
     livePoll(); live.timer = setTimeout(liveLoop, active ? 25000 : 600000);
   }
@@ -2785,7 +2784,7 @@
   function tkLoop() {
     clearTimeout(tk.timer);
     if (document.hidden) return;
-    const now = new Date(Date.now() + 19800e3), m = now.getUTCHours() * 60 + now.getUTCMinutes(), wd = now.getUTCDay() >= 1 && now.getUTCDay() <= 5;
+    const now = new Date(Date.now() + 19800e3), m = now.getUTCHours() * 60 + now.getUTCMinutes(), wd = WQ.isSessionDay(WQ.istDay(Date.now()));
     const active = wd && m >= 550 && m <= 950; // 9:10 AM to 3:50 PM IST
     tkPoll(); tk.timer = setTimeout(tkLoop, active ? 20000 : 300000);
   }

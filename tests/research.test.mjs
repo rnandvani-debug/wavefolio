@@ -1,6 +1,7 @@
 // Daily research versus changing prices: the state of the list is worked out from its close date and the clock only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+await import('../public/calendar.js');
 await import('../public/quote.js');
 const R = globalThis.WFQuote.research;
 const at = (isoIst) => Date.parse(isoIst + '+05:30');

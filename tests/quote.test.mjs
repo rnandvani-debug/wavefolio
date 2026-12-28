@@ -4,6 +4,7 @@
 // records and are not used anywhere in production code.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+await import('../public/calendar.js');
 await import('../public/quote.js');
 await import('../public/colfilter.js');
 const Q = globalThis.WFQuote, CF = globalThis.CF || globalThis.WFColFilter;
@@ -23,12 +24,16 @@ test('feed mode comes from the quote\'s own trade time: recent, delayed, stale, 
   assert.equal(Q.mode(null, now).k, 'none'); assert.equal(Q.mode({ p: 5 }, now).k, 'untimed');
   for (const m of ['recent', 'delayed', 'stale', 'closed']) assert.doesNotMatch(JSON.stringify(Q.mode({ p: 1, t: now - 1e3 }, now)), /real.?time|live/i);
 });
-test('a session is called running only when trades dated today are seen; a weekday holiday is not "open"', () => {
-  const now = at('2026-12-25', '11:00:00'); // Friday, scheduled by the clock
+test('a session is called running only when trades dated today are seen; an unscheduled closure is not "open"', () => {
+  const now = at('2026-12-28', '11:00:00'); // Monday, a session by the exchange calendar
   assert.equal(Q.session([{ p: 1, t: at('2026-12-24', '15:29:00') }, { p: 2, t: at('2026-12-24', '15:25:00') }], now).k, 'no-trades');
   assert.equal(Q.session([{ p: 1, t: now - 5e3 }], now).k, 'open');
   assert.equal(Q.session([], now).k, 'unknown');
   assert.equal(Q.session([{ p: 1, t: now }], at('2026-12-26', '11:00:00')).k, 'closed'); // Saturday
+});
+test('Christmas is a listed holiday: closed all day, and named', () => { // until 28 Dec 2026 the clock did not know holidays and called this "no trades seen"
+  const s = Q.session([{ p: 1, t: at('2026-12-24', '15:29:00') }], at('2026-12-25', '11:00:00'));
+  assert.equal(s.k, 'closed'); assert.match(s.text, /holiday: Christmas/); assert.equal(Q.clockOpen(at('2026-12-25', '11:00:00')), false);
 });
 test('out-of-order answers: an older quote never replaces a newer one', () => {
   const m = new Map(), t0 = at('2026-12-23', '10:56:00');
