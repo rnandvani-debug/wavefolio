@@ -12,4 +12,4 @@ const scan = () => {
   return out; };
 (async () => { const b = await chromium.launch(); await Promise.all(['midnight', 'daylight', 'paper'].map(async (th) => { const p = await (await b.newContext({ viewport: { width: 1280, height: 900 } })).newPage(); await p.addInitScript((t) => localStorage.setItem('wf-theme', t), th);
   for (const r of ['', 'top', 'ema', 'vcp', 'fundamentals', 'performance', 'basket', 'sources', 's/TCS']) { await p.goto('http://localhost:8766/#/' + r); await p.waitForTimeout(1000); const o = await p.evaluate(scan); ok(!Object.keys(o).length, `${th} #/${r}: text contrast 4.5 to 1`, JSON.stringify(o)); } }));
-  await b.close(); console.log(pass + ' passed, ' + bad + ' failed'); process.exit(bad ? 1 : 0); })();
+  await b.close(); console.log('pass ' + pass + ' bad ' + bad); process.exit(bad ? 1 : 0); })();
