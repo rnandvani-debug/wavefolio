@@ -26,6 +26,9 @@ export const CONFIG = {
   event: { window: 10, reclaim: 3, relVol: 1.5, volBars: 20 },
   life: { min: 20, max: 60 }, div: { rsi: 3, macdA: 0.1 },
 };
+/* How often the same rules draw a shape on charts of random prices. Recomputed by tests/structure-tools.test.mjs, which fails when it no longer holds. */
+export const NOISE = { charts: 240, withShape: 220 };
+export const noiseText = () => `On ${NOISE.charts} charts of random prices these same rules also drew a shape on ${NOISE.withShape}. A shape by itself is not evidence that a move will follow.`;
 export function hash(s) { let a = 0x811c9dc5, b = 0x1b873593; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x85ebca6b); b = (b << 13) | (b >>> 19); } return ((a >>> 0).toString(36) + (b >>> 0).toString(36)); }
 export const SHARDS = 64, shardOf = (s) => String(parseInt(hash(s).slice(0, 5), 36) % SHARDS).padStart(2, '0'); // which stored file holds a stock
 export const configHash = (cfg = CONFIG) => hash(RULES + JSON.stringify(cfg));

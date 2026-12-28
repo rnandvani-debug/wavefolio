@@ -84,7 +84,8 @@ export function detect(ctx, n) {
     const st = max(a.from, b.from), c = contactsOf(a, b, st); if (c.up < 2 || c.lo < 2 || c.n < cfg.shape.contacts || c.alt < 4 || c.same) continue;
     const g = geometry(a, b, st, n - 1, u, { extended: true }); if (!g || (g.apex != null && g.apex <= n) || seen.has(g.kind)) continue;
     if (g.kind === 'broadening') { const hs = c.pts.filter((x) => x.kind === 'H'), ls = c.pts.filter((x) => x.kind === 'L'); if (!hs.every((x, i) => !i || x.p > hs[i - 1].p) || !ls.every((x, i) => !i || x.p < ls[i - 1].p)) continue; }
-    seen.add(g.kind); add({ fam: g.kind, name: PATTERN[g.kind], A: c.pts, from: st, up: a, lo: b, mid: g.mid, trig: [T(1, a, 'upper boundary'), T(-1, b, 'lower boundary')], touches: c.n, apex: g.apex, ev: { ratio: g.ratio, alternations: c.alt } });
+    let past = 0; for (let r = st; r < n; r++) if (ctx.H[r] - at(a, r) > e || at(b, r) - ctx.L[r] > e) past++; // candles that reached past a side but did not close beyond the tolerance
+    seen.add(g.kind); add({ fam: g.kind, name: PATTERN[g.kind], A: c.pts, from: st, up: a, lo: b, mid: g.mid, trig: [T(1, a, 'upper boundary'), T(-1, b, 'lower boundary')], touches: c.n, apex: g.apex, ev: { ratio: g.ratio, alternations: c.alt, past } });
   }
   // ---- flags and pennants: a pole of 10 bars, then a short pause that keeps at least half of it
   { const F = cfg.flag, fp = pivotsAt(ctx, cfg.swing.flagK, n, F.maxBars + 1); let best = null;
