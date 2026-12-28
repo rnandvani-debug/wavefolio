@@ -1,14 +1,14 @@
 # Chart structure overlay and Pattern Radar
 
-Rules version `wf-structure-1.0.0`, ported from the owner's `wavefolio-chart-analyst` skill (`wf-chart-0.1.0`). **Production switch: off.**
+Rules version `wf-structure-1.0.0`, ported from the owner's `wavefolio-chart-analyst` skill (`wf-chart-0.1.0`). **Production switch: on since 28 Dec 2026 as an experiment, by the owner's decision, before its evidence gates were met.**
 It describes completed candles. It does not change a wave count, score, rank, target, exit, alert, order or archived record. A failed shape, a wave invalidation and a personal stop are three different things and are never turned into one another.
 
 ## Turn on, turn off, roll back
 | What | How |
 |---|---|
-| Review on a preview or a local copy | add `?structure=1` before the `#` (that tab only). The public address ignores it |
-| Turn on for everybody (needs approval) | `structure: true` in `public/switches.js`, `STRUCTURE_SCAN=1` in the site settings, and rename `scheduleWhenApproved` to `config` in `netlify/functions/structure-rebuild.mjs` |
-| Turn off | set the switch back to `false`. Nothing is then fetched, calculated or drawn |
+| Review while the switch is off | add `?structure=1` before the `#` on a preview or a local copy (that tab only). The public address ignores it |
+| Turn on for everybody | `structure: true` in `public/switches.js`. That one switch also starts the daily scan: `netlify/functions/structure-rebuild.mjs` looks at 4:30, 5:15, 6:30 and 7:15 PM IST and starts a build only while the latest session is missing. It uses the existing `BUILD_HOOK_URL` |
+| Turn off | set the switch back to `false`. Nothing is then fetched, calculated, scanned or drawn |
 | Remove completely | revert the commits of this branch. No existing file format, address or saved setting was changed. The layer keeps its own `wf.structure`, `wf.view.patterns` and `wf.views.patterns` in the browser and its own `data/structure/` folder |
 
 ## Files
@@ -23,7 +23,7 @@ It describes completed candles. It does not change a wave count, score, rank, ta
 | `view.mjs`, `plugin.mjs`, `ui.mjs` | what to show, drawing inside the existing chart, the control and the evidence panel |
 | `rows.mjs`, `radar.mjs` | the Pattern Radar list |
 
-Also: `scripts/structure-worker.mjs` (daily batch), `scripts/structure-walkforward.mjs` (usefulness study), `scripts/structure-review.mjs` (blind review), `netlify/functions/structure-rebuild.mjs` (disabled schedule). Edited: `public/app.js`, `public/styles.css`, `public/switches.js`, `netlify.toml`, `scripts/build-universe.mjs` (one line: a build hook with "structure" in its title is a quick build), `scripts/verify.mjs`, `tools/e2e/srv.mjs`.
+Also: `scripts/structure-worker.mjs` (daily batch), `scripts/structure-walkforward.mjs` (usefulness study), `scripts/structure-review.mjs` (blind review), `netlify/functions/structure-rebuild.mjs` (daily schedule). Edited: `public/app.js`, `public/styles.css`, `public/switches.js`, `netlify.toml`, `scripts/build-universe.mjs` (one line: a build hook with "structure" in its title is a quick build), `scripts/verify.mjs`, `tools/e2e/srv.mjs`.
 
 ## How a shape is kept honest in time
 1. Candle t is judged against shapes built from candles up to t−1. The candle that breaks a line can never help to draw it.
@@ -92,11 +92,13 @@ node scripts/structure-review.mjs score --key key.json --a one.json --b two.json
 ```
 `DIR` holds one JSON file per stock: `{"1d":[{t,o,h,l,c,v}],"1wk":[…],"1mo":[…]}`; the index is `IDX_NSEI.json`. Candles are not stored in the repository.
 
-## What must be true before it is turned on
+## What must be true before the Experimental mark is removed
+The owner turned it on for everybody on 28 Dec 2026 with none of the first three met. The mark, the random-chart share and the disclaimer stay until they are.
+
 1. Two named people finish the blind review of at least 200 windows. Today: none.
 2. A study on at least 200 stocks as they stood at the time, including delisted ones. Today: 25 stocks chosen by hand from the current list.
 3. Several daily runs on the full list with exact coverage.
-4. The owner says so.
+4. The owner says so again.
 
 ## Known limits
 - The rules find a shape on most charts, random ones included. The share on random prices is printed beside the results and rechecked by a test.

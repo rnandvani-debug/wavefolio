@@ -8,8 +8,12 @@
   NODE_VERSION = "20"
   UNIVERSE_BUDGET_MIN = "12"
 
-# Chart structure (off). On deploy previews only, the batch job runs for review inside its own time budget.
-# To run it in production, set STRUCTURE_SCAN=1 and follow docs/CHART-STRUCTURE.md. Nothing in the main site reads its files.
+# Chart structure (experimental). The batch job runs after everything else, inside its own time budget, and cannot fail the build.
+# In production it scans once a day (netlify/functions/structure-rebuild.mjs); other builds carry its files forward. The one switch is in public/switches.js.
+[context.production.environment]
+  STRUCTURE_SCAN = "1"
+  STRUCTURE_BUDGET_MIN = "7"
+
 [context.deploy-preview.environment]
   STRUCTURE_SCAN = "preview"
   STRUCTURE_BUDGET_MIN = "7"
