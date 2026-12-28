@@ -257,17 +257,43 @@
   // ---------- screener ----------
   const COLS = [
     { k: 's', t: 'Stock', fixed: 1 },
-    { k: 'p', t: 'Close', n: 1 }, { k: 'chg', t: 'Day % (close)', n: 1 }, { k: 'lq', t: 'Latest quote', n: 1, nosort: 1 }, { k: 'mc', t: 'MCap ₹Cr', n: 1 },
+    { k: 'p', t: 'Close', n: 1 }, { k: 'chg', t: 'Day', n: 1 }, { k: 'lq', t: 'Latest quote', n: 1, nosort: 1 }, { k: 'mc', t: 'MCap', n: 1 },
     { k: 'pe', t: 'PE', n: 1, opt: 1 }, { k: 'pb', t: 'PB', n: 1, opt: 1 }, { k: 'q', t: 'Quality', n: 1 },
     { k: 'wd', t: 'D' }, { k: 'ww', t: 'W' }, { k: 'wm', t: 'M' },
     { k: 'pn', t: 'Pattern (selected chart)', opt: 1 }, { k: 'v', t: 'Research status' },
     { k: 'trd', t: 'To trigger', n: 1, opt: 1 }, { k: 'invd', t: 'To invalidation', n: 1, opt: 1 }, { k: 'rr', t: 'R/R', n: 1, opt: 1 },
     { k: 'roe', t: 'ROE', n: 1, opt: 1 }, { k: 'roce', t: 'ROCE', n: 1, opt: 1 }, { k: 'de', t: 'D/E', n: 1, opt: 1 },
-    { k: 'sg', t: 'Sales 3y', n: 1, opt: 1 }, { k: 'pg', t: 'Profit 3y', n: 1, opt: 1 }, { k: 'pos', t: '52w pos', n: 1, opt: 1 }, { k: 'd', t: 'Updated', opt: 1 },
+    { k: 'sg', t: 'Sales 3y', n: 1, opt: 1 }, { k: 'pg', t: 'Profit 3y', n: 1, opt: 1 }, { k: 'pos', t: '52w pos', n: 1, opt: 1 }, { k: 'pf', t: 'Earnings', opt: 1 }, { k: 'plr', t: 'Loss reduction', n: 1, opt: 1 }, { k: 'pqi', t: 'Better quarters', n: 1, opt: 1 }, { k: 'pag', t: 'Statement age', n: 1, opt: 1 }, { k: 'adv', t: 'Traded value', n: 1, opt: 1 }, { k: 'sec', t: 'Sector', opt: 1 }, { k: 'cs', t: 'Confirmation', opt: 1 }, { k: 'cf', t: 'Confidence', opt: 1 }, { k: 'meth', t: 'Method', opt: 1 }, { k: 'sl', t: 'Short legs', n: 1, opt: 1 }, { k: 'nrr', t: 'R/R after costs', n: 1, opt: 1 }, { k: 'd', t: 'Close date', opt: 1 },
   ];
   const F0 = { txt: '', mcMin: '', mcMax: '', peMax: '', pbMax: '', roeMin: '', roceMin: '', deMax: '', sgMin: '', pgMin: '', omMin: '', fcf: '', posMin: '', posMax: '', qMin: '',
-    tf: TFKEY[prefs.tf] || 'wd', meth: '', dir: '', fam: '', wl: '', status: '', cs: '', cf: '', trMax: '', invMax: '', rrMin: '', pe0: true, preset: '' };
+    tf: TFKEY[prefs.tf] || 'wd', meth: '', dir: '', fam: '', wl: '', status: '', cs: '', cf: '', trMax: '', invMax: '', rrMin: '', pe0: true, uni: 'auto', preset: '' };
   const scr = { view: store.get('view', 'cards'), sort: 'rank', asc: false, page: 0, per: 48, f: { ...F0 }, cf: {}, cols: store.get('cols', null) };
+  // the list keeps its filters, sort and page across a refresh and the Back button (this browser only; the search text and filters are never put in the address)
+  { const o = store.get('view.screener', null); if (o && typeof o === 'object') { scr.f = { ...F0, ...(o.f || {}) }; scr.cf = o.cf && typeof o.cf === 'object' ? o.cf : {}; scr.sort = o.sort || 'rank'; scr.asc = !!o.asc; scr.page = o.page > 0 ? o.page : 0; } }
+  const saveScr = () => store.set('view.screener', { f: { txt: scr.f.txt, tf: scr.f.tf, preset: scr.f.preset, uni: scr.f.uni, pe0: scr.f.uni !== 'all' }, cf: scr.cf, sort: scr.sort, asc: scr.asc, page: scr.page });
+  // Which companies the list starts from. This is separate from the scans (wave conditions) and from the valuation filters.
+  //   auto = the familiar starting view: trailing PE above 0. It steps aside by itself when the reader asks for an earnings category or a loss figure, or for a PE that is not positive.
+  //   prof = the reader chose "PE above 0" and it is kept.   all = every listed company, with nothing hidden.
+  const PF_NONPOS = ['NL', 'LR', 'LI', 'LP', 'LU', 'U', 'BE', 'NA'];
+  const peNeedsPositive = (c) => !!c && ((['gt', 'ge'].includes(c.op) && c.a >= 0) || (c.op === 'eq' && c.a > 0) || (c.op === 'between' && c.a >= 0));
+  const peNotPositive = (c) => !!c && (c.op === 'missing' || (['lt', 'le'].includes(c.op) && c.a <= 0) || (c.op === 'eq' && c.a <= 0) || (c.op === 'between' && c.b <= 0));
+  function uniGate(wlOnly) {
+    const f = scr.f, cf = scr.cf || {};
+    if (!hasF() || f.uni === 'all') return { gate: false, why: '' };
+    if (f.uni === 'prof') return { gate: true, why: '' };
+    if (wlOnly) return { gate: false, why: 'watchlist' };
+    if (cf.pf || cf.strict || cf.plr) return { gate: false, why: 'your earnings filter' };
+    if (peNotPositive(cf.pe)) return { gate: false, why: 'your PE filter' };
+    return { gate: true, why: '' };
+  }
+  // conditions that cannot both hold: named to the reader, never silently dropped
+  function uniConflict(wlOnly) {
+    const cf = scr.cf || {}, loss = (cf.pf && cf.pf.vals && cf.pf.vals.every((v) => PF_NONPOS.includes(v))) || (cf.plr && !['missing'].includes(cf.plr.op)) || (cf.strict && cf.strict.vals.every((v) => v === '1'));
+    const g = uniGate(wlOnly).gate, posPe = peNeedsPositive(cf.pe);
+    if (loss && (g || posPe)) return { a: cf.pf ? CF.core.describe(SF.pf, cf.pf) : cf.plr ? CF.core.describe(SF.plr, cf.plr) : CF.core.describe(SF.strict, cf.strict), b: posPe ? CF.core.describe(SF.pe, cf.pe) : 'Companies: PE above 0', fix: posPe && g ? 'both' : posPe ? 'pe' : 'uni' };
+    if (g && peNotPositive(cf.pe)) return { a: CF.core.describe(SF.pe, cf.pe), b: 'Companies: PE above 0', fix: 'uni' };
+    return null;
+  }
   const FAM = { imp: ['W2', 'W2R', 'W3', 'W4', 'W5'], impdone: ['IMP'], corr: ['CORR', 'BUY'], tri: ['TRI'], dia: ['DIA'] };
   const WL = { 2: ['W2', 'W2R'], 3: ['W3'], 4: ['W4'], 5: ['W5'], afterC: ['CORR', 'BUY'], after5: ['IMP'], thrust: ['TRI'] };
   const PRESETS = [
@@ -289,6 +315,7 @@
   const hasF = () => universe.stocks.some((x) => x.pe != null);
   // ---- screener column filters: ONE state (scr.cf) for table, cards, chips, saved views, counts and CSV ----
   const pc8 = (v) => (ok(v) ? +(v * 100).toFixed(8) : null);
+  const ageM = (d) => { if (!d) return null; const a = new Date(String(d).length === 7 ? d + '-28' : d), b = new Date(); return isNaN(a) ? null : (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth(); };
   const DIRO = [['bullish', '▲ Bullish'], ['bearish', '▼ Bearish'], ['transitional', '◇ Transitional'], ['sideways', '◆ Sideways'], ['', 'No count']];
   const keyIn = (map, c) => Object.keys(map).find((k) => map[k].includes(c)) || '';
   const dirF = (k, name) => ({ label: name + ' direction', type: 'cat', group: 'Wave direction by timeframe', options: DIRO, get: (x) => (x[k] && x[k].dr) || '', sortv: (x) => (x[k] ? (x[k].dr === 'bullish' ? 3 : x[k].dr === 'transitional' ? 2 : x[k].dr === 'sideways' ? 1 : 0) : null), help: 'The wave direction on the ' + name.toLowerCase() + ' chart only. This is not the overall research status.' });
@@ -302,6 +329,10 @@
     pos: numF('52-week position', 'Stock', (x) => { const v = pos52(x); return v == null ? null : +(v * 100).toFixed(8); }, { unit: '%', eg: '80', help: '0 is the 52-week low, 100 is the 52-week high.' }),
     pf: { label: 'Company earnings', type: 'cat', group: 'Stock', options: Object.entries(WFProfit.CATS).map(([k, c]) => [k, c[0]]).concat([['NA', 'Not classified yet']]), get: (x) => x.pfc || 'NA', help: 'Sign and direction of net profit from the data provider\'s statements. Not checked against exchange filings.' },
     plr: numF('Loss reduction', 'Stock', (x) => (ok(x.plr) ? x.plr : null), { unit: '%', eg: '20', defOp: 'ge', missing: 'Not a loss in both periods, or unknown', help: '100 × (earlier loss − current loss) ÷ earlier loss, only when both periods are losses. Never worked out across a change of sign.' }),
+    strict: { label: 'Stricter recovery screen', type: 'cat', group: 'Stock', options: [['1', 'Passes'], ['0', 'Does not pass or not testable']], get: (x) => ((x.pfb || []).includes('strict-improving-losses') ? '1' : '0'), help: '“Losses reducing” only says the latest loss is more than 5% smaller. This separate screen also asks for two years of at least 20% narrowing, better quarters, revenue, margin, cash flow and net worth. Few companies pass it.' },
+    adv: numF('Average traded value', 'Stock', (x) => (ok(x.adv) ? x.adv : null), { unit: '₹ Cr/day', eg: '5', defOp: 'ge', missing: 'Not available', help: 'Close × volume, average of the last 20 sessions.' }),
+    sec: { label: 'Sector', type: 'text', group: 'Stock', get: (x) => x.sec || '', eg: 'Industrials', help: 'The data provider\'s sector, not the exchange\'s. It is being collected from 29 Dec 2026, so it is empty for many stocks at first.' },
+    d: { label: 'Close date', type: 'date', group: 'Stock', get: (x) => x.d || '', sessions: (x) => (x.d && closeDay() && window.WFCal ? window.WFCal.between(x.d, closeDay()).length : null) },
     v: { label: 'Research status', type: 'cat', group: 'Overall', options: [['CONF', 'Confirmed bullish structure'], ['DEV', 'Bullish setup developing'], ['WATCH', 'Watch for confirmation'], ['NEUT', 'Neutral / conflicting'], ['BEAR', 'Bearish risk'], ['NODATA', 'Avoid / insufficient evidence']], get: (x) => (x.v && x.v.c) || 'NODATA', sortv: (x) => (x.v ? VRANK[x.v.c] : null), help: 'The overall verdict across timeframes. It is separate from the direction of any one chart.' },
     q: numF('Quality score', 'Overall', (x) => (ok(x.q) ? x.q : null), { eg: '70', defOp: 'ge', missing: 'Unavailable', help: 'Fundamentals score, 0 to 100.' }),
     wd: dirF('wd', 'Daily'), ww: dirF('ww', 'Weekly'), wm: dirF('wm', 'Monthly'),
@@ -319,7 +350,7 @@
     nrr: numF('Reward / risk, net of costs', SELTF, (x) => { const w = selW(x); if (!(w && ok(w.inv) && ok(w.t1) && ok(x.p))) return null; const ps = Object.assign({ slip: 0.2, cost: 0.25 }, store.get('possize', {})), n = WFS.net(x.p, w.inv, w.t1, +ps.slip, +ps.cost); return n && ok(n.net) ? n.net : null; }, { eg: '1', defOp: 'ge', missing: 'No levels', help: 'After the slippage and charges saved in the position calculator (0.2% each side and 0.25% unless you changed them).' }),
     sl: numF('Short legs in the count', SELTF, (x) => { const w = selW(x); return w && w.c !== 'NONE' ? (w.sl || 0) : null; }, { eg: '0', defOp: 'le', missing: 'No count', help: 'How many legs of the selected chart\'s count are very short. 0 means none.' }),
     pqi: numF('Quarters better than a year earlier', 'Company', (x) => { const m = /^(\d+)\/(\d+)$/.exec(x.pqi || ''); return m ? +m[1] : null; }, { eg: '3', defOp: 'ge', missing: 'Not available', help: 'Of the latest quarters that can be compared (up to four), how many had a higher net profit or a smaller loss than the same quarter a year before. Provider data.' }),
-    pag: numF('Age of the latest earnings statement', 'Company', (x) => { if (!x.pas) return null; const a = new Date(String(x.pas).length === 7 ? x.pas + '-28' : x.pas), b = new Date(); return isNaN(a) ? null : (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth(); }, { unit: 'months', eg: '6', defOp: 'le', missing: 'Not available', help: 'Months since the end of the period the earnings category is based on. This is the period end from the data provider, not the date the results were filed.' }),
+    pag: numF('Age of the latest earnings statement', 'Company', (x) => ageM(x.pas), { unit: 'months', eg: '6', defOp: 'le', missing: 'Not available', help: 'Months since the end of the period the earnings category is based on. This is the period end from the data provider, not the date the results were filed.' }),
     pe: numF('PE', 'Fundamentals', (x) => (ok(x.pe) ? x.pe : null), { eg: '25', defOp: 'le', missing: 'Unavailable' }),
     pb: numF('PB', 'Fundamentals', (x) => (ok(x.pb) ? x.pb : null), { eg: '5', defOp: 'le', missing: 'Unavailable' }),
     roe: numF('ROE', 'Fundamentals', (x) => pc8(x.roe), { unit: '%', eg: '15', defOp: 'ge', missing: 'Unavailable' }),
@@ -344,9 +375,9 @@
   function filtered(wlOnly) {
     const f = scr.f, t = f.txt.trim().toUpperCase(), n = (v) => (v === '' || v == null ? null : +v);
     const preset = PRESETS.find((p) => p.id === f.preset);
-    const useF = hasF();
+    const gate = uniGate(wlOnly).gate;
     let rows = (wlOnly ? [...(universe.indices || []), ...universe.stocks] : universe.stocks).filter((x) => {
-      if (f.pe0 && useF && !x.idx && !(x.pe > 0)) return false;
+      if (gate && !x.idx && !(x.pe > 0)) return false;
       if (wlOnly && !watch.has(x.s)) return false;
       if (t && !x.s.includes(t) && !(x.n || '').toUpperCase().includes(t)) return false;
       if (preset && !preset.fn(x)) return false;
@@ -387,10 +418,11 @@
     app.innerHTML = `
       <div class="hbar">
         <h1>${wlOnly ? 'Watchlist' : 'Stocks'}</h1>
+        ${useF ? `<label class="hsort show" title="Which companies this list starts from. Scans and filters are applied afterwards.">Companies <select id="uni"><option value="prof">PE above 0 (${nPE.toLocaleString('en-IN')})</option><option value="all">All companies (${st.length.toLocaleString('en-IN')})</option></select></label>` : ''}
         <input class="hfind" data-f="txt" type="text" placeholder="Filter by name…" value="${esc(scr.f.txt)}" aria-label="Filter by name or symbol">
         <div class="seg" role="group" aria-label="Wave chart timeframe">${[['wd', 'Daily'], ['ww', 'Weekly'], ['wm', 'Monthly']].map(([k, t]) => `<button data-tf="${k}" class="${scr.f.tf === k ? 'on' : ''}">${t}</button>`).join('')}</div>
         ${wlOnly ? '' : `<details class="dd" id="dd-scan"><summary class="hbtn ${curPreset ? 'act' : ''}">${IC.scan}<span id="scan-l">${curPreset ? esc(curPreset.t) : 'Scans'}</span><i class="car">▾</i></summary>
-          <div class="ddp"><button class="ddi" data-preset="">All stocks <span>No scan applied</span></button>${PRESETS.map((p) => `<button class="ddi ${scr.f.preset === p.id ? 'on' : ''}" data-preset="${p.id}">${p.t}<span>${esc(p.d)}</span></button>`).join('')}</div></details>`}
+          <div class="ddp"><button class="ddi" data-preset="">No technical scan <span>Removes the scan only. To see every company, set Companies to “All companies”.</span></button>${PRESETS.map((p) => `<button class="ddi ${scr.f.preset === p.id ? 'on' : ''}" data-preset="${p.id}">${p.t}<span>${esc(p.d)}</span></button>`).join('')}</div></details>`}
         <button class="hbtn" id="scr-fbtn" type="button" data-drawer aria-haspopup="dialog">${IC.filter}<span id="scr-fn">Filters (0)</span></button>
         <details class="dd" id="dd-saved"><summary class="hbtn"><span>Saved views</span><i class="car">▾</i></summary>
           <div class="ddp wide">
@@ -402,10 +434,10 @@
             </div>
             <div class="ddh">Defaults</div>
             <div class="filters">
-              <label class="chk"><input data-f="pe0" type="checkbox" ${scr.f.pe0 ? 'checked' : ''} ${useF ? '' : 'disabled'}> Trailing PE above 0 only. On by default. Leaves out loss-makers and stocks whose earnings figure is missing (the feed cannot tell these apart).</label>
+              <p class="small muted" style="margin:0;flex:1 1 260px">The list opens on companies with a trailing PE above 0. Loss-makers and companies without an earnings figure are in “All companies”, and the Company earnings filter tells the two apart.</p>
               <span class="sp"></span><button class="btn sm" id="reset" title="Clear every filter, the scan, the search and the sort, and turn the default back on">Restore defaults</button>
             </div>
-            <p class="dim small" style="margin:8px 0 0">A saved view keeps the filters, scan, timeframe and sort. Not available as filters (no verified data source): sector, promoter and institutional holding, promoter pledge.</p>
+            <p class="dim small" style="margin:8px 0 0">A saved view keeps the filters, scan, timeframe and sort. Not available as filters (no verified data source): promoter and institutional holding, promoter pledge.</p>
           </div></details>
         <label class="hsort" title="Sort order">Sort<select id="sortsel">${[['rank', 'Research status'], ['mc', 'Market cap'], ['chg', 'Day change at close'], ['q', 'Quality score'], ['pe', 'PE (low first)'], ['rr', 'Risk / reward'], ['trd', 'Nearest to trigger'], ['pos', '52-week position'], ['s', 'Name']].map(([v, t]) => `<option value="${v}" ${scr.sort === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <span class="sp"></span>
@@ -418,8 +450,8 @@
             <div class="ddh">This list</div>
             <ul class="ulist">
               <li><b>${st.length.toLocaleString('en-IN')}</b> NSE equities (series EQ, BE, BZ)</li>
-              <li><b>${useF ? nPE.toLocaleString('en-IN') : '—'}</b> with PE &gt; 0 ${scr.f.pe0 ? '(shown)' : ''}</li>
-              <li><b>${useF ? nonPos.toLocaleString('en-IN') : '—'}</b> excluded: loss-making or no earnings data</li>
+              <li><b>${useF ? nPE.toLocaleString('en-IN') : '—'}</b> with a trailing PE above 0 (the starting view) + <b>${useF ? (st.length - nPE).toLocaleString('en-IN') : '—'}</b> without one = ${st.length.toLocaleString('en-IN')}</li>
+              ${useF && st.some((x) => x.pfc) ? `<li>The ${(st.length - nPE).toLocaleString('en-IN')} by earnings category (classified from provider statements): ${(() => { const m = {}; st.filter((x) => !(x.pe > 0)).forEach((x) => { const k = x.pfc ? WFProfit.label(x.pfc) : 'Not classified'; m[k] = (m[k] || 0) + 1; }); return Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${esc(k)} ${n.toLocaleString('en-IN')}`).join(' · '); })()}</li>` : ''}
               <li><b>${noData}</b> with no price data${stats.failed ? ` (${stats.failed} fetch failures in the last build)` : ''}</li>
               <li>Closes of <b>${closeDay() ? dShort(closeDay()) : '—'}</b>, list built <b>${universe.built ? dt(universe.built, true) : 'starter list'}</b>. A refresh is attempted every weekday at 3:45 PM IST; the build time is when it ran, not a trade time.</li>
               <li><b>One basis:</b> filters, chips, order, counts, pages and the CSV all use the settled close. The latest quote is shown beside it for the rows on screen only and is never filtered or ranked, because quotes are not held for the whole market.</li>
@@ -443,14 +475,15 @@
     const redraw = () => { scr.page = 0; drawRows(wlOnly); };
     $$('[data-f]').forEach((el) => el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', () => { scr.f[el.dataset.f] = el.type === 'checkbox' ? el.checked : el.value; redraw(); }));
     $$('[data-preset]').forEach((b) => b.addEventListener('click', () => { scr.f.preset = b.dataset.preset; const pr = PRESETS.find((p) => p.id === scr.f.preset); $$('[data-preset]').forEach((x) => x.classList.toggle('on', !!scr.f.preset && x.dataset.preset === scr.f.preset)); $('#scan-l').textContent = pr ? pr.t : 'Scans'; $('#dd-scan > summary').classList.toggle('act', !!pr); $('#dd-scan').open = false; redraw(); }));
+    if ($('#uni')) $('#uni').addEventListener('change', (e) => { scr.f.uni = e.target.value; redraw(); });
     $('#reset').addEventListener('click', () => { scr.f = { ...F0 }; scr.cf = {}; scr.sort = 'rank'; scr.asc = false; screenerPage(wlOnly); });
     scrCfg.rows = () => { const keep = scr.cf; scr.cf = {}; const r = filtered(wlOnly); scr.cf = keep; return r; };
     scrCfg.onChange = () => { scr.page = 0; drawRows(wlOnly); };
     scrCfg.onSort = () => { if (scrCfg.sort) { scr.sort = scrCfg.sort.key; scr.asc = scrCfg.sort.asc; } else { scr.sort = 'rank'; scr.asc = false; } const ss = $('#sortsel'); if (ss) ss.value = [...ss.options].some((o) => o.value === scr.sort) ? scr.sort : ''; drawRows(wlOnly); };
     CF.bind($('#twrap'), scrCfg); CF.bind($('#chips'), scrCfg); CF.bind($('#scr-fbtn').parentElement, scrCfg);
     $$('[data-col]').forEach((c) => c.addEventListener('change', () => { scr.cols = $$('[data-col]').filter((x) => x.checked).map((x) => x.dataset.col); store.set('cols', scr.cols); drawRows(wlOnly); }));
-    $('#sv-save').addEventListener('click', () => { const nm = $('#sv-name').value.trim(); if (!nm) return; const s = store.get('filters', {}); s[nm] = { f: scr.f, cf: scr.cf, sort: scr.sort, asc: scr.asc }; store.set('filters', s); screenerPage(wlOnly); });
-    $('#sv-load').addEventListener('change', (e) => { const s = store.get('filters', {})[e.target.value]; if (s) { scr.cf = s.cf ? { ...s.cf } : legacyCf(s.f || {}); scr.f = { ...F0, txt: (s.f || {}).txt || '', tf: (s.f || {}).tf || F0.tf, preset: (s.f || {}).preset || '', pe0: (s.f || {}).pe0 !== false }; scr.sort = s.sort; scr.asc = s.asc; screenerPage(wlOnly).then(() => { const l = $('#sv-load'); if (l) l.value = e.target.value; }); } });
+    $('#sv-save').addEventListener('click', () => { const nm = $('#sv-name').value.trim(); if (!nm) return; const s = store.get('filters', {}); s[nm] = { f: { ...scr.f, pe0: scr.f.uni !== 'all' }, cf: { ...scr.cf }, sort: scr.sort, asc: scr.asc }; store.set('filters', s); screenerPage(wlOnly); });
+    $('#sv-load').addEventListener('change', (e) => { const s = store.get('filters', {})[e.target.value]; if (s) { scr.cf = s.cf ? { ...s.cf } : legacyCf(s.f || {}); scr.f = { ...F0, txt: (s.f || {}).txt || '', tf: (s.f || {}).tf || F0.tf, preset: (s.f || {}).preset || '', uni: (s.f || {}).uni || ((s.f || {}).pe0 !== false ? 'auto' : 'all') }; scr.page = 0; scr.sort = s.sort; scr.asc = s.asc; screenerPage(wlOnly).then(() => { const l = $('#sv-load'); if (l) l.value = e.target.value; }); } });
     $('#sv-del').addEventListener('click', () => { const k = $('#sv-load').value; if (!k) return; const s = store.get('filters', {}); delete s[k]; store.set('filters', s); screenerPage(wlOnly); });
     $('#prev').addEventListener('click', () => { if (scr.page > 0) { scr.page--; drawRows(wlOnly); } });
     $('#next').addEventListener('click', () => { scr.page++; drawRows(wlOnly); });
@@ -480,16 +513,27 @@
       case 'sg': return `<td class="n ${x.sg > 0 ? 'pos' : x.sg < 0 ? 'neg' : ''}">${pct(x.sg)}</td>`;
       case 'pg': return `<td class="n ${x.pg > 0 ? 'pos' : x.pg < 0 ? 'neg' : ''}">${pct(x.pg)}</td>`;
       case 'pos': { const p = pos52(x); return `<td class="n">${p == null ? '—' : Math.round(p * 100) + '%'}</td>`; }
+      case 'pf': return `<td class="muted">${x.pfc ? esc(WFProfit.label(x.pfc)) + ((x.pfb || []).includes('strict-improving-losses') ? ' <span class="tag tag-inf" title="Also passes the stricter recovery screen">strict</span>' : '') : 'Not classified'}</td>`;
+      case 'plr': return `<td class="n">${ok(x.plr) ? num(x.plr, 1) + '%' : '<span class="dim">n/a</span>'}</td>`;
+      case 'pqi': return `<td class="n">${x.pqi ? esc(x.pqi.replace('/', ' of ')) : '<span class="dim">—</span>'}</td>`;
+      case 'pag': { const a = ageM(x.pas); return `<td class="n">${a == null ? '<span class="dim">—</span>' : a}</td>`; }
+      case 'adv': return `<td class="n">${ok(x.adv) ? num(x.adv, x.adv < 10 ? 2 : 0) : '<span class="dim">—</span>'}</td>`;
+      case 'sec': return `<td class="muted">${x.sec ? esc(x.sec) : '<span class="dim">Not recorded yet</span>'}</td>`;
+      case 'cs': return `<td class="muted">${w && w.cs ? esc(w.cs[0].toUpperCase() + w.cs.slice(1)) : '<span class="dim">—</span>'}</td>`;
+      case 'cf': return `<td class="muted">${w && w.cf ? ({ H: 'High', M: 'Medium', L: 'Low' }[w.cf] || '—') : '<span class="dim">—</span>'}</td>`;
+      case 'meth': return `<td class="muted">${w && w.c !== 'NONE' ? (w.m === 'E' ? 'Elliott' : 'NEoWave') : '<span class="dim">—</span>'}</td>`;
+      case 'sl': return `<td class="n">${w && w.c !== 'NONE' ? w.sl || 0 : '<span class="dim">—</span>'}</td>`;
+      case 'nrr': { const v = SF.nrr.get(x); return `<td class="n">${v == null ? '<span class="dim">—</span>' : num(v, 2)}</td>`; }
       case 'd': return `<td class="muted">${esc(x.d || (x.u ? new Date(x.u).toISOString().slice(0, 10) : '—'))}</td>`;
       default: return '<td></td>';
     }
   }
   function drawRows(wlOnly) {
-    const body = $('#rows'); if (!body) return;
+    const body = $('#rows'); if (!body) return; const ug = uniGate(wlOnly); if ($('#uni')) $('#uni').value = ug.gate ? 'prof' : 'all';
     const rows = filtered(wlOnly), cols = COLS.filter((c) => c.fixed || (scr.cols || COLS.filter((k) => !k.opt).map((k) => k.k)).includes(c.k));
     const pages = Math.max(1, Math.ceil(rows.length / scr.per)); scr.page = Math.min(scr.page, pages - 1);
     scrCfg.state = scr.cf; scrCfg.sort = scr.sort === 'rank' ? null : { key: scr.sort, asc: scr.asc };
-    $('#thead').innerHTML = cols.map((c) => (c.nosort ? `<th scope="col" class="n lqcell" title="The latest quote for the rows on screen. It is shown for reference only: this list is filtered and ordered on closes, because quotes are not held for the whole market.">${esc(c.t)}</th>` : CF.th(scrCfg, c.k, c.t.replace(' ₹Cr', ''), { num: c.n, fx: c.fixed }))).join('');
+    $('#thead').innerHTML = cols.map((c) => (c.nosort ? `<th scope="col" class="n lqcell" title="The latest quote for the rows on screen. It is shown for reference only: this list is filtered and ordered on closes, because quotes are not held for the whole market.">${esc(c.t)}</th>` : CF.th(scrCfg, c.k, c.t, { num: c.n, fx: c.fixed }))).join('');
     body.innerHTML = rows.slice(scr.page * scr.per, (scr.page + 1) * scr.per).map((x) => `<tr data-s="${esc(x.s)}" tabindex="0">${cols.map((c) => cell(c, x)).join('')}</tr>`).join('')
       || `<tr><td colspan="${cols.length}" class="muted" style="padding:22px">${wlOnly && !watch.size ? 'Your watchlist is empty. Star a stock in the screener or on its page.' : 'No stocks match these filters.'}</td></tr>`;
     $$('tr[data-s]', body).forEach((tr) => { tr.addEventListener('click', (e) => { if (e.target.closest('[data-star]')) return; go(tr.dataset.s); }); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.target.closest('[data-star]')) go(tr.dataset.s); }); });
@@ -502,8 +546,8 @@
       $$('.scard', cardsEl).forEach((c) => { c.addEventListener('click', (e) => { if (e.target.closest('[data-star]')) return; go(c.dataset.s); }); c.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.target.closest('[data-star]')) go(c.dataset.s); }); });
       $$('[data-star]', cardsEl).forEach((b) => b.addEventListener('click', () => { const s = b.dataset.star; watch.has(s) ? watch.delete(s) : watch.add(s); saveWatch(); drawRows(wlOnly); }));
     }
-    drawChips(wlOnly);
-    { const from = scr.page * scr.per, n = Math.min(scr.per, rows.length - from); $('#count').textContent = `${rows.length.toLocaleString('en-IN')} stocks match${rows.length ? `, showing ${from + 1} to ${from + n}` : ''} · ${(scr.eligible || 0).toLocaleString('en-IN')} eligible${scr.f.pe0 && !wlOnly ? ' (trailing PE above 0)' : ''}` + (scr.sort === 'rank' ? ' · ranked by research status, then quality' : '') + (closeDay() ? ` · prices, filters and order: close of ${dShort(closeDay())}` : ''); }
+    drawChips(wlOnly); saveScr();
+    { const from = scr.page * scr.per, n = Math.min(scr.per, rows.length - from); $('#count').textContent = `${rows.length.toLocaleString('en-IN')} stocks match${rows.length ? `, showing ${from + 1} to ${from + n}` : ''} · ${(scr.eligible || 0).toLocaleString('en-IN')} ${ug.gate ? 'companies with PE above 0' : wlOnly ? 'in the watchlist' : 'companies (all listed)'}${scr.f.preset ? ' passing the scan' : ''}` + (scr.sort === 'rank' ? ' · ranked by research status, then quality' : '') + (closeDay() ? ` · prices, filters and order: close of ${dShort(closeDay())}` : ''); }
     $('#pg').textContent = `Page ${scr.page + 1} of ${pages}`;
     $('#prev').disabled = scr.page === 0; $('#next').disabled = scr.page >= pages - 1;
   }
@@ -524,7 +568,7 @@
       <div class="sc-w">${[['D', 'wd'], ['W', 'ww'], ['M', 'wm']].map(([l, k]) => `<span class="${scr.f.tf === k ? 'cur' : ''}"><em>${l}</em>${waveBadge(x[k])}</span>`).join('')}</div>
       <div class="sc-pat">${w ? esc(w.pn || w.l) + (w.wl ? ` · now: <b>${esc(w.wl)}</b>` : '') : '<span class="dim">No count on this chart</span>'}</div>
       ${p52 == null ? '' : `<div class="sc-52" title="Position in the 52-week range: ${Math.round(p52 * 100)}%"><i style="left:${Math.max(0, Math.min(100, p52 * 100)).toFixed(0)}%"></i></div>`}
-      <div class="sc-m">${x.idx ? m('52w low', fmt(x.l52)) + m('52w high', fmt(x.h52)) + m('Group', esc(x.g || '—')) + m(t != null ? 'Trigger' : 'Invalid.', t != null ? spct(t) : iv != null ? spct(iv) : '—') : m('Quality', ok(x.q) ? `<span class="qs q${x.q >= 75 ? 4 : x.q >= 55 ? 3 : x.q >= 35 ? 2 : 1}">${x.q}</span>` : '—') + m('PE', num(x.pe)) + m('MCap ₹Cr', num(x.mc, 0)) + m(t != null ? 'Trigger' : 'Invalid.', t != null ? spct(t) : iv != null ? spct(iv) : '—')}</div>
+      <div class="sc-m">${x.idx ? m('52w low', fmt(x.l52)) + m('52w high', fmt(x.h52)) + m('Group', esc(x.g || '—')) + m(t != null ? 'Trigger' : 'Invalid.', t != null ? spct(t) : iv != null ? spct(iv) : '—') : m('Quality', ok(x.q) ? `<span class="qs q${x.q >= 75 ? 4 : x.q >= 55 ? 3 : x.q >= 35 ? 2 : 1}">${x.q}</span>` : '—') + m('PE', num(x.pe)) + m('MCap', ok(x.mc) ? '₹' + num(x.mc, 0) + ' Cr' : '—') + m(t != null ? 'Trigger' : 'Invalid.', t != null ? spct(t) : iv != null ? spct(iv) : '—')}</div>
     </div>`;
   }
   // ---------- indices ----------
@@ -1235,19 +1279,25 @@
     const el = $('#chips'); if (!el) return;
     const pr = PRESETS.find((p) => p.id === scr.f.preset), n = Object.keys(scr.cf).length;
     const fn = $('#scr-fn'); if (fn) fn.textContent = `Filters (${n})`;
-    el.innerHTML = (pr ? `<button class="fchip" data-clr="preset" title="Remove this scan">Scan: ${esc(pr.t)} ✕</button>` : '') + CF.chips(scrCfg);
-    el.hidden = !n && !pr;
-    $$('[data-clr]', el).forEach((b) => b.addEventListener('click', () => { scr.f.preset = ''; screenerPage(wlOnly); }));
+    const ug = uniGate(wlOnly), cx = uniConflict(wlOnly), hid = scr.view === 'table' ? Object.keys(scr.cf).filter((k) => COLS.some((c) => c.k === k) ? !(scr.cols || COLS.filter((c) => !c.opt).map((c) => c.k)).includes(k) && k !== 's' : true) : [];
+    el.innerHTML = (hasF() && ug.gate ? '<button class="fchip" data-clr="uni" title="Show every listed company">Companies: PE above 0 ✕</button>' : '') + (hasF() && !ug.gate && ug.why && !wlOnly ? `<span class="fchip" id="uni-why">All companies, because of ${esc(ug.why)}</span>` : '')
+      + (pr ? `<button class="fchip" data-clr="preset" title="Remove this scan">Scan: ${esc(pr.t)} ✕</button>` : '') + CF.chips(scrCfg) + (hid.length ? `<span class="dim small" id="scr-hid">${hid.length} filter${hid.length > 1 ? 's are' : ' is'} on a column that is not shown: ${hid.map((k) => esc(SF[k].label)).join(', ')}</span>` : '')
+      + (cx ? `<div class="note warn" id="uni-cx" role="status" style="flex:1 1 100%"><b>These two conditions work against each other:</b> “${esc(cx.a)}” and “${esc(cx.b)}”. A company with a loss or no earnings figure has no positive PE. <button class="btn sm" type="button" data-cxfix="${cx.fix}">Remove the PE condition</button> <button class="btn sm" type="button" data-cxfix="pf">Remove the earnings condition</button> <span class="dim">Your other filters stay.</span></div>` : '')
+      + (() => { const c = scr.cf.pe; if (ug.gate || !c || peNeedsPositive(c) || !['lt', 'le', 'between'].includes(c.op) || peNotPositive(c)) return ''; const k = filtered(wlOnly).filter((x) => x.pe <= 0).length; return k ? `<span class="dim small" id="pe-neg">${k.toLocaleString('en-IN')} of these have a negative PE, which means a loss, not a low price.</span>` : ''; })();
+    el.hidden = !el.innerHTML;
+    $$('[data-cxfix]', el).forEach((b) => b.addEventListener('click', () => { const k = b.dataset.cxfix; if (k === 'pf') { delete scr.cf.pf; delete scr.cf.plr; delete scr.cf.strict; } else { if (k !== 'uni') delete scr.cf.pe; if (k !== 'pe') scr.f.uni = 'auto'; } scr.page = 0; drawRows(wlOnly); }));
+    $$('[data-clr]', el).forEach((b) => b.addEventListener('click', () => { if (b.dataset.clr === 'uni') scr.f.uni = 'all'; else scr.f.preset = ''; scr.page = 0; screenerPage(wlOnly); }));
   }
+  const wlOnlyNow = () => /^#\/watchlist/.test(location.hash);
   function downloadCSV(rows) {
-    const head = ['Symbol', 'Company', 'Close', 'Close date', 'Day change at close %', 'Latest quote', 'Quote change %', 'Quote last trade (IST)', 'Quote mode', 'Market cap (Rs Cr)', 'PE', 'PB', 'ROE %', 'ROCE %', 'Debt/Equity', 'Sales 3y %', 'Profit 3y %', 'Quality score', 'Daily wave', 'Weekly wave', 'Monthly wave', 'Research status', 'Trigger', 'Invalidation', 'Target 1', 'R/R', 'Data date'];
+    const head = ['Symbol', 'Company', 'Close', 'Close date', 'Day change at close %', 'Latest quote', 'Quote change %', 'Quote last trade (IST)', 'Quote mode', 'Market cap (Rs Cr)', 'PE', 'PB', 'ROE %', 'ROCE %', 'Debt/Equity', 'Sales 3y %', 'Profit 3y %', 'Quality score', 'Earnings category', 'Earnings period end', 'Loss reduction %', 'Better quarters', 'Stricter recovery screen', 'Sector', 'Average traded value (Rs Cr a day)', 'Daily wave', 'Weekly wave', 'Monthly wave', 'Research status', 'Trigger', 'Invalidation', 'Target 1', 'R/R', 'Data date'];
     const now = Date.now(); let held = 0;
     const p = (v) => (ok(v) ? (v * 100).toFixed(2) : ''), w = (x) => (x ? `${x.pn || x.l} (${x.dr || ''}, ${x.cs || ''})` : '');
-    const lines = rows.map((x) => { const s = selW(x) || {}; const q = pxMode === 'close' ? null : LIVE.get(x.s), qm = q ? WQ.mode(q, now) : null; if (q) held++; return [x.s, x.n, x.p, x.d, p(x.chg), q ? q.p : '', q ? p(q.chg) : '', q && ok(q.t) ? WQ.istDay(q.t) + ' ' + WQ.clock(q.t, true) : '', qm ? qm.short : '', x.mc, x.pe, x.pb, p(x.roe), p(x.roce), x.de, p(x.sg), p(x.pg), x.q, w(x.wd), w(x.ww), w(x.wm), x.v ? x.v.l : '', s.tr, s.inv, s.t1, s.rr, x.d].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','); });
+    const lines = rows.map((x) => { const s = selW(x) || {}; const q = pxMode === 'close' ? null : LIVE.get(x.s), qm = q ? WQ.mode(q, now) : null; if (q) held++; return [x.s, x.n, x.p, x.d, p(x.chg), q ? q.p : '', q ? p(q.chg) : '', q && ok(q.t) ? WQ.istDay(q.t) + ' ' + WQ.clock(q.t, true) : '', qm ? qm.short : '', x.mc, x.pe, x.pb, p(x.roe), p(x.roce), x.de, p(x.sg), p(x.pg), x.q, x.pfc ? WFProfit.label(x.pfc) : 'Not classified', x.pas || '', x.plr, x.pqi, (x.pfb || []).includes('strict-improving-losses') ? 'Passes' : 'No', x.sec || '', x.adv, w(x.wd), w(x.ww), w(x.wm), x.v ? x.v.l : '', s.tr, s.inv, s.t1, s.rr, x.d].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','); });
     const qv = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`, act = Object.keys(scr.cf).map((k) => CF.core.describe(SF[k], scr.cf[k])), pr = PRESETS.find((q) => q.id === scr.f.preset);
     const older = rows.filter((x) => x.d && closeDay() && x.d < closeDay()).length;
     const meta = [['WaveFolio screen'], ['Price basis', 'Settled close. Rows are matched, ordered and counted on the Close column only.'], ['Close date (list cutoff)', closeDay() || ''], ['Rows with an older close date', older], ['List built (IST)', universe.built ? WQ.istDay(Date.parse(universe.built)) + ' ' + WQ.clock(Date.parse(universe.built), true) : ''], ['Exported (IST)', WQ.istDay(now) + ' ' + WQ.clock(now, true)],
-      ['Latest quote coverage', pxMode === 'close' ? 'Switched off' : `${held} of ${rows.length} rows (quotes are held only for rows that were on screen; blank = not held, never zero)`], ['Latest quotes read (IST)', held && live.at ? WQ.clock(live.at, true) : ''], ['Quote source', 'Yahoo Finance quote feed; it can lag the exchange and is not an exchange feed'], ['Wave columns use the chart', { wd: 'Daily', ww: 'Weekly', wm: 'Monthly' }[scr.f.tf]], ['Default', scr.f.pe0 ? 'Profitable only (PE > 0)' : 'All listed stocks'], ['Scan', pr ? pr.t : 'None'], ['Filters (all must hold)', act.length ? act.join(' AND ') : 'None'], ['Rows', rows.length], ['Units', 'Percentages in percent; market cap in INR crore. Blank = unavailable, never zero.'], []].map((m) => m.map(qv).join(',')).join('\n');
+      ['Latest quote coverage', pxMode === 'close' ? 'Switched off' : `${held} of ${rows.length} rows (quotes are held only for rows that were on screen; blank = not held, never zero)`], ['Latest quotes read (IST)', held && live.at ? WQ.clock(live.at, true) : ''], ['Quote source', 'Yahoo Finance quote feed; it can lag the exchange and is not an exchange feed'], ['Wave columns use the chart', { wd: 'Daily', ww: 'Weekly', wm: 'Monthly' }[scr.f.tf]], ['Companies', uniGate(wlOnlyNow()).gate ? 'Trailing PE above 0' : wlOnlyNow() ? 'Watchlist' : 'All listed companies'], ['Earnings category', 'Classified from provider statements, not from exchange filings; ' + WFProfit.VERSION], ['Scan', pr ? pr.t : 'None'], ['Filters (all must hold)', act.length ? act.join(' AND ') : 'None'], ['Rows', rows.length], ['Units', 'Percentages in percent; market cap in INR crore. Blank = unavailable, never zero.'], []].map((m) => m.map(qv).join(',')).join('\n');
     const blob = new Blob(['\ufeff' + meta + '\n' + head.join(',') + '\n' + lines.join('\n')], { type: 'text/csv' }), a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = `wavefolio-screen-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
@@ -2912,7 +2962,7 @@
       $('#fd-cards').innerHTML = rows.map((r, i) => { const x = r.x; return `<div class="fcard" data-s="${esc(x.s)}" tabindex="0" role="link" aria-label="Open ${esc(x.s)}">
         <div class="fc-top"><span class="fc-rk">${L.sort ? fnd.page * fnd.per + i + 1 : r.rank}</span><div class="sc-id"><span class="sym">${esc(x.s)}</span><span class="sc-nm">${esc(x.n || '')}${x.fin ? ' · lender' : ''}</span></div><span class="fc-sc qs q${sq(r.score)}">${Math.round(r.score)}</span></div>
         <div class="fc-pil">${PILLARS.map((P) => `<div title="${P.t}"><span>${P.c}</span><div class="hb"><i class="q${sq(r.pil[P.k])}" style="width:${r.pil[P.k] == null ? 0 : Math.round(r.pil[P.k])}%"></i></div><b>${r.pil[P.k] == null ? '—' : Math.round(r.pil[P.k])}</b></div>`).join('')}</div>
-        <div class="fc-m">${mm(x.fin ? 'ROE' : 'ROCE', pct(ret(x))) + mm('Sales growth', pct(g5(x))) + mm('Profit growth', pct(p5(x))) + mm('Debt/equity', x.fin ? '—' : num(x.de, 2)) + mm('FCF yield', x.fin ? '—' : pct(x.fy)) + mm('PE', num(x.pe)) + mm('Strength', fsc(x)) + mm('Traits', r.tr ? r.tc + '/8' : '—') + mm('MCap ₹Cr', num(x.mc, 0))}</div>
+        <div class="fc-m">${mm(x.fin ? 'ROE' : 'ROCE', pct(ret(x))) + mm('Sales growth', pct(g5(x))) + mm('Profit growth', pct(p5(x))) + mm('Debt/equity', x.fin ? '—' : num(x.de, 2)) + mm('FCF yield', x.fin ? '—' : pct(x.fy)) + mm('PE', num(x.pe)) + mm('Strength', fsc(x)) + mm('Traits', r.tr ? r.tc + '/8' : '—') + mm('MCap', ok(x.mc) ? '₹' + num(x.mc, 0) + ' Cr' : '—')}</div>
         ${fnd.lens === 'multi' && r.tr ? `<ul class="fc-tr">${TRAITS.map(([t], k) => `<li class="${r.tr[k] === true ? 'ok' : r.tr[k] === false ? 'bad' : 'dim'}">${r.tr[k] === true ? '✓' : r.tr[k] === false ? '✗' : '?'} ${t}</li>`).join('')}</ul>` : ''}
       </div>`; }).join('') || '<div class="note">No company matches. Loosen the filters.</div>';
       $('#fd-pg').textContent = `Page ${fnd.page + 1} of ${pages}`;
