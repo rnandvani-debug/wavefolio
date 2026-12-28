@@ -1,12 +1,18 @@
 [build]
   publish = "public"
-  command = "node --test tests/*.test.mjs && node scripts/build-universe.mjs"
+  command = "node --test tests/*.test.mjs && node scripts/build-universe.mjs && node scripts/structure-worker.mjs"
   functions = "netlify/functions"
   edge_functions = "netlify/edge-functions"
 
 [build.environment]
   NODE_VERSION = "20"
   UNIVERSE_BUDGET_MIN = "12"
+
+# Chart structure (off). On deploy previews only, the batch job runs for review inside its own time budget.
+# To run it in production, set STRUCTURE_SCAN=1 and follow docs/CHART-STRUCTURE.md. Nothing in the main site reads its files.
+[context.deploy-preview.environment]
+  STRUCTURE_SCAN = "preview"
+  STRUCTURE_BUDGET_MIN = "7"
 
 [functions]
   node_bundler = "esbuild"

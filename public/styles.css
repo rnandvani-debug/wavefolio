@@ -986,3 +986,25 @@ main:has(.tp-table), main:has(.vc-table), main:has(.em-table), main:has(.idx-tab
 :root[data-theme="daylight"] .tag-warn,:root[data-theme="paper"] .tag-warn{color:var(--p-amber)}
 #pf-books select{margin:0 0 6px}
 :root:not([data-theme]) .cf-High,:root:not([data-theme]) .qs.q3{color:color-mix(in srgb,var(--buy) 85%,var(--text))}
+
+/* ---------- chart structure and Pattern Radar (only used when that switch is on) ---------- */
+#sx-bar{margin:10px 0 0;padding-top:10px;border-top:1px solid var(--line)}
+.sx-row{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center}
+.sx-seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.sx-seg button{min-height:34px;padding:0 12px;border:0;border-right:1px solid var(--line);background:transparent;color:var(--muted);font:inherit;font-size:13px;cursor:pointer}
+.sx-seg button:last-child{border-right:0}.sx-seg button[aria-pressed="true"]{background:var(--panel2);color:var(--text);font-weight:600;box-shadow:inset 0 -2px 0 var(--accent)}
+.sx-more{display:inline-flex;gap:6px;align-items:center;min-height:34px;font-size:13px;color:var(--text)}
+.sx-dd{position:relative}.sx-lay{position:absolute;z-index:15;top:calc(100% + 6px);left:0;width:min(300px,84vw);max-height:340px;overflow:auto;padding:10px 12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 30px var(--shadow)}
+@media(max-width:640px){#sx-bar{position:relative}.sx-dd{position:static}.sx-lay{width:auto;right:0}}
+.sx-lay label{display:flex;gap:8px;align-items:center;min-height:32px;font-size:13px}
+#sx-tip{margin:4px 0 0;font-size:12.5px;color:var(--text)}
+#sx-panel{margin-top:12px}.sx-hz{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 16px;padding:10px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.sx-hz em{display:block;font-style:normal;font-size:12px;color:var(--muted)}.sx-hz b{font-size:13.5px;font-weight:600;overflow-wrap:anywhere}
+.sx-now{margin:12px 0 8px;max-width:78ch}.sx-flag{color:var(--p-amber)}
+.sx-list{display:grid;gap:0}.sx-it{display:grid;grid-template-columns:14px minmax(120px,auto) 1fr auto;gap:4px 10px;align-items:center;text-align:left;min-height:44px;padding:6px 4px;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--text);font:inherit;font-size:13.5px;cursor:pointer}
+.sx-it:hover,.sx-it[aria-expanded="true"]{background:var(--panel2)}.sx-it span,.sx-it small{color:var(--muted)}.sx-it small{font-size:12px}
+.sx-k{width:12px;height:0;border-top:3px solid var(--text)}.sx-up,.sx-support{border-color:var(--bull)}.sx-down,.sx-resistance{border-color:var(--bear)}.sx-resistance,.sx-down{border-top-style:dashed}.sx-inside{border-color:var(--neutral)}
+.sx-why{margin:12px 0;padding:12px 0;border-bottom:1px solid var(--line);outline:0}.sx-why h4{margin:0 0 8px;font-size:15px}.sx-why dl{display:grid;grid-template-columns:minmax(130px,190px) 1fr;gap:6px 16px;margin:0 0 10px;font-size:13.5px}.sx-why dt{color:var(--muted)}.sx-why dd{margin:0;overflow-wrap:anywhere;max-width:78ch}
+.pr-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0 8px}.pr-bar .btn.on{border-color:var(--accent);color:var(--accent)}.pr-table small{font-size:12px}.about.pr{max-width:none}.about.pr>p{max-width:820px}.pr-table .sc-nm{max-width:160px}.pr-table .pv{display:inline-block;min-width:0}.pr-table td{padding-left:8px;padding-right:8px}.pr-table td:nth-child(2) .pv,.pr-table td:nth-child(5) .pv,.pr-table td:nth-child(14) .pv{white-space:normal;max-width:150px}
+.sx-ctx{margin:10px 0}.sx-ctx summary{min-height:36px;display:flex;align-items:center;cursor:pointer;color:var(--accent)}
+@media (max-width:640px){.sx-hz{grid-template-columns:1fr}.sx-seg{width:100%}.sx-seg button{flex:1;min-height:44px;padding:0 4px}.sx-row #sx-h{width:100%}.sx-more,.sx-lay label{min-height:44px}.sx-it{grid-template-columns:14px 1fr;padding:10px 2px}.sx-it span:not(.sx-k),.sx-it small{grid-column:2}.sx-why dl{grid-template-columns:1fr;gap:2px}.sx-why dd{margin-bottom:8px}.sx-row .btn.sm{min-height:44px}}

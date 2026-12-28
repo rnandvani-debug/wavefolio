@@ -1,0 +1,14 @@
+// Synthetic candles for the structure tests. Every series here is artificial; dates are weekdays and mean nothing.
+import { context } from '../public/structure/episodes.mjs'; import { detect } from '../public/structure/detect.mjs';
+export const days = (n, start = '2024-01-01') => { const out = []; let t = Date.parse(start); while (out.length < n) { const d = new Date(t); if (d.getUTCDay() % 6) out.push(d.toISOString().slice(0, 10)); t += 864e5; } return out; };
+// straight moves between knots [bar, price]; w = half range of each candle, noise = repeatable wobble
+export function path(knots, { w = 0.6, noise = 0, vol = () => 1000, start } = {}) { const n = knots[knots.length - 1][0] + 1, D = days(n, start), c = []; for (let k = 1; k < knots.length; k++) { const [a, p] = knots[k - 1], [b, q] = knots[k]; for (let i = k === 1 ? a : a + 1; i <= b; i++) c.push(p + (q - p) * (i - a) / (b - a)); } let s = 11; const r = () => { s = (s * 48271) % 2147483647; return s / 2147483647 - 0.5; };
+  return c.map((x, i) => { const y = x + noise * r(), o = i ? c[i - 1] + (x - c[i - 1]) * 0.6 : y; return { date: D[i], o, h: Math.max(o, y) + w, l: Math.min(o, y) - w, c: y, v: vol(i), complete: true }; }); }
+export const mirror = (b, K = 300) => b.map((x) => ({ ...x, o: K - x.o, h: K - x.l, l: K - x.h, c: K - x.c }));
+export const fams = (b, tf = 'D', o = {}) => new Set(detect(context(b, tf, { tick: 0.05, ...o }), b.length).map((c) => c.fam));
+// first bar at which a family can be seen, looking only backwards from each bar
+export function seen(b, fam, tf = 'D', o = {}) { const ctx = context(b, tf, { tick: 0.05, ...o }); for (let n = 16; n <= b.length; n++) { const c = detect(ctx, n).find((x) => x.fam === fam && !x.hiddenBy); if (c) return { n, c }; } return null; }
+// zigzag between an upper and a lower line: hi(i), lo(i), one leg every `leg` bars, after a lead-in
+export function between(hi, lo, { lead = 40, from = 60, legs = 8, leg = 7, ...o } = {}) { const k = [[0, from], [lead, lo(0) + 1]]; for (let i = 1; i <= legs; i++) { const x = i * leg; k.push([lead + x, i % 2 ? hi(x) : lo(x)]); } return path(k, o); }
+// repeatable random walk with moods, for replay and comparison tests
+export function walk(n, seed = 1, start = '2023-01-02') { let s = seed * 7919 + 13; const r = () => { s = (s * 48271) % 2147483647; return s / 2147483647; }; const D = days(n, start), out = []; let c = 100, mood = 0; for (let i = 0; i < n; i++) { if (i % 17 === 0) mood = (r() - 0.47) * 0.012; const o = c * (1 + (r() - 0.5) * 0.008), k = c * (1 + mood + (r() - 0.5) * 0.03), h = Math.max(o, k) * (1 + r() * 0.008), l = Math.min(o, k) * (1 - r() * 0.008); c = k; const q = (x) => +x.toFixed(2); out.push({ date: D[i], o: q(o), h: Math.max(q(h), q(o), q(k)), l: Math.min(q(l), q(o), q(k)), c: q(k), v: Math.round(1000 + r() * 4000), complete: true }); } return out; }

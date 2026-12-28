@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict';
+import {scan,observe,pivots,bowl,geometry,reversals,atr} from './engine.mjs';
+import {context} from './context.mjs';
+import {writeFileSync} from 'node:fs';
+const day=i=>new Date(Date.UTC(2020,0,i+1)).toISOString().slice(0,10);
+const bar=(i,c,v=100)=>({date:day(i),o:c,c,h:c+.5,l:c-.5,v,complete:true});
+let b=Array.from({length:160},(_,i)=>bar(i,100+i*.25+3*Math.sin(i*Math.PI/4)));
+let input={symbol:'SYNTHETIC',tick:.05,timeframe:'D',bars:b};
+let s=scan(input);
+assert.equal(s.geometry.candidates[0].kind,'rising channel');
+assert.ok(s.geometry.parallel.length);
+assert.ok(s.geometry.upper.hits.length>=3);
+assert.deepEqual(s.structure,['HH','HL']);
+for(let v of s.pivots) assert.equal(v.known,b[v.i+3].date);
+let ps=pivots(b.slice(0,80));
+assert.deepEqual(ps,pivots(b).filter(x=>x.known<=day(79)));
+let frozen=JSON.stringify(s);
+let extra=[...b,bar(160,280)];
+assert.equal(JSON.stringify(scan({...input,bars:extra.slice(0,160)})),frozen);
+let punched=scan({...input,bars:[...b.slice(0,-1),bar(159,150,200)]});
+assert.deepEqual(punched.geometry,s.geometry);
+assert.equal(punched.events[0].state,'breakout');
+assert.equal(punched.events[0].volumeExpansion,true);
+assert.equal(scan({...input,scale:'log'}).geometry.scale,'log');
+for(let bad of [{complete:false},{c:NaN},{l:0},{v:-1},{date:day(0)},{date:'2023-02-29'}]){
+ assert.throws(()=>scan({...input,bars:[...b.slice(0,-1),{...b.at(-1),...bad}]}));
+}
+assert.equal(scan({...input,bars:b.slice(0,10)}).status,'insufficient history');
+assert.equal(atr(b.slice(0,13)).at(-1),null);
+const L=(m,q)=>({m,q});
+for(let [u,l,k] of [[0,.25,'ascending triangle'],[-.25,0,'descending triangle'],[-.12,.13,'symmetrical triangle'],[.1,.35,'rising wedge'],[-.35,-.1,'falling wedge'],[0,0,'rectangle'],[.2,-.2,'broadening']])
+ assert.equal(geometry(L(u,110),L(l,100),0,20,1).kind,k);
+assert.equal(geometry(L(-1,110),L(1,100),0,20,1),null);
+const curve=b.slice(0,60).map((_,i)=>bar(i,100+10*(2*i/59-1)**2));
+assert.equal(bowl(curve,1).kind,'rounding bottom');
+assert.equal(bowl(curve.map((x,i)=>bar(i,220-x.c)),1).kind,'rounding top');
+assert.equal(bowl(b.map((x,i)=>bar(i,20+i)),1),null);
+function seq(p){return p.map((v,i)=>({kind:i%2?'L':'H',i:i*6,p:v}))}
+assert.equal(reversals(seq([10,5,13,5,10]),1).at(-1).kind,'head and shoulders');
+assert.equal(reversals(seq([10,5,10,5,10]),1).at(-1).kind,'triple top');
+assert.equal(reversals(seq([10,5,11]),1).length,0);
+const ln=L(0,100),bars=[bar(0,98),bar(1,100)];
+assert.equal(observe(bars,ln,1,.25).state,'wick attempt');
+bars.push(bar(2,102));
+let ev=observe(bars,ln,1,.25);
+assert.equal(ev.state,'breakout');
+assert.equal(ev.volumeExpansion,null);
+bars.push(bar(3,100.6));
+ev=observe(bars,ln,1,.25,ev);
+assert.equal(ev.state,'held retest');
+bars.push(bar(4,98));
+assert.equal(observe(bars,ln,1,.25,ev).state,'failed');
+assert.equal(observe(bars,ln,-1,.25).state,'breakdown');
+const ctx=context(b,s);
+assert.equal(ctx.ema[200],null);
+assert.equal(ctx.relative20.market,null);
+assert.equal(ctx.closeVolumeProxy.reduce((v,x)=>v+x.volume,0),4000);
+assert.equal(context(b.map(x=>({...x,v:null})),s).base.volume10overWindow,null);
+assert.equal(context(b.map(x=>({...x,market:x.c})),s).relative20.market,0);
+const flat=b.map((x,i)=>bar(i,80));
+assert.equal(scan({...input,bars:flat}).geometry.upper,null);
+if(process.argv.includes('--examples')){
+ writeFileSync(new URL('../examples/synthetic.ndjson',import.meta.url),[input,{...input,bars:[...curve,bar(60,110)]},{...input,bars:[...b.slice(0,-1),bar(159,150,200)]}].map(x=>JSON.stringify(x)).join('\n')+'\n');
+}
+console.log('PASS: synthetic geometry, time, events, inputs and context');
+import {extensions} from './setups.mjs';
+const ext=(prices,idx=6)=>extensions(b,{...s,pivots:seq(prices).map((x,i)=>({...x,i:i*idx,date:b[i*idx].date,known:b[i*idx+3].date}))});
+assert.ok(ext([100,80,100,90,100,95]).some(x=>x.kind==='three contractions'));
+assert.ok(!ext([100,80,100,90,100,85]).some(x=>x.kind==='three contractions'));
+assert.equal(ext([110,90,120,80,115,85,111,89],21).filter(x=>x.kind==='diamond candidate').length,2);
+assert.ok(!extensions(b,s).some(x=>x.kind==='flat base candidate'));
+console.log('PASS: extension predicates on synthetic pivots');

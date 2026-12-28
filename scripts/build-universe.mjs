@@ -37,7 +37,8 @@ const LIMIT = +(process.env.UNIVERSE_LIMIT || 0);
 // A build started by a code push is a quick one: it republishes the stock data already on the live site and only refreshes
 // indices, ETFs and commodities. The full refresh of every stock runs when the daily build hook fires (3:45 PM IST),
 // or when FULL_REFRESH=1 is set. Netlify sets INCOMING_HOOK_TITLE only for hook-triggered builds.
-let FAST = !!process.env.URL && !process.env.INCOMING_HOOK_TITLE && process.env.FULL_REFRESH !== '1';
+// A hook with "structure" in its title only refreshes the chart-structure files, so it is a quick build too.
+let FAST = !!process.env.URL && (!process.env.INCOMING_HOOK_TITLE || /structure/i.test(process.env.INCOMING_HOOK_TITLE)) && process.env.FULL_REFRESH !== '1';
 let BUDGET = (+(process.env.UNIVERSE_BUDGET_MIN || 11)) * 60e3;
 const CONC = 10;
 const t0 = Date.now();
