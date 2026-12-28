@@ -41,3 +41,7 @@ export function buildReviewPack(sig, stocks, built, rules = REVIEW_RULES) {
   return { rules, built, counts: { windows: sheet.length, target: rules.size, signal: picked.length, control: controls.length, short: Math.max(0, rules.size - sheet.length), byGroup: Object.fromEntries(names.map((g) => [g, take.get(g)])), ledgerWindowsAvailable: pool.length, controlsAvailable: ctrlPool.length },
     status: { labelled: 0, reviewers: [], note: 'Prepared, not reviewed. No independent reviewer has labelled this pack.' }, sheet, key };
 }
+
+// A pack is frozen once it is complete. The ledger grows every day, so rebuilding it would give the same window code to another stock and a
+// reviewer's returned sheet would no longer match the answer key. The published pack is kept as it is; a new one needs a new rules version.
+export const packFrozen = (p, rules = REVIEW_RULES) => !!(p && !p.pending && p.rules && p.rules.version === rules.version && Array.isArray(p.sheet) && Array.isArray(p.key) && p.sheet.length === rules.size && p.key.length === p.sheet.length && p.sheet.every((w, i) => w.code === p.key[i].code));
