@@ -219,12 +219,20 @@
   }
   // No table may scroll sideways: a table that does not fit its box is redrawn as stacked cards, each value beside its column name.
   let fitT = 0;
+  // a kept table that is wider than its box says so in words, and can be scrolled with the arrow keys once it has the focus
+  function wideCue(w, on) {
+    let c = w.previousElementSibling; const has = c && c.classList.contains('tw-cue');
+    if (on && !has) { c = document.createElement('p'); c.className = 'tw-cue'; c.textContent = 'More columns to the right: scroll inside the table, or click it and use the arrow keys.'; w.before(c); }
+    if (on || has) c.classList.toggle('on', on);
+    w.classList.toggle('wide', on); if (on) { w.tabIndex = 0; if (!w.getAttribute('role')) w.setAttribute('role', 'region'); if (!w.getAttribute('aria-label')) w.setAttribute('aria-label', 'Table that scrolls sideways'); }
+  }
   function fitTables() {
     for (const w of $$('.tablewrap')) {
       if (!w.offsetWidth) continue;
       w.classList.remove('stk', 'keep');
+      wideCue(w, false);
       if (w.scrollWidth <= w.clientWidth + 2) continue;
-      if (w.dataset.keep && window.innerWidth >= 1000) { w.classList.add('keep'); continue; }
+      if (w.dataset.keep && window.innerWidth >= 1000) { w.classList.add('keep'); wideCue(w, true); continue; }
       const heads = [...w.querySelectorAll('thead th')].map((th) => th.textContent.trim());
       w.querySelectorAll('tbody tr').forEach((tr) => [...tr.children].forEach((td, i) => { if (heads[i] != null && td.colSpan === 1) td.dataset.l = heads[i]; }));
       w.classList.add('stk');
@@ -257,7 +265,7 @@
   // ---------- screener ----------
   const COLS = [
     { k: 's', t: 'Stock', fixed: 1 },
-    { k: 'p', t: 'Close', n: 1 }, { k: 'chg', t: 'Day', n: 1 }, { k: 'lq', t: 'Latest quote', n: 1, nosort: 1 }, { k: 'mc', t: 'MCap', n: 1 },
+    { k: 'p', t: 'Close', n: 1 }, { k: 'chg', t: 'Day % (close)', n: 1 }, { k: 'lq', t: 'Latest quote', n: 1, nosort: 1 }, { k: 'mc', t: 'MCap', n: 1 },
     { k: 'pe', t: 'PE', n: 1, opt: 1 }, { k: 'pb', t: 'PB', n: 1, opt: 1 }, { k: 'q', t: 'Quality', n: 1 },
     { k: 'wd', t: 'D' }, { k: 'ww', t: 'W' }, { k: 'wm', t: 'M' },
     { k: 'pn', t: 'Pattern (selected chart)', opt: 1 }, { k: 'v', t: 'Research status' },
@@ -2187,6 +2195,7 @@
   // Exit research (data/exit-research.json, written at each full refresh): one entry, many predeclared exits, and what price
   // did after the wave failed. Three records kept apart: the wave's own result, the simulated trade, the later price path.
   const exitSt = { grp: 'all', cut: 'all' };
+  const exitName = (id) => (id === 'wave' ? 'Original wave invalidation' : id === 'time' ? 'Target or time, no price stop' : id.startsWith('fixed-') ? 'Fixed ' + id.slice(6) + '% stop' : id.startsWith('atr-') ? 'ATR × ' + id.slice(4) + ' stop' : id);
   async function perfExit() {
     const el = $('#pf-exit'); if (!el) return; let X = null;
     try { const r = await fetch('data/exit-research.json', { cache: 'no-cache' }); if (r.ok) X = await r.json(); } catch { /* not published yet */ }
@@ -2194,7 +2203,7 @@
     const head = `<h2 class="cohh">Signal analysis: exits and recovery <small class="muted" style="font-weight:400">simulations on daily candles for new bullish signals; separate from the ranked lists above</small></h2>`;
     if (!X || X.pending || !X.summary) { el.innerHTML = `${head}<div class="note warn" id="px-none"><b>Not worked out yet.</b> ${esc((X && X.note) || 'Exit research is worked out at the next full refresh (3:45 PM IST on trading days).')}</div>`; return; }
     const sc = X.scope, R = X.rules, pcs = (v, d = 2) => (ok(v) ? (v > 0 ? '+' : v < 0 ? '−' : '') + num(Math.abs(v) * 100, d) + '%' : '<span class="dim">—</span>'), nn = (v) => (ok(v) ? Math.round(v).toLocaleString('en-IN') : '—');
-    const PN = (id) => (id === 'wave' ? 'Original wave invalidation' : id === 'time' ? 'Target or time, no price stop' : id.startsWith('fixed-') ? 'Fixed ' + id.slice(6) + '% stop' : id.startsWith('atr-') ? 'ATR × ' + id.slice(4) + ' stop' : id);
+    const PN = exitName;
     const GR = [['all', 'Confirmed and developing'], ['confirmed', 'Confirmed only'], ['developing', 'Developing only']], CUT = [['all', 'All invalidations'], ['wickOnly', 'Wick only (close stayed above)'], ['closeBreach', 'Closed at or below the level']];
     let XS = null; try { XS = await import('./exit-sim.mjs'); } catch { /* the breakdowns and the custom stop need this module; the published tables do not */ }
     if (!el.isConnected) return; // the reader left this page while the file was loading
@@ -2269,10 +2278,10 @@
       <div class="card cohc" id="px-pf"><h3>Portfolio test of each exit <small class="muted" style="font-weight:400">one ₹1 crore paper book per exit: cash, slots and whole shares</small></h3>
         ${(() => { const PF = X.portfolio, PR = X.portfolioRules; if (!PF || !PR) return '<p class="small muted">Worked out by the first full refresh after this version goes live.</p>'; const md = exitSt.pm === 'risk' ? 'risk' : 'capital';
           return `<label class="fno-sort">Position size<select id="px-pm"><option value="capital" ${md === 'capital' ? 'selected' : ''}>Equal capital: ₹10 lakh each</option><option value="risk" ${md === 'risk' ? 'selected' : ''}>Equal planned risk: ₹1 lakh to the stop</option></select></label>
-          <div class="tablewrap flat" role="region" aria-label="Portfolio test" tabindex="0"><table class="scr coh wi" id="px-pft"><thead><tr><th>Exit policy</th><th class="n">Candidates</th><th class="n">Taken</th><th class="n" title="No free slot among the 10">Skipped, no slot</th><th class="n">Skipped, no cash</th><th class="n" title="A position in the same stock was still open">Skipped, already held</th><th class="n">Closed</th><th class="n">Still open</th><th class="n">Realised ₹</th><th class="n" title="Open positions marked to the latest close, net of assumed exit costs">Open, marked ₹</th><th class="n">Final value ₹</th><th class="n">Return</th><th class="n" title="Largest fall from a peak on closed trades only. Falls inside open trades are not in this figure.">Largest fall, closed trades</th><th class="n">Longest run of losses</th><th class="n" title="Total bought divided by the capital">Turnover</th></tr></thead><tbody>
+          <div class="tablewrap flat" role="region" aria-label="Portfolio test" tabindex="0"><table class="scr coh wi" id="px-pft"><thead><tr><th>Exit policy</th><th class="n">Candidates</th><th class="n">Taken</th><th class="n" title="No free slot among the 10">Skipped, no slot</th><th class="n">Skipped, no cash</th><th class="n" title="A position in the same stock was still open">Skipped, already held</th><th class="n">Closed</th><th class="n">Still open</th><th class="n">Realised ₹</th><th class="n" title="Open positions marked to the latest close, net of assumed exit costs">Open, marked ₹</th><th class="n">Final value ₹</th><th class="n">Return</th><th class="n" title="Secondary figure. Largest fall from a peak on closed trades only. Falls inside open trades are not in this figure; see the daily accounts below.">Closed trades only: largest fall</th><th class="n">Longest run of losses</th><th class="n" title="Total bought divided by the capital">Turnover</th></tr></thead><tbody>
           ${PF.filter((x) => !exitSt.pt || x.policy === exitSt.pt || x.policy.startsWith(exitSt.pt + '-')).map((x) => { const v = x[md]; return !v ? `<tr><td>${esc(PN(x.policy))}</td><td colspan="14" class="muted">Left out: this exit has no price stop, so equal planned risk is not defined</td></tr>` : `<tr data-pfp="${esc(x.policy)}"><td>${esc(PN(x.policy))}</td><td class="n">${nn(v.candidates)}</td><td class="n">${nn(v.taken)}</td><td class="n">${nn(v.skipped.noSlot)}</td><td class="n">${nn(v.skipped.noCash)}</td><td class="n">${nn(v.skipped.sameStock)}</td><td class="n">${nn(v.closed)}</td><td class="n">${nn(v.stillOpen)}</td><td class="n">${rupee(v.realised)}</td><td class="n">${rupee(v.openMarked)}</td><td class="n">${rupee(v.finalEquity)}</td><td class="n">${pcs(v.returnPct)}</td><td class="n">${pcs(-v.maxDrawdownClosed)}</td><td class="n">${nn(v.worstLosingStreak)}</td><td class="n">${ok(v.turnover) ? num(v.turnover, 2) + '×' : '—'}</td></tr>`; }).join('')}
           </tbody></table></div>
-          <p class="dim small">${esc(PR.order)} ${esc(md === 'risk' ? PR.equalRisk : PR.equalCapital)} ${esc(PR.marks)} Sector limits are not applied (no verified sector source) and liquidity limits are not applied here. Against the market: <b>Unavailable</b> (no total-return index source). Rules ${esc(PR.version)}. <b>This is a simulation with a few sessions of data: it is not a result and no exit can be called better from it.</b></p>`; })()}
+          <p class="dim small">${esc(PR.order)} ${esc(md === 'risk' ? PR.equalRisk : PR.equalCapital)} ${esc(PR.marks)} Sector and liquidity limits are not applied in this table; the limited books below apply them. Against a total-return index: <b>Unavailable</b> (no licensed source). Rules ${esc(PR.version)}. <b>This is a simulation with a few sessions of data: it is not a result and no exit can be called better from it.</b></p>`; })()}
         <div class="tbar" id="px-cs" style="margin-top:10px"><label class="fno-sort">Try another stop size<input id="px-cp" type="number" inputmode="decimal" min="0.1" max="99" step="0.1" placeholder="e.g. 6" value="${ok(exitSt.cp) ? exitSt.cp : ''}" style="width:90px" aria-describedby="px-ch"> %</label><button class="btn sm" id="px-cgo" type="button">Run</button><span class="muted small" id="px-ch">Fixed percentage below the fill. Runs here on the same candles, signals, entry, target and costs.</span></div>
         <div id="px-cr" aria-live="polite">${exitSt.cres ? (exitSt.cres.err ? `<div class="note warn">${esc(exitSt.cres.err)}</div>` : (() => { const c = exitSt.cres, u = c.sum; return `<div class="tablewrap flat" role="region" aria-label="Custom stop result" tabindex="0"><table class="scr coh wi" id="px-ct"><thead><tr><th>Exit</th><th class="n">Signals</th><th class="n">No fill</th><th class="n">Filled</th><th class="n">Open</th><th class="n">Stopped</th><th class="n">Target</th><th class="n">Mean net, all filled</th><th class="n">Median net</th><th class="n">Closed</th><th class="n">Mean net, closed</th><th class="n">Mean result in R</th><th class="n">₹1 crore book, equal capital</th><th class="n">₹1 crore book, equal risk</th></tr></thead><tbody><tr><td>Fixed ${num(c.pct, 2)}% stop (your input)</td><td class="n">${nn(u.signals)}</td><td class="n">${nn(u.noFill)}</td><td class="n">${nn(u.filled)}</td><td class="n">${nn(u.open)}</td><td class="n">${nn(u.stopped)}</td><td class="n">${nn(u.target)}</td><td class="n">${pcs(u.meanNetAll)}</td><td class="n">${pcs(u.medianNetAll)}</td><td class="n">${nn(u.closed)}</td><td class="n">${pcs(u.meanNetClosed)}</td><td class="n">${ok(u.meanRAll) ? num(u.meanRAll, 2) + ' R' : '—'}</td><td class="n">${rupee(c.cap.finalEquity)} <span class="dim small">${nn(c.cap.taken)} taken</span></td><td class="n">${rupee(c.risk.finalEquity)} <span class="dim small">${nn(c.risk.taken)} taken</span></td></tr></tbody></table></div><p class="dim small">Your own stop size is an exploration after the fact. It is not one of the exits registered before the data was seen, and it must not be used to pick a “best” stop.</p>`; })()) : ''}</div></div>
       <div class="card cohc" id="px-ai"><h3>What each exit did with the failed waves <small class="muted" style="font-weight:400">only the signals whose original count was invalidated</small></h3>
@@ -2306,6 +2315,18 @@
     draw();
   }
   // Blind review pack: prepared for an independent analyst. Showing it here is not a claim that anyone has reviewed anything.
+  // daily accounts, limits, paired exits, benchmark and confidence study: drawn by perf-books.mjs from data/exit-books.json
+  const bookSt = keepSt('books', { mode: 'capital', cf: {} });
+  Object.assign(bookSt, store.get('booksView', {}));
+  const getJson = async (u) => { try { const r = await fetch(u, { cache: 'no-cache' }); return r.ok ? await r.json() : null; } catch { return null; } };
+  async function perfBooks(L) {
+    const el = $('#pf-books'); if (!el) return; let M = null; const [BK, X] = await Promise.all([getJson('data/exit-books.json'), getJson('data/exit-research.json')]);
+    try { M = await import('./perf-books.mjs'); } catch { /* reported below */ }
+    if (!el.isConnected) return;
+    if (!M) { el.innerHTML = '<div class="note warn">The daily accounts could not be loaded in this browser.</div>'; return; }
+    M.drawBooks(el, { BK, X, sig: (window.WFSwitch || {}).confidenceStudy === false ? null : L.sig, st: bookSt, PN: exitName, esc, num, keep: () => { const { mode, book, pol, cside, cdim } = bookSt; store.set('booksView', { mode, book, pol, cside, cdim }); }, more: { confidence: true } });
+    const t = $('#px-pf .dim'); if (BK && BK.books && t && !$('#px-pf-see')) t.insertAdjacentHTML('beforebegin', '<p class="small" id="px-pf-see"><b>Falls inside open trades are not in this table.</b> The largest fall of the whole book, valued every day, is in “Daily accounts and portfolio limits” below; use that one to judge risk.</p>');
+  }
   async function perfReview() {
     const el = $('#pf-rev'); if (!el) return; let P = null;
     try { const r = await fetch('data/review-pack.json', { cache: 'no-cache' }); if (r.ok) P = await r.json(); } catch { /* not published yet */ }
@@ -2357,12 +2378,19 @@
       ${row('No fill · skipped · possible corporate action', (b) => `${b.noFill} · ${b.skipped} · ${b.corporateAction}`, 'No fill: did not trade, or opened beyond a level. Skipped: already held or no free slot.')}
       ${row('Net result per closed position, average (expectancy)', (b) => pcs(b.netMean))}${row('Net result per closed position, median', (b) => pcs(b.netMedian))}
       ${row('Share of closed positions with a gain', (b) => (ok(b.winShare) ? num(b.winShare * 100, 0) + '%' : '<span class="dim">—</span>'))}${row('Average gain · average loss', (b) => `${pcs(b.avgWin)} · ${pcs(b.avgLoss)}`)}
-      ${row('Book return, net of assumed costs', (b) => pcs(b.bookReturn))}${row('Largest fall from a peak', (b) => pcs(b.maxDrawdown))}
+      ${row('Book return, net of assumed costs', (b) => pcs(b.bookReturn))}${row('Largest fall from a peak, whole book valued daily', (b) => `<b>${pcs(b.maxDrawdown)}</b>`, 'The starting capital is the first peak. Open positions are valued at each close.')}
       ${row('Average share of the book invested', (b) => (ok(b.avgExposure) ? num(b.avgExposure * 100, 0) + '%' : '<span class="dim">—</span>'))}${row('New positions per slot per day (turnover)', (b) => (ok(b.turnover) ? num(b.turnover, 3) : '<span class="dim">—</span>'))}
       ${row('Positions larger than 5% of a day\'s traded value', (b) => b.liquidityFlag)}
       ${bn.map((k) => row(esc(k) + ' over the same days', (b) => pcs(b.benchmarks[k]))).join('')}${bn.map((k) => row('Book minus ' + esc(k), (b) => pcs(b.excess[k]))).join('')}
       </tbody></table></div>
+      <div id="pf-fwd-nav"></div>
       <p class="dim small">Entry: ${esc(R.entry || '')} Exit: ${esc(R.exit || '')} Costs: ${R.costs ? R.costs.slippagePctEachSide + '% slippage each side and ' + R.costs.roundTripChargesPct + '% round-trip charges, assumed' : ''}. ${esc(R.benchmark || '')} Losing positions and unfilled entries stay in the record. <a href="data/top-forward.json" download>Download the full record</a> · <a href="data/top-history.json" download>the archived lists</a>.</p>`;
+    // the same record as a whole-share account of ₹1 crore, with the dates of its worst fall and a daily download
+    try { const M = await import('./exit-books.mjs'); if (!el.isConnected) return; const box = $('#pf-fwd-nav'), sizes = (R.books || [10, 25, 50]).filter((n) => F.books[n]), days = [...new Set(sizes.flatMap((n) => F.books[n].pos.flatMap((p) => (p.dr || []).map((x) => x[0]))))].sort(); if (!box || !days.length) return;
+      const V = sizes.map((n) => ({ n, v: M.rankedNav(F.books[n], n, days) })), rs = (v) => '₹' + Math.round(v).toLocaleString('en-IN');
+      box.innerHTML = `<h3>Daily account of ₹1 crore in each list <small class="muted" style="font-weight:400">${esc(days[0])} to ${esc(days[days.length - 1])}, whole shares</small></h3><div class="tablewrap flat" role="region" aria-label="Daily account of the ranked lists" tabindex="0"><table class="scr coh wi" id="pf-fwd-nt"><thead><tr><th>List</th><th class="n">Positions</th><th class="n">Value at the last close</th><th class="n">Return</th><th class="n">Largest daily fall</th><th>Peak to low</th><th>Recovery</th><th class="n">Average invested</th><th class="n">Missing marks</th><th>Daily values</th></tr></thead><tbody>${V.map(({ n, v }) => { const s = v.stats, z = v.rows[v.rows.length - 1]; return `<tr><td>Top ${n}</td><td class="n">${v.positions}</td><td class="n">${rs(z.nav)}</td><td class="n">${pcs(s.returnPct)}</td><td class="n"><b>${pcs(s.maxDrawdown)}</b></td><td>${s.maxDrawdown ? `${esc(s.peakDate === 'start' ? 'Start' : s.peakDate)} to ${esc(s.troughDate)}` : 'No fall yet'}</td><td>${s.maxDrawdown ? (s.recoveredOn ? 'Recovered ' + esc(s.recoveredOn) : 'Still under water') : '—'}</td><td class="n">${ok(v.exposureAvg) ? num(v.exposureAvg * 100, 0) + '%' : '—'}</td><td class="n">${v.staleMarks}</td><td><button class="btn sm" type="button" data-fnav="${n}">CSV</button></td></tr>`; }).join('')}</tbody></table></div><p class="dim small">Each list has its own ₹1 crore, split into 10, 25 or 50 equal parts. Built from the stored daily returns, which are after costs. The table above treats shares as divisible, so its return can differ slightly. No sector or liquidity limit is applied; these are research accounts, not a cleared portfolio.</p>`;
+      box.querySelectorAll('[data-fnav]').forEach((b) => b.addEventListener('click', () => { const { v } = V.find((x) => x.n === +b.dataset.fnav), m = [['WaveFolio forward record, daily values (paper book)'], ['List', 'Top ' + b.dataset.fnav], ['Rules', R.version || ''], ['Data cutoff', days[days.length - 1]], ['Not investment advice']]; m.start = 1e7; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + M.navCsv(v.rows, m)], { type: 'text/csv' })); a.download = `wavefolio-top${b.dataset.fnav}-daily-values.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }));
+    } catch { /* the published table above does not depend on this */ }
   }
   async function perfCohorts(L) {
     const el = $('#pf-coh'); if (!el) return; await emaSigLoad(); cohReg.length = 0;
@@ -2607,6 +2635,7 @@
       <div class="note" id="pf-acct" style="margin-bottom:12px"></div>
       <div class="pfsum" id="pf-sum"></div>
       <div id="pf-exit"></div>
+      <div id="pf-books"></div>
       <div id="pf-coh"></div>
       <div id="pf-rev"></div></div>
       <div data-pv="log">
@@ -2628,7 +2657,7 @@
         <li><b>Survivorship:</b> the universe is today’s NSE list; a stock that is delisted or suspended drops out of future updates.</li>
         <li><b>Selection:</b> ${nInit.toLocaleString('en-IN')} “start cohort” records were already in a setup when tracking began, so their real start is unknown. Tick “New signals only” to leave them out.</li>
         <li><b>Sample:</b> tracking began ${esc(L.started)}. Any percentage with fewer than ${MINN} observations is hidden as an insufficient sample.</li>
-        <li><b>Not measured yet:</b> results by sector, by market regime and by timeframe, maximum drawdown, time in trade.</li></ul></details>
+        <li><b>Measured elsewhere on this page:</b> portfolio falls valued every day, limits on cash, sector and liquidity, and results by confidence, sector, size, liquidity and market regime are under “Signal analysis”. Sector and regime are stored only with signals logged from 29 Dec 2026, so older ones read “Not recorded”.</li></ul></details>
       <div data-pv="log"><h2 class="cohh" id="pf-log">Signal log</h2>
       <p class="muted small" style="margin:0 0 8px">“Score and confidence at signal” is the 0 to 100 setup score and the wave-count confidence as they stood on the day the signal was logged. They are stored once and never recalculated. Recording began with the 22 Dec 2026 refresh, so earlier signals show “Not recorded”; they are not back-filled, because today’s count may differ from the one that produced the signal. The score parts are explained on the <a href="#/top">Top setups</a> page.</p>
       <div class="tbar cf-bar" id="pf-tbar"><button class="btn sm" id="pf-fbtn" type="button" data-drawer aria-haspopup="dialog"></button>
@@ -2658,7 +2687,7 @@
         <tr><td>New bullish, resolved</td><td class="n">${nn(T + I)}</td><td class="muted">${nn(T)} target first + ${nn(I)} invalidated first${T + I ? `; target first among resolved ${pct(T / (T + I), 1)}` : ''}</td></tr></tbody></table></div>
         <span class="dim small">The ranked Top 10, 25 and 50 lists are a different thing again: they are in the “Ranked portfolios” view and are never mixed into these counts.</span>`; }
     perfCohorts(L);
-    perfForward(); perfExit(); perfReview();
+    perfForward(); perfExit(); perfReview(); perfBooks(L);
     CF.bind($('#pf-tbar'), cfg); CF.bind($('#pf-chips'), cfg); CF.bind($('#pf-wrap'), cfg);
     $('#pf-jump').addEventListener('click', () => { if (perf.view !== 'all' && perf.view !== 'log') setView('log'); const hop = () => { const el = $('#pf-log'); if (el) el.scrollIntoView({ block: 'start', behavior: 'instant' }); }; hop(); setTimeout(hop, 300); const fb = $('#pf-fbtn'); if (fb) fb.focus({ preventScroll: true }); }); // instant: on a phone the log is many screens down and a smooth scroll stopped short of it
     $('#pf-origin').addEventListener('change', (e) => { perf.origin = e.target.value; perf.page = 0; draw(); });

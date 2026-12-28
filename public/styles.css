@@ -965,3 +965,16 @@ main:has(.tp-table), main:has(.vc-table), main:has(.em-table), main:has(.idx-tab
 #app { min-height: 100vh; }
 /* the status text arrives after the first paint: give it its own row, with room for the lines it needs, so the bar does not re-wrap and move the page */
 @media (min-width: 761px) and (max-width: 1799px) { .statusbar #mkt { flex: 1 1 100%; min-height: 36px; } }
+
+/* 28 Dec corrective release: Screener table fits its box under 1600 px; the full company name and the full status are shown on their own lines */
+@media (min-width: 1000px) and (max-width: 1599px) {
+  #twrap table.scr td, #twrap table.scr th { padding-left: 8px; padding-right: 8px; }
+  #twrap table.scr td.fx .nm { display: block; max-width: 190px; margin: 2px 0 0 26px; white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.3; overflow-wrap: anywhere; }
+  #twrap table.scr td .badge { white-space: normal; max-width: 172px; line-height: 1.3; text-align: left; }
+}
+/* a table wider than its box: it scrolls inside the box, says so, and takes the keyboard */
+.tw-cue { display: none; font-size: 11.5px; color: var(--muted); margin: 0 0 6px; text-align: right; }
+.tw-cue.on { display: block; }
+.tablewrap.wide { box-shadow: inset -14px 0 12px -12px color-mix(in srgb, var(--text) 28%, transparent); }
+.tablewrap.wide:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (min-width: 1000px) and (max-width: 1599px) { #twrap .cf-sort { white-space: normal; text-align: inherit; line-height: 1.25; max-width: 92px; } }
