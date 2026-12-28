@@ -207,17 +207,38 @@
   // Chart structure (public/structure/): an optional, separately versioned layer. With the switch off none of the lines below fetches, calculates or draws anything.
   const structOn = () => !!(window.WFStructureOn && window.WFStructureOn());
   const structSt = store.get('structure', null) || { preset: 'waves' }; let structNo = 0, structTemp = false, structFail = false;
+  // Second presentation of the chart, Pattern Radar and Performance (public/v3/), one switch: WFSwitch.clarity. Off = the pages below work exactly as before it.
+  const clearOn = () => !!(window.WFClearOn && window.WFClearOn()); let V3 = null, tempOv = null, keepShape = null; // tempOv: overlays of a visit from a Radar link, never saved
+  const clearChart = () => clearOn() && structOn() && !!V3; const clearLoad = async () => { if (clearOn() && !V3) try { V3 = await import('./v3/chart.mjs'); } catch (e) { console.warn('chart view:', e); } return V3; };
+  const ovNow = () => (!clearChart() || structSt.preset === 'waves' ? view.ov : (tempOv && tempOv.p === structSt.preset ? tempOv.o : V3.overlaysOf(store, structSt.preset, view.ov)));
   if (!structOn()) { const a = $('.nav a[href="#/patterns"]'); if (a) a.remove(); } // it stands in the page itself, so the header does not move when this file loads
   async function radarPage() { const mine = pageNo; app.innerHTML = '<div class="loading">Loading Pattern Radar…</div>'; document.title = 'Pattern Radar · WaveFolio';
-    try { const M = await import('./structure/radar.mjs'); await uniReady; if (mine === pageNo) await M.page({ app, CF: window.CF, store, universe, esc, px, num, route, toSym: (u) => '#/s/' + u, isCurrent: () => mine === pageNo, viewsBox, keepSt }); }
+    try { const M = await import(clearOn() ? './v3/radar.mjs' : './structure/radar.mjs'); await uniReady; if (mine === pageNo) await M.page({ app, CF: window.CF, store, universe, esc, px, num, route, toSym: (u) => '#/s/' + u, isCurrent: () => mine === pageNo, viewsBox, keepSt }); }
     catch (e) { if (mine === pageNo) app.innerHTML = `<div class="about"><h1>Pattern Radar</h1><div class="note warn"><b>Unavailable.</b> ${esc(e.message)}. The rest of the site is not affected.</div></div>`; } }
-  async function structChart(sym, A, drawn, redraw) { const no = ++structNo, card = $('#chartcard'); if (!card || !drawn) return; let bar = $('#sx-bar'), panel = $('#sx-panel'), tip = $('#sx-tip');
+  async function structChart(sym, A, drawn, redraw) { const no = ++structNo, card = $('#chartcard'); if (!card || !drawn) return; if (clearChart()) return clearStruct(sym, A, drawn, redraw, no); let bar = $('#sx-bar'), panel = $('#sx-panel'), tip = $('#sx-tip');
     if (!bar) { bar = document.createElement('div'); bar.id = 'sx-bar'; $('#toggles').after(bar); panel = document.createElement('div'); panel.id = 'sx-panel'; panel.hidden = true; $('#chart').after(panel); tip = document.createElement('div'); tip.id = 'sx-tip'; tip.hidden = true; tip.setAttribute('aria-hidden', 'true'); $('#hover').after(tip); }
     const q = hashParts().q, link = q.get('sx') ? { id: q.get('sx'), d: q.get('sd') || '', name: q.get('sn') || '' } : null;
     try { const M = await import('./structure/ui.mjs'); if (no !== structNo || activeChart !== drawn.ch) return; const st = Object.assign(structSt, M.pref({ get: () => structSt }));
       await M.attach({ sym, A, tf: view.tf, ch: drawn.ch, cs: drawn.cs, TH, store, st, bar, panel, tip, temp: structTemp, link: link && (TFLINK[q.get('v')] || prefs.tf) === view.tf ? link : null, isCurrent: () => no === structNo && activeChart === drawn.ch, onPreset: () => { structTemp = false; redraw(); } }); }
     catch (e) { console.warn('structure layer:', e); if (panel && no === structNo) { if (structSt.preset === 'structure') { structSt.preset = 'waves'; structFail = true; return redraw(); } structFail = true; } } // the waves come back when they were hidden for this layer
     if (structFail && no === structNo) { structFail = false; panel.hidden = false; panel.innerHTML = '<div class="note warn"><b>Structure is unavailable.</b> The chart and the wave count are not affected.</div>'; } }
+  // the second presentation: chart view selector above, one selected shape on the chart, its evidence below
+  async function clearStruct(sym, A, drawn, redraw, no) { let bar = $('#sx-bar'), panel = $('#sx-panel');
+    if (!bar) { bar = document.createElement('div'); bar.id = 'sx-bar'; bar.className = 'v3'; $('#chartcard .charthead').after(bar); panel = document.createElement('div'); panel.id = 'sx-panel'; panel.className = 'v3'; panel.hidden = true; $('#chart').after(panel); for (const id of ['sx-pick', 'sx-tip']) { const d = document.createElement('div'); d.id = id; d.hidden = true; if (id === 'sx-tip') d.setAttribute('aria-hidden', 'true'); $('#hover').after(d); } }
+    const q = hashParts().q, link = q.get('sx') ? { id: q.get('sx'), d: q.get('sd') || '', name: q.get('sn') || '' } : null, here = () => no === structNo && activeChart === drawn.ch;
+    try { const st = Object.assign(structSt, V3.pref(structTemp ? { get: (k) => (k === 'structure' ? structSt : null) } : store)), lv = drawn.levels || [];
+      await V3.attach({ sym, A, tf: view.tf, ch: drawn.ch, cs: drawn.cs, store, st, bar, panel, tip: $('#sx-tip'), pickBox: $('#sx-pick'), layerBox: $('#c-lay2'), temp: structTemp, link: link && (TFLINK[q.get('v')] || prefs.tf) === view.tf ? link : null, wave: drawn.wave, waveOn: !!drawn.wave, levels: lv, keepRange: drawn.kept, isCurrent: here,
+        onView: () => { structTemp = false; tempOv = null; redraw(); }, onReset: () => { const p = structSt.preset; if (structTemp) tempOv = { p, o: { ...V3.OVERLAYS[p] } }; else store.set('overlays.' + p, { ...V3.OVERLAYS[p] }); redraw(); }, onHorizons: (H, r) => { if (here()) structSay(H, r); } });
+      const fb = $('#c-fit'); if (fb && here()) { const on = !!(window.WFStructView && window.WFStructView.ch === drawn.ch && window.WFStructView.sel); fb.hidden = !on; fb.onclick = () => window.WFStructView.fit(); } }
+    catch (e) { console.warn('chart view:', e); if (!here()) return; if (structSt.preset === 'structure') { structSt.preset = 'waves'; structFail = true; return redraw(); } structFail = true; }
+    if (structFail && here()) { structFail = false; panel.hidden = false; panel.innerHTML = '<div class="note warn"><b>Structure is unavailable.</b> The chart and the wave count are not affected.</div>'; } }
+  // the verdict speaks about waves only; what the chart shape says is written beside it under its own name and changes nothing in it
+  document.addEventListener('fullscreenchange', () => { const b = $('#c-full'); if (b && clearChart()) b.textContent = document.fullscreenElement ? 'Leave fullscreen' : 'Fullscreen'; });
+  // a Radar link lands on the chart itself, under the sticky bars. Held for a moment while the page above it finishes loading; the reader's first touch ends it.
+  function toChart() { const mine = pageNo, t0 = Date.now(), ev = ['wheel', 'touchstart', 'keydown', 'pointerdown']; let on = true; const stop = () => { on = false; ev.forEach((e) => window.removeEventListener(e, stop)); }; ev.forEach((e) => window.addEventListener(e, stop, { passive: true }));
+    const go1 = () => { const c = $('#chart'), k = $('#chartcard'), n = $('#wsnav'); if (!on || mine !== pageNo || !c || !k || !n) return stop(); const bar = (parseFloat(getComputedStyle(n).top) || 0) + n.offsetHeight + 6, y = window.scrollY, ct = c.getBoundingClientRect(), kt = k.getBoundingClientRect(), want = Math.min(ct.top + y - bar, Math.max(kt.top + y - bar, ct.bottom + y - window.innerHeight + 10)); if (Math.abs(want - y) > 2) window.scrollTo({ top: want, behavior: 'instant' }); if (Date.now() - t0 < 2600) setTimeout(go1, 90); else stop(); }; go1(); }
+  let said = null; function structSay(H, r) { said = { sym: hashSym(), H }; structLine(); void r; }
+  function structLine() { const v = $('#verdict'); if (!v || !said || said.sym !== hashSym()) return; let d = $('#v-struct'); if (!d) { d = document.createElement('div'); d.id = 'v-struct'; d.className = 'v-struct'; const e = v.querySelector('.evid'); if (e) e.before(d); else v.appendChild(d); } const h = said.H; d.innerHTML = `<h4>Chart structure, day <span class="sx-exp">Experimental</span></h4><p>${esc(h.day)}. This is separate from the wave evidence and does not change the verdict.</p>`; }
   let activeChart = null, pageNo = 0; // pageNo: goes up on every page change, so a page that finishes loading late can tell the reader has left
   function route() {
     pageNo++;
@@ -237,7 +258,7 @@
     if (h === 'ema') return emaPage();
     if (h === 'top') return topPage();
     if (h === 'learn' || h.startsWith('learn/')) return window.WFLearn ? window.WFLearn.render(app, h) : aboutPage();
-    if (h === 'performance') return perfPage();
+    if (h.split('?')[0] === 'performance') return perfPage();
     if (h === 'about') return aboutPage();
     if (h === 'sources') return sourcesPage();
     if (h === 'alerts') return alertsPage();
@@ -1567,7 +1588,7 @@
     return out.map(([c, t]) => `<div class="note ${c} syncn">${t}</div>`).join('');
   }
   async function stockPage(sym) {
-    await uniReady;
+    await uniReady; await clearLoad(); if (hashSym() !== sym) return;
     const u = uniMap.get(sym) || { s: sym };
     document.title = `${sym} · WaveFolio`;
     if (u.po) { app.innerHTML = `<div class="about"><div class="shead"><div><h1>${esc(u.n)}</h1><div class="sub">Index${u.g ? ' · ' + esc(u.g) : ''} · <b class="mono">${esc(sym)}</b> · values are index points</div>
@@ -1582,7 +1603,7 @@
     view.link = setupLink();
     const vq = TFLINK[hashParts().q.get('v')]; view.userTf = !!vq; // v = the chart being viewed, kept in the address so a shared link reopens the same chart
     view.tf = vq && !A.res[vq].error ? vq : view.link && !A.res[view.link.tf].error ? view.link.tf : TFS.includes(prefs.tf) && !A.res[prefs.tf].error ? prefs.tf : TFS.find((t) => !A.res[t].error) || '1d'; view.scen = 0; view.log = null;
-    if (structOn()) { structTemp = !!hashParts().q.get('sx'); Object.assign(structSt, store.get('structure', null) || { preset: 'waves' }); if (structTemp) { structSt.preset = 'combined'; if (!wsWant) wsWant = 'tech'; } } // a Pattern Radar link shows the setup for this visit; the saved choice is not changed
+    if (structOn()) { structTemp = !!hashParts().q.get('sx'); Object.assign(structSt, clearChart() ? V3.pref(store) : store.get('structure', null) || { preset: 'waves' }); tempOv = null; if (structTemp) { structSt.preset = 'combined'; if (clearChart()) { Object.assign(structSt, { more: false, failed: false }); structSt.layers = { ...V3.pref({ get: () => null }).layers }; tempOv = { p: 'combined', o: { ...V3.OVERLAYS.combined, labels: false } }; } if (!wsWant) wsWant = 'tech'; } } // a Pattern Radar link shows the setup for this visit; the saved choice is not changed
     if (view.link && !wsWant) wsWant = 'tech'; // a ranked link opens on the chart of that setup; the remembered section is not changed
     const prev = daily.prevClose, chg = prev ? (daily.price - prev) / prev : null;
     const kind = kindOf(u, sym), isIdx = !!u.idx || !!kind || sym.startsWith('^') || /^NIFTY/.test(sym), cur = kind === 'cmd' ? '$' : kind === 'etf' || !isIdx ? '₹' : '';
@@ -1624,7 +1645,7 @@
             <div id="setupbar" class="note" role="status" hidden></div>
             <div class="tabs" id="tabs" role="tablist">${TFS.map((t) => `<button role="tab" data-t="${t}" ${A.res[t].error ? 'disabled' : ''}>${NW.TF[t].name}</button>`).join('')}</div>
             <div class="scen" id="scen"></div>
-            <div class="ctools"><button class="btn sm" id="c-reset" title="Reset zoom">Reset view</button><button class="btn sm" id="c-png" title="Save the chart as an image">Export image</button><button class="btn sm" id="c-full" title="Fullscreen">Fullscreen</button></div>
+            <div class="ctools">${clearChart() ? '<details class="dd" id="c-lay"><summary class="btn sm">Layers</summary><div class="sx-lay" id="c-layb"></div></details><button class="btn sm" id="c-fit" hidden title="Show the whole selected shape">Fit setup</button>' : ''}<button class="btn sm" id="c-reset" title="Reset zoom">Reset view</button><button class="btn sm" id="c-png" title="Save the chart as an image">Export image</button><button class="btn sm" id="c-full" title="Fullscreen">Fullscreen</button></div>
           </div>
           <div class="toggles" id="toggles">
             ${[['labels', 'Wave labels'], ['swings', 'Swings'], ['levels', 'Levels'], ['ma', 'EMA 21 / 50 / 100 / 200'], ['vol', 'Volume'], ['cloud', 'Ichimoku'], ['fib', 'Fibonacci (last wave)']].map(([k, t]) => `<label><input type="checkbox" data-ov="${k}" ${view.ov[k] ? 'checked' : ''}> ${t}</label>`).join('')}
@@ -1632,7 +1653,7 @@
           </div>
           <div class="hover" id="hover">Move over the chart for date, OHLC, volume and indicator values.</div>
           <div id="chart"></div>
-          <div class="legend">
+          <div class="legend" id="c-legend">
             <span><i style="background:#22d3ee"></i>Selected count</span><span><i style="background:#64748b"></i>Swings</span>
             <span><i style="background:#fbbf24"></i>Confirmation line / trigger</span><span><i style="background:#f87171"></i>Invalidation</span>
             <span><i style="background:#4ade80"></i>Targets</span>${EMAS.map(([n, c0]) => { const c = emaCol(c0); return `<span><i style="background:${c};height:3px"></i><b style="color:${c}">EMA ${n}</b></span>`; }).join('')}
@@ -1679,14 +1700,14 @@
     $('#mkalert').addEventListener('click', () => alertBox(sym, A, daily));
     $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !b.disabled) { view.tf = b.dataset.t; view.userTf = true; view.scen = 0; view.log = null; renderTF(sym, view.A || A); } });
     $('#scen').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { view.scen = +b.dataset.k; renderTF(sym, view.A || A); } });
-    $$('[data-ov]').forEach((c) => c.addEventListener('change', () => { view.ov[c.dataset.ov] = c.checked; store.set('overlays', view.ov); renderTF(sym, view.A || A, true); }));
+    $$('[data-ov]').forEach((c) => c.addEventListener('change', () => { const o = ovNow(); o[c.dataset.ov] = c.checked; if (!clearChart() || structSt.preset === 'waves') store.set('overlays', view.ov); else if (structTemp) tempOv = { p: structSt.preset, o }; else store.set('overlays.' + structSt.preset, o); renderTF(sym, view.A || A, true); }));
     $('#tg-log').addEventListener('change', (e) => { view.log = e.target.checked; renderTF(sym, view.A || A, true); });
     $('#c-reset').addEventListener('click', () => renderTF(sym, view.A || A));
     $('#c-full').addEventListener('click', () => { const el = $('#chartcard'); if (document.fullscreenElement) document.exitFullscreen(); else if (el.requestFullscreen) el.requestFullscreen(); });
     $('#c-png').addEventListener('click', () => { if (!activeChart) return; const cv = activeChart.takeScreenshot(), a = document.createElement('a'); a.href = cv.toDataURL('image/png'); a.download = `${sym}-${view.tf}-wavefolio.png`; a.click(); });
     view.A = null; view.replay = null; const WS = renderWorkspace(sym, A, u, daily, isIdx, kind); renderVCP(sym, A, u); renderTFSummary(sym, A); renderTF(sym, A); renderVerdict(A, null, daily); renderAudit(sym, A, changes);
     $('#wsnav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) wsTab(b.dataset.t, sym, A); });
-    { const want = wsWant, prev = store.get('wsTab', 'ov'); wsWant = null; wsTab(want || prev, sym, A, true); if (want) store.set('wsTab', prev); } // a jump from the VCP tab does not change the remembered section
+    { const want = wsWant, prev = store.get('wsTab', 'ov'); wsWant = null; wsTab(want || prev, sym, A, true); if (want) store.set('wsTab', prev); if (structTemp && clearChart() && !restoring) toChart(); } // a jump from the VCP tab does not change the remembered section
     if (kind) {
       $('#fund').innerHTML = `<h3>Fundamentals</h3><div class="note">${kind === 'cmd' ? 'This is a commodity price, so there are no company financials. The chart is the front-month futures contract in US dollars; when one contract expires and the next takes over, the price can show a small jump that is not a real move. Indian (MCX) prices also depend on the rupee and import duty.' : 'This is an exchange-traded fund, so there are no company financials. Its price follows the metal or index it holds, less costs. Expense ratio, tracking difference and NAV are ' + NA + ' here: no verified source is connected.'}</div>`;
       const fl = $('#filings'); if (fl) fl.innerHTML = kind === 'cmd' ? `<h3>Official pages</h3><div class="links"><a target="_blank" rel="noopener" href="https://www.mcxindia.com/market-data/market-watch">MCX market watch (rupee prices)</a><a target="_blank" rel="noopener" href="https://www.cmegroup.com/markets/metals.html">CME Group (contract details)</a></div>` : `<h3>Official pages</h3><div class="links"><a target="_blank" rel="noopener" href="https://www.nseindia.com/get-quotes/equity?symbol=${encodeURIComponent(sym)}">NSE quote</a><a target="_blank" rel="noopener" href="https://www.nseindia.com/market-data/exchange-traded-funds-etf">NSE list of ETFs</a></div>`;
@@ -1784,6 +1805,7 @@
           <p class="dim small" style="margin:6px 0 0"><span class="tag tag-inf">Model inference</span> Wave evidence is generated by ${esc(NW.VERSION)} from end-of-day prices of ${esc(dt(daily.lastBar))}. Not analyst-reviewed.</p>`; })()}
       ${isIdx || (f && f.index) ? '<p class="dim small" style="margin:8px 0 0">The wave engine has never been tested on indices, ETFs or commodities, so treat this verdict as untested.</p>' : o.code === 'CONF' || o.code === 'DEV' ? '<p class="dim small" style="margin:8px 0 0">How reliable is this label? The current engine has no backtest. Its forward record since 14 Dec 2026 is on the <a href="#/performance">Performance</a> tab and is still too short to prove anything.</p>' : ''}
       <p class="dim small" style="margin:8px 0 0">Research tool only. Not investment advice. No return or profit is guaranteed. Always verify data and use your own judgment.</p>`;
+    if (clearOn()) structLine();
   }
 
   // Risk and position planning: volatility, liquidity, stop distance and a position-size calculator. Arithmetic only, no advice.
@@ -2004,13 +2026,13 @@
   const sma = (bars, n) => { const out = []; let s = 0; for (let i = 0; i < bars.length; i++) { s += bars[i].c; if (i >= n) s -= bars[i - n].c; out.push(i >= n - 1 ? s / n : null); } return out; };
   const dedupe = (pts) => { const out = []; for (const x of pts) { if (out.length && out[out.length - 1].time >= x.time) continue; out.push(x); } return out; };
   function drawChart(bars, r, p, useLog, keepRange) {
-    const el = $('#chart'), ov = view.ov;
+    const el = $('#chart'), ov = ovNow(), CL = clearChart(), tight = CL && window.innerWidth <= 640, cv2 = CL && structSt.preset !== 'waves', side = []; if (CL) { $('#chartcard').classList.add('v3c'); clearTools(ov); const hv = $('#hover'); if (tight && hv && /^Move over/.test(hv.textContent)) hv.textContent = 'Touch the chart for the values of a day.'; }
     let range = null;
     if (activeChart) { if (keepRange) range = activeChart.timeScale().getVisibleLogicalRange(); activeChart.remove(); }
     const ch = LW.createChart(el, {
       autoSize: true, layout: { background: { color: 'transparent' }, textColor: TH('--muted'), fontSize: 11 },
       grid: { vertLines: { color: TH('--grid') }, horzLines: { color: TH('--grid') } },
-      rightPriceScale: { borderColor: TH('--line'), mode: useLog ? 1 : 0, scaleMargins: { top: 0.08, bottom: ov.vol ? 0.2 : 0.06 } }, timeScale: { borderColor: TH('--line'), rightOffset: 8 },
+      rightPriceScale: { borderColor: TH('--line'), mode: useLog ? 1 : 0, scaleMargins: { top: cv2 ? 0.13 : 0.08, bottom: ov.vol ? 0.2 : 0.06 } }, timeScale: { borderColor: TH('--line'), rightOffset: 8 },
       crosshair: { mode: 0 }, localization: { priceFormatter: (v) => fmt(v) },
     });
     activeChart = ch;
@@ -2029,7 +2051,7 @@
         const e = ema(bars, n); emas.push([n, color, e]);
         if (bars.length < n) continue;
         // the tag on the price axis names each line, so they can be told apart without the legend
-        ch.addLineSeries({ color, lineWidth: n >= 100 ? 2 : 1, priceLineVisible: false, lastValueVisible: true, title: 'EMA ' + n, crosshairMarkerVisible: false })
+        ch.addLineSeries({ color, lineWidth: n >= 100 ? 2 : 1, priceLineVisible: false, lastValueVisible: !tight, title: 'EMA ' + n, crosshairMarkerVisible: false })
           .setData(e.map((v, i) => (v == null ? null : { time: T[i], value: v })).filter(Boolean));
       }
     }
@@ -2039,8 +2061,11 @@
       mk(r.ich.sa, 'rgba(74,222,128,.55)'); mk(r.ich.sb, 'rgba(248,113,113,.55)');
     }
     if (ov.swings && r.pivots?.length) line('rgba(100,116,139,.8)', 1, 2).setData(dedupe(NW.cleanPath(bars, [...r.pivots, r.live].filter(Boolean)).map((q) => ({ time: T[q.i], value: q.p }))));
-    const markers = [], pivAt = new Map();
-    if (p) {
+    if (CL) for (const [n, , e] of emas) if (e[e.length - 1] != null) side.push(['EMA ' + n, e[e.length - 1]]);
+    const markers = [], pivAt = new Map(); let wave = null;
+    if (p && cv2) { // the primary wave path in a lighter hand: small diamonds and its letters, drawn by the structure layer so that no word covers another
+      wave = { pts: p.P.map((q, k) => { const nb = p.P[k + 1] || p.P[k - 1]; pivAt.set(q.i, p.labels[k]); return [q.i, q.p, ov.labels ? p.labels[k] : '', nb ? q.p > nb.p : true]; }), live: p.livePt && p.livePt.i > p.P[p.P.length - 1].i ? [p.livePt.i, p.livePt.p] : null }; if (wave.live) pivAt.set(p.livePt.i, p.liveLabel + ' (running)'); if (!ov.labels) wave = null; }
+    if (p && !cv2) {
       line('#22d3ee', 2).setData(dedupe(p.P.map((q) => ({ time: T[q.i], value: q.p })))); // straight label-to-label lines; the engine only keeps counts whose lines cut no candle body
       p.P.forEach((q, k) => {
         const nb = p.P[k + 1] || p.P[k - 1], high = nb ? q.p > nb.p : true; pivAt.set(q.i, p.labels[k]);
@@ -2052,14 +2077,16 @@
         const hi = p.livePt.p > e.p; pivAt.set(p.livePt.i, p.liveLabel + ' (running)');
         if (ov.labels) markers.push({ time: T[p.livePt.i], position: hi ? 'aboveBar' : 'belowBar', color: '#fbbf24', shape: hi ? 'arrowDown' : 'arrowUp', text: p.liveLabel + ' now' });
       }
-      const lv = p.check.ok ? p.levels : {};
+    }
+    if (p) {
+      const lv = p.check.ok ? p.levels : {}; for (const [n, v] of [['Target 2', lv.t2], ['Target 1', lv.t1], ['Wave trigger', p.stage1 ? null : lv.trigger], ['Wave invalidation', lv.invalidation]]) if (ok(v) && v > 0) side.push([n, v]);
       if (ov.levels) {
         if (p.line) {
           const [a, b] = p.line, last = bars.length - 1, at = (j) => a.p + (b.p - a.p) / Math.max(1, b.i - a.i) * (j - a.i);
           const end = Math.min(last, Math.max(b.i, p.end) + Math.max(10, Math.round((p.end - a.i) * 0.8))), v = at(end);
           if (v > 0) line('#fbbf24', 1, 2).setData([{ time: T[a.i], value: a.p }, { time: T[end], value: v }]);
         }
-        const pl = (price, color, title, style = 2) => { if (ok(price) && price > 0) cs.createPriceLine({ price, color, lineWidth: 1, lineStyle: style, axisLabelVisible: true, title }); };
+        const pl = (price, color, title, style = 2) => { if (ok(price) && price > 0) cs.createPriceLine({ price, color, lineWidth: 1, lineStyle: style, axisLabelVisible: !tight, title: tight ? '' : title }); };
         pl(lv.invalidation, '#f87171', 'Invalidation'); pl(lv.t1, '#4ade80', 'T1'); pl(lv.t2, '#4ade80', 'T2');
         if (!p.stage1) pl(lv.trigger, '#fbbf24', 'Trigger', 3);
         pl(lv.rangeHigh, '#94a3b8', 'Range high'); pl(lv.rangeLow, '#94a3b8', 'Range low');
@@ -2086,8 +2113,13 @@
       const from = p ? Math.min(p.P[0].i - 15, bars.length - minBars) : bars.length - minBars;
       ch.timeScale().setVisibleLogicalRange({ from: Math.max(0, from), to: bars.length + 6 });
     }
-    return { ch, cs };
+    return { ch, cs, wave, levels: side, kept: !!range };
   }
+  // where the overlay switches live, and what each shows in the chart view on screen. Waves only on a computer keeps its open row.
+  function clearTools(ov) { const t = $('#toggles'), b = $('#c-layb'), sc = $('#scen'), st = structSt.preset, small = window.innerWidth <= 640, fold = small || st !== 'waves'; if (!t || !b) return;
+    if (!$('#c-lay2')) { b.innerHTML = '<div id="c-lay1"></div><div id="c-lay2"></div>'; } if (fold) { $('#c-lay1').append(t); if (small) $('#c-lay1').append(sc, $('#c-png')); } else if (t.parentNode.id === 'c-lay1') $('#sx-bar') ? $('#sx-bar').after(t) : $('#chartcard .charthead').after(t);
+    $('#c-lay').hidden = !fold; $('#c-lay2').hidden = st === 'waves'; $$('[data-ov]').forEach((c) => { c.checked = !!ov[c.dataset.ov]; const off = st === 'structure' && ['labels', 'swings', 'levels', 'fib'].includes(c.dataset.ov); c.disabled = off; c.parentNode.title = off ? 'Belongs to the wave count: choose Waves only or Combined' : ''; });
+    const L = $('#c-legend'); if (L) { if (!L.dataset.o) L.dataset.o = L.innerHTML; const s = (c, x, n) => `<span><i class="${c}" ${x || ''}></i>${n}</span>`; L.innerHTML = st === 'waves' ? L.dataset.o : s('lg-sel', '', 'Selected shape') + s('lg-pro', '', 'Its line carried forward') + s('lg-sup', '', 'Support band') + s('lg-res', '', 'Resistance band') + (st === 'combined' && ov.labels ? s('lg-wave', '', 'Wave path') : '') + (ov.ma ? EMAS.map(([n, c0]) => { const c = emaCol(c0); return `<span><i style="background:${c};height:${n >= 100 ? 3 : 2}px"></i>EMA ${n}</span>`; }).join('') : '') + (st === 'combined' && ov.levels ? s('', 'style="background:#f87171"', 'Wave invalidation') + s('', 'style="background:#4ade80"', 'Wave targets') : ''); } }
 
   // ---------- audit trail (per browser) ----------
   function recordAudit(sym, A) {

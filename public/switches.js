@@ -4,7 +4,15 @@
   root.WFSwitch = { dailyNav: true, constrainedBook: true, closeExit: true, benchmark: true, exitChoices: true, confidenceStudy: true,
     // Chart structure and Pattern Radar: switched on for everybody by the owner on 28 Dec 2026 as an experiment; its evidence gates are not met.
     // It feeds no rank, score, wave count or signal. Set it to false to remove it: nothing of it is then fetched, calculated, scanned or drawn.
-    structure: true };
+    structure: true,
+    // Second presentation of the stock chart, Pattern Radar and Performance (public/v3/). It changes what is shown, not what is calculated or stored.
+    // Set it to false to bring back the previous pages exactly as they were; saved settings of both are kept apart and survive the change.
+    clarity: true };
+  // For review only, on a local copy or a deploy preview: ?clarity=0 shows the previous pages in that tab, ?clarity=1 the new ones. The public site ignores it.
+  root.WFClearOn = function () {
+    var on = root.WFSwitch.clarity === true, l = root.location; if (!l || !/^(localhost|127\.0\.0\.1|deploy-preview-\d+--[a-z0-9-]+\.netlify\.app)$/.test(l.hostname)) return on;
+    try { var q = /[?&]clarity=([01])/.exec(l.search); if (q) root.sessionStorage.setItem('wf.clarity.review', q[1]); var v = root.sessionStorage.getItem('wf.clarity.review'); return v === null ? on : v === '1'; } catch (e) { return on; }
+  };
   // For review only: on a deploy preview or a local copy, ?structure=1 in the address turns it on for that browser tab. The public site ignores this. It only matters while the switch above is off.
   root.WFStructureOn = function () {
     if (root.WFSwitch.structure === true) return true; var l = root.location; if (!l || !/^(localhost|127\.0\.0\.1|deploy-preview-\d+--[a-z0-9-]+\.netlify\.app)$/.test(l.hostname)) return false;

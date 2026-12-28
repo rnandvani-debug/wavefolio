@@ -1,0 +1,88 @@
+# Acceptance matrix for the V3 charts, Pattern Radar and Performance change. Written before the change was built (28 Dec 2026).
+# id | question | preconditions | expected | independent source | fixture or route
+C-01 | Is the selected shape drawn in the token blue of the theme on screen? | Combined, SBIN daily | Daylight #1D4ED8, Midnight #8FAEFF, Research Paper #2049A1 in the rendered pixels of the selected rail | the brief's token table | #/s/SBIN?v=D in each theme
+C-02 | Does System follow the device theme without a reload? | theme System | switching light to dark repaints the selected rail from #1D4ED8 to #8FAEFF on the same page load | token table | #/s/SBIN?v=D, emulated colour scheme
+C-03 | Can essential strokes be seen? | each theme | each stroke token at least 3:1 against panel, zone and grid composited surfaces | WCAG formula coded separately | rendered surfaces
+C-04 | Can chart label text be read? | each theme | label text at least 4.5:1 on its own plate | WCAG formula coded separately | rendered surfaces
+C-05 | Can a tested boundary be mistaken for EMA 200? | EMA on in Combined | different hue and width from EMA 200; EMA 200 keeps its colour, value and its own key | baseline EMA values | SBIN daily
+C-06 | Are observed and projected parts different? | two-rail shape | solid 2.25 to 2.5 px to the last observed bar, then 1.5 px dash 6/4, never past apex or expiry | stored geometry | ADVENTHTL, SBIN
+C-07 | Are upper and lower contacts told apart without colour? | two-rail shape | upper contacts are circles, lower ones squares; hollow, numbered | stored contacts | AEGISVOPAK channel
+C-08 | Do bands stay behind candles, light and unstacked? | bands on | interior 6 to 9 percent, 1 px edges, drawn below the candles | the brief | ADVENTHTL daily
+C-09 | Are waves lighter than the selected shape? | Combined | wave path 1.5 px or less, markers unfilled or smaller than before; labels kept | the brief | SBIN daily
+C-10 | Are events written in words with a date? | event selected | arrow, date and "Closed above", "Closed below" or "Break failed" | stored events | ADVENTHTL, SBIN line, 20MICRONS
+C-11 | Is a failed shape kept out of the way? | weekly SBIN | failed double bottom is not drawn by default, listed as history with its date, can be opened | stored status | #/s/SBIN?v=W
+C-12 | Does an exported image use the same colours? | export | the PNG holds the token colour and no hidden layer | token table | SBIN export
+C-13 | Is a two-point line called tentative? | line with two contacts | dotted stroke and the word Tentative | rule in the brief | synthetic episode
+C-14 | Is a curve described by how it was made? | cup | measured fit named as such, or marked schematic; no curve drawn past the last sample | stored curve | AEGISVOPAK cup
+H-01 | What does a new visitor see first on Technicals? | empty profile | Combined, clean: wave path, one shape, nearest bands, latest close; no fib, swings, EMA or level tags | the brief | #/s/SBIN fresh
+H-02 | Is a saved choice kept? | saved Waves only, or saved chart overlays only | the saved view opens; stored settings unchanged after the visit | preference fixtures | profiles
+H-03 | Is Structure only quiet? | Structure only | candles, volume, one shape, nearest bands, its event; EMAs off, can be switched on there without changing the other views | the brief | SBIN
+H-04 | Is Waves only as before? | Waves only on a desktop | same wave path, labels, levels and overlays as the old copy | baseline items | SBIN, TCS
+H-05 | Does a Radar link land on the chart? | link from Radar | chart top below the sticky bars and inside the first screen without scrolling by hand | measured bounds | AEGISVOPAK links, both sizes
+H-06 | Does a link leave the saved choice alone? | saved Waves only, then link | stored setting identical after the link; next stock opens Waves only | localStorage | AEGISVOPAK then TCS
+H-07 | What if the linked shape is gone? | unknown id | a clear sentence; no other shape is selected in its place | the brief | sx=doesnotexist
+H-08 | Does Back restore the Radar? | filtered, sorted, scrolled Radar | same filters, sort, rows shown and scroll position | state before | radar to chart to back
+H-09 | Is only the linked shape drawn? | Radar link | the cup's breakout is not drawn on the channel's chart; the cup link shows its full arc and break | stored ids | AEGISVOPAK
+H-10 | Are the axis tags readable on a phone? | 390 by 844 | at most the current price and one focused level; the rest in a strip with full values; price pane wider than before | baseline 286 px pane | SBIN phone
+H-11 | Do Fit setup, Reset and Fullscreen work? | chart | Fit shows all contacts and the event bar; Reset returns the default range; Fullscreen fills the screen | measured range | SBIN, AEGISVOPAK
+H-12 | Are other events separate from the selected one? | SBIN daily | selected shape, its event, and other events listed with their own date, level and volume; no volume borrowed | stored events | SBIN daily
+H-13 | Is "Together" explained? | each stock | Aligned, Mixed with a stated reason, or Incomplete with what is missing | stored horizons | SBIN, AEGISVOPAK, ADVENTHTL
+H-14 | Are repeats collapsed? | SBIN, Show more shapes | no two labels for one event; several on one day are counted; "1 contact" | stored events | SBIN daily
+H-15 | Is the wave verdict separate from the chart shape? | ADVENTHTL | a named "Chart structure" observation next to the wave evidence; the verdict itself unchanged | old copy | ADVENTHTL
+H-16 | Does a scale change keep the selection and bend lines correctly? | log and linear | a straight fit is drawn point by point on a log axis; same id stays selected | stored equation | SBIN daily and monthly
+H-17 | Is the analysis date shown apart from any quote? | chart | "Analysis to the close of" with its date for each chart | candles | all
+M-01 | Is the distance measured to the trigger, not the line? | pending and cleared | trigger = line plus or minus buffer on the tick; pending 100(T/C-1); cleared 100d(C/T-1) | formula in the brief, separate code | SBIN, ADVENTHTL, AEGISVOPAK
+M-02 | Do the control cases hold? | L 100, B 2 | up: C=100 +2.00%; C=101, H=104 wick; C=102 not beyond; C=103 0.98% beyond. Down: T=98, C=97 1.02%. Band 98 to 102, C=100 zero | arithmetic | synthetic
+M-03 | Do missing inputs stay missing? | no close, no buffer, zero volume base | no zero, NaN or Infinity; "Unavailable" | the brief | synthetic
+M-04 | Do later candles change earlier evidence? | prefixes, violent candles appended | ids, geometry, events and dates unchanged | replay | frozen SBIN, ADVENTHTL, AEGISVOPAK
+M-05 | Is ADVENTHTL's break written correctly? | 28 Dec snapshot | "Closed 0.51% below trigger" 114.51; line 115.13; never "to trigger +1.06%" | hand arithmetic | ADVENTHTL daily
+M-06 | Is SBIN's line written correctly? | 28 Dec snapshot | "Closed 0.14% above trigger" 1,100.30; volume 0.65 times, not an expansion | hand arithmetic | SBIN daily line
+M-07 | Is price inside a band said as such? | ADVENTHTL | "Inside band", distance 0, edges given | hand arithmetic | ADVENTHTL daily
+M-08 | Is the event kept apart from today? | after a break | event close, event trigger and event date stated; today's level separate | stored event | SBIN, ADVENTHTL, 20MICRONS
+M-09 | Do Radar, chart and CSV agree? | same id | same trigger and percentage in table, filter, CSV and chart | cross-check | SBIN, ADVENTHTL, AEGISVOPAK
+RA-01 | Is the first Radar page quiet? | no saved view | one row for a stock and chart, fresh close breaks first, others can be opened; hidden count stated | recount from the raw rows | #/patterns
+RA-02 | Do the quick views count correctly? | each view | fresh breaks, near a trigger, held retests, failed breaks, all shapes equal an independent recount | separate code on raw rows | #/patterns
+RA-03 | Is every shape still reachable? | All shapes | total equals the file (14,611 on 2,586 stocks in this snapshot) | raw rows | #/patterns
+RA-04 | Is the random-chart note right? | Radar and chart | 220 of 240 random charts, described as how common shapes are, not as an error rate | study constants | #/patterns
+RA-05 | Do filters, chips, sort and export agree? | combined filters | table, count and CSV hold the same ids; export says what it holds | separate code | #/patterns
+RA-06 | Are saved Radar views kept? | old saved view | its filters and sort still apply | preference fixture | #/patterns
+RA-07 | Is missing sector data named? | Radar | "Not collected" instead of blank; joined when the list has it | universe file | #/patterns
+P-01 | What does the first Accuracy screen count? | first visit | tab Accuracy; new bullish signals named with dates; question, percentage, fraction, open and no-level counts | raw ledger | #/performance
+P-02 | Do the outcome buckets add up? | snapshot | 157 + 457 + 907 + 155 = 1,676 on 1,275 stocks; 157 of 614 = 25.6% | separate code on raw ledger | #/performance
+P-03 | Are all-origin results reproducible? | snapshot | 446 + 685 = 1,131; + 2,249 = 3,380; + 567 = 3,947 = 2,464 + 1,435 + 48; core 263 of 575 | separate code | Advanced
+P-04 | Does each count open exactly its signals? | headline and rows | listed ids equal the ids behind the number; Back returns to the same state | id sets | drill-through and CSV
+P-05 | Is company size taken from the signal day? | default | recorded values with an Unknown row; today's size only when asked for, marked as an estimate with its count | raw ledger | size table
+P-06 | Are group edges stated and right? | size and traded value | numeric ranges with inclusive and exclusive ends; 500, 1,000 Cr and 1 Cr a day fall in the upper group | arithmetic | synthetic and table
+P-07 | Do rows add up to the headline? | every breakdown | sum of rows with Unknown equals the headline counts | separate code | four breakdowns, both engines
+P-08 | Do controls change everything they claim? | origin, direction, flagged, filters | headline, bar, table, drill and export move together; paper books do not | separate code | Accuracy
+P-09 | Is more than 10% strict? | 9.999, 10.000, 10.001 | only 10.001 passes | arithmetic | synthetic
+P-10 | Is a small or empty group honest? | 0, 19, 20 decided | "No decided signals yet", "not quoted", then a percentage | existing rule of 20 | synthetic and table
+P-11 | Are the three questions apart? | Performance | target first; up after a day, week, month with matured and pending; simulated crore only in Paper portfolios | raw ledger | tabs
+P-12 | Are the paper books right? | Top 10, 25, 50 | start, value, net, fall, holdings and closed equal an independent account from the stored fills | separate code | Paper portfolios
+P-13 | Is a short record said to be short? | snapshot | "1 trading day recorded. Too early to judge."; 60 days and 100 closed kept | stored books | Paper portfolios
+P-14 | Is Signal history readable? | no saved columns | date, stock, setup, direction, reference price, target, invalidation, last price, outcome, return; chooser and export kept | the brief | Signal history
+P-15 | Is every old section still there? | Advanced | all old panels present under a plain question; All on one page available | list of old ids | Advanced
+P-16 | Do old links and saved views work? | saved pfView of each kind | opens the tab that now holds that content | fixtures | #/performance
+P-17 | Are 1,376 studied and 1,349 filled kept out of the headline? | snapshot | shown only in the exit section | exit file | Advanced
+V-01 | Were all required screens captured? | two sizes, five theme states | before and after pictures exist for each | files | capture run
+V-02 | Is the newest candle clear and nothing overlapping? | after pictures | no label over the last bar, no two labels crossing, nothing clipped at the axis | drawn label boxes | SBIN, ADVENTHTL, AEGISVOPAK
+V-03 | Is the answer above the fold on a phone? | 390 by 844 | percentage, fraction, open and no-level counts and the warning end above 844; first rows within one short scroll; at 1280 by 720 the breakdown begins above 720 | measured bounds | #/performance
+V-04 | Can it be used by keyboard and touch? | keyboard only, touch | tabs, rows, menus and shapes reachable; Escape closes; targets 44 px on phones | measured | chart, Radar, Performance
+V-05 | Do other widths hold? | 320, 768, 1440, landscape, 200 percent | no sideways page scroll, controls visible | measured | three pages
+V-06 | Is the text alternative complete? | accessibility tree | chart identity, shape, status, trigger and event readable as text | tree only, no screen reader | chart
+V-07 | Can a first-time reader answer the six questions from the page? | visible text only | each answer found in visible text on the opening screen of its page | visible text | chart, Accuracy
+G-01 | Does search open the right stock? | pointer and Enter, during refresh | SBIN page, heading and series; the click never lands on the menu below | URL and heading | three pages
+G-02 | Do anchors stay on their candles? | zoom, pan, resize, scale | at least three contacts within 2 px | raw dated prices | SBIN, AEGISVOPAK
+G-03 | Can a slow answer overwrite a newer page? | slow first stock, quick second | the last chosen stock stays, with its own shapes | server delay | SBIN then TITAN
+G-04 | Does an unfinished week or month leak in? | weekly, monthly | last bar used is the last completed one | calendar | SBIN
+G-05 | Do quotes leave settled results alone? | quote refresh | geometry and outcomes identical | ids and points | SBIN
+R-01 | Do all earlier tests pass? | candidate | unit tests and browser suites pass | test runners | npm run verify
+R-02 | Do other pages stay the same? | frozen data | text and exports of the other pages identical in the old and the new copy | old copy | 15 routes
+R-03 | Are published files and rules untouched? | diff | no change to wave engine, ranks, signals, ledger, exits, scheduled jobs | git diff | repository
+R-04 | Are speed and requests no worse? | three runs each | medians reported; no added polling | timings | four pages
+R-05 | Does missing data stay honest? | blocked quotes, failed files, no history, no shape | words, no stuck loader, no invented value, no page error | server faults | several
+R-06 | Can it be switched off? | clarity off | old chart, Radar and Performance return with settings and data intact; then on again | old copy | switch
+R-07 | Is the diff clean? | candidate | no secrets, private data, test code in public or unrelated edits | git diff | repository
+B-01 | Is there a second browser? | Firefox or WebKit installed | same key journeys | installed browsers | container
+B-02 | Has a person outside this work reviewed it? | independent reviewer | review record | none | none
+B-03 | Is provider data live here? | network access from the test machine | live candles | network policy | none
