@@ -31,7 +31,7 @@ const CODE = { 'no-fill': 'NF', 'not-run': 'NR', open: 'O', stopped: 'S', target
 // One ledger record against its stock's daily candles. bars: [{ d, o, h, l, c }] ascending. Returns the linked research row.
 export function studyRecord(r, bars, rules = EXIT_RULES) {
   const row = { id: `${r.s}|${r.d}|${r.k}`, s: r.s, d: r.d, k: r.k, tf: r.tf || null, cf: r.cf || null, mc: r.mc ?? null, adv: r.adv ?? null, ref: r.p, inv: r.inv ?? null, t1: r.t1 ?? null, ledger: r.o || null,
-    sc: r.sc ?? null, m: r.m || null, w: r.w || null, pf: r.pf || null, s2: r.s2 ?? null };
+    sc: r.sc ?? null, m: r.m || null, w: r.w || null, pf: r.pf || null, s2: r.s2 ?? null, sec: r.sec || null, rg: r.rg || null };
   if (r.lq || r.inv == null || r.t1 == null) { row.x = 'no-levels'; return row; }
   if (!bars || !bars.length) { row.x = 'no-candles'; return row; }
   const idx = bars.findIndex((b) => b.d === r.d);

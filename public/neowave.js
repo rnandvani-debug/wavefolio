@@ -640,22 +640,22 @@
     }
     p.check = chk;
     // confidence: a transparent heuristic, not a probability
-    let sc = 2; const why = [];
+    let sc = 2; const why = [], tl = [['Every count starts here', 2]]; // tl: the same arithmetic written down step by step, for display
     const gl = p.rules.filter((x) => x.kind === 'guideline' && x.ok === false).length;
-    if (gl) { sc -= 1; why.push(`${gl} guideline${gl > 1 ? 's' : ''} not met`); } else why.push('all hard rules and guidelines met');
-    if (p.confirm === 'confirmed') { sc += 1; why.push('post-pattern confirmation seen'); }
-    if (p.confirm === 'unconfirmed') { sc -= 1; why.push('not yet confirmed by price'); }
-    if (p.confirm === 'expired') { sc -= 1; why.push('the confirmation window passed without confirmation'); }
-    if (p.rules.some((x) => x.kind === 'confirmation' && x.ok === false)) { sc -= 1; why.push('confirmation did not arrive inside the allowed time window'); }
-    if (['TRI', 'DIA', 'W2'].includes(T)) { sc -= 1; why.push(T === 'W2' ? 'only two swings to judge from' : 'pattern type is often mis-detected by algorithms'); }
-    if (alts.some((a) => a.dir && d && a.dir !== d)) { sc -= 1; why.push('an alternate count points the other way'); }
-    if (!chk.ok) { sc -= 1; why.push('levels failed the order check'); }
-    if (p.done) { sc = 0; why.push('pattern has already played out'); }
+    if (gl) { sc -= 1; why.push(`${gl} guideline${gl > 1 ? 's' : ''} not met`); tl.push([`${gl} guideline${gl > 1 ? 's' : ''} not met`, -1]); } else why.push('all hard rules and guidelines met');
+    if (p.confirm === 'confirmed') { sc += 1; why.push('post-pattern confirmation seen'); tl.push(['post-pattern confirmation seen', 1]); }
+    if (p.confirm === 'unconfirmed') { sc -= 1; why.push('not yet confirmed by price'); tl.push(['not yet confirmed by price', -1]); }
+    if (p.confirm === 'expired') { sc -= 1; why.push('the confirmation window passed without confirmation'); tl.push(['the confirmation window passed without confirmation', -1]); }
+    if (p.rules.some((x) => x.kind === 'confirmation' && x.ok === false)) { sc -= 1; why.push('confirmation did not arrive inside the allowed time window'); tl.push(['confirmation did not arrive inside the allowed time window', -1]); }
+    if (['TRI', 'DIA', 'W2'].includes(T)) { sc -= 1; why.push(T === 'W2' ? 'only two swings to judge from' : 'pattern type is often mis-detected by algorithms'); tl.push([T === 'W2' ? 'only two swings to judge from' : 'pattern type is often mis-detected by algorithms', -1]); }
+    if (alts.some((a) => a.dir && d && a.dir !== d)) { sc -= 1; why.push('an alternate count points the other way'); tl.push(['an alternate count points the other way', -1]); }
+    if (!chk.ok) { sc -= 1; why.push('levels failed the order check'); tl.push(['levels failed the order check', -1]); }
+    if (p.done) { sc = 0; why.push('pattern has already played out'); tl.push(['pattern has already played out', 'set to 0']); }
     // leg-by-leg evidence, and the short-leg guard: a leg of 1 to 4 intervals that is also under one third of its neighbour's
     // duration is not good evidence of a same-degree wave (similarity and balance), so such a count can never rate above Low
     const LI = legInfo(p, b, interval); p.legsInfo = LI.rows; p.shortLegs = LI.short; p.balance = LI.bal; p.weakLeg = LI.weak;
-    if (LI.weak) { sc = Math.min(sc, 1); why.push(`${LI.weak.text}, so it may belong to a smaller degree`); }
-    p.confidence = sc >= 3 ? 'High' : sc >= 2 ? 'Medium' : 'Low'; p.confidenceWhy = why;
+    if (LI.weak) { tl.push([`${LI.weak.text}: capped at Low`, sc > 1 ? 'capped at 1' : 0]); sc = Math.min(sc, 1); why.push(`${LI.weak.text}, so it may belong to a smaller degree`); }
+    p.confidence = sc >= 3 ? 'High' : sc >= 2 ? 'Medium' : 'Low'; p.confidenceWhy = why; p.confidenceTally = { steps: tl, total: sc, bands: '3 or more High, 2 Medium, 1 or less Low' };
     // next decision point
     const up = d === 1, side = up ? 'above' : 'below', other = up ? 'below' : 'above';
     p.next = p.done ? 'Wait for a new pattern to form.'

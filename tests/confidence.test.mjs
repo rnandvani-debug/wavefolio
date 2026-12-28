@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { tally, byGrade, byScore, wilson, challengerScore, challengerStatus, scoreTrace, CONF_RULES } from '../public/confidence.mjs';
+await import('../public/score.js'); const S = globalThis.WFScore, near = (a, b, e = 1e-3) => assert.ok(Math.abs(a - b) <= e, `${a} is not ${b}`);
+const r = (o) => ({ s: 'A', d: '2030-01-01', sd: 1, t1: 2, inv: 1, ...o });
+test('grades keep unknown apart, and every signal lands in one cell', () => { const rows = [r({ cf: 'H', o: 'T' }), r({ cf: 'L', o: 'I', s: 'B' }), r({ cf: 'L' }), r({}), r({ cf: 'M', t1: null })], g = byGrade(rows); assert.deepEqual(g.map((x) => [x.grade, x.signals]), [['High', 1], ['Medium', 1], ['Low', 2], ['Not recorded', 1]]); assert.equal(g[2].open, 1); assert.equal(g[1].withLevels, 0); assert.equal(g.reduce((m, x) => m + x.signals, 0), rows.length);
+  assert.equal(byGrade(rows, 'dir').reduce((m, x) => m + x.signals, 0), rows.length); assert.equal(byScore([r({ sc: 40 }), r({ sc: 39 }), r({ sc: 100 }), r({})]).map((x) => x.signals).join(), '1,1,0,0,1,1'); });
+test('range: 5 of 10 gives 23.7% to 76.3% (published Wilson value)', () => { const w = wilson(5, 10); near(w[0], 0.2366); near(w[1], 0.7634); assert.equal(wilson(0, 0), null); });
+test('a small group is never judged', () => { assert.equal(tally(Array.from({ length: 40 }, () => r({ o: 'T' }))).judged, false); });
+test('the challenger is declared, unused, and looks only at later signals', () => { assert.equal(challengerScore(80, 'L'), 54); assert.equal(challengerScore(80, 'M'), 80); assert.equal(challengerScore(30, 'L'), 30); assert.deepEqual(challengerStatus([r({ sc: 1, d: '2026-12-28', o: 'T' }), r({ sc: 1, d: '2026-12-29', o: 'T' })]), { signals: 1, dates: 1, resolved: 1, ready: false }); assert.ok(CONF_RULES.challenger.from > '2026-12-28'); });
+test('a high score can carry low confidence: confidence is at most 20 points', () => { const w = { d: 1, cf: 'L', c: 'BUY', inv: 90, t1: 140 }, x = S.setup({ v: { c: 'CONF' }, wd: w, ww: w, wm: w, p: 100, q: 90, adv: 80 }); assert.equal(x.t, 25 + 4 + 15 + 15 + 14 + 10); const t = scoreTrace(x); assert.equal(t.raw, x.t); assert.equal(t.lostToConfidence, 16);
+  const b = { d: -1, cf: 'H', c: 'W3', inv: 110, t1: 60 }, y = S.setup({ v: { c: 'BEAR' }, wd: b, ww: b, wm: b, p: 100, q: 90, adv: 80 }); assert.equal(y.t, 94); assert.equal(scoreTrace(y).ceiling, 94); });

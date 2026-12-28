@@ -13,9 +13,12 @@
     if (!ok(v)) return '—';
     return (+v).toLocaleString('en-IN', Math.abs(v) >= 100000 ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
-  // Scheduled NSE cash session by the clock only (9:15 AM to 3:30 PM IST, Monday to Friday). It does not know holidays:
-  // whether a session is really running is judged from the quotes themselves (see session()).
-  const clockOpen = (now) => { const d = new Date(now + IST).getUTCDay(), m = istMin(now); return d >= 1 && d <= 5 && m >= 555 && m < 930; };
+  // Scheduled NSE cash session: 9:15 AM to 3:30 PM IST on a session day of the exchange calendar (calendar.js). For a year whose
+  // holiday circular is not loaded the calendar falls back to Monday to Friday. Whether a session is really running is still judged
+  // from the quotes themselves (see session()).
+  const CAL = () => root.WFCal || null;
+  const isSessionDay = (iso) => { const C = CAL(); if (C) return C.isSession(iso); const d = new Date(iso + 'T00:00:00Z').getUTCDay(); return d >= 1 && d <= 5; };
+  const clockOpen = (now) => { const m = istMin(now); return m >= 555 && m < 930 && isSessionDay(istDay(now)); };
   const RECENT = 3 * 60e3, DELAYED = 20 * 60e3;
   // Feed mode of one quote, from ITS OWN last-trade time (the provider's time, not the time we asked).
   // "Real-time" is never claimed: the site has no entitlement that would allow it.
@@ -38,7 +41,7 @@
     const sched = clockOpen(now);
     const k = !sched ? 'closed' : !n ? 'unknown' : today ? 'open' : (istMin(now) >= 575 ? 'no-trades' : 'unknown');
     return { k, scheduled: sched, newest, today, n,
-      text: k === 'open' ? 'NSE session running' : k === 'no-trades' ? 'No trades seen today (exchange holiday or feed outage)' : k === 'unknown' ? 'NSE session scheduled' : 'NSE closed' };
+      text: k === 'open' ? 'NSE session running' : k === 'no-trades' ? 'No trades seen today (unscheduled closure or feed outage)' : k === 'unknown' ? 'NSE session scheduled' : 'NSE closed' + (() => { const C = CAL(), h = C && C.holiday(istDay(now)); return h ? ' (holiday: ' + h + ')' : ''; })() };
   }
   // Merge a batch of quotes into the held map. A quote is accepted only if its own trade time is not older than the one
   // already held, so a slow, out-of-order answer can never put an older price back on screen. Returns what changed.
@@ -68,19 +71,20 @@
   // quote and the published close differ by a large factor: in that case nothing is compared.
   const comparable = (q, close) => ok(close) && q && ok(q.p) && close > 0 && Math.abs(q.p / close - 1) < 0.35;
   // State of the DAILY research (lists, counts, ranks), as opposed to the changing quote. Pure: cutoff = close date the list uses,
-  // built = when the build actually ran. The refresh is attempted at 3:45 PM IST on weekdays; exchange holidays are not known here,
-  // so a list that is one weekday behind is reported as "behind or holiday", never as current.
+  // built = when the build actually ran. The refresh is attempted at 3:45 PM IST on weekdays; a refresh is not a session, so lag is
+  // counted in exchange sessions (calendar.js). In a year without a loaded holiday circular a one-day lag may still be a holiday.
   function research(cutoff, built, now) {
     if (!cutoff) return { k: 'unknown', label: 'Research date unavailable', cls: 'neutral' };
-    const dayN = (iso) => Math.floor(Date.parse(iso + 'T00:00:00Z') / 864e5), wd = (n) => (((n + 4) % 7) + 7) % 7; // 0 = Sunday
-    const prevW = (n) => { do n--; while (wd(n) === 0 || wd(n) === 6); return n; };
-    const today = Math.floor((now + IST) / 864e5), mins = istMin(now), isW = wd(today) >= 1 && wd(today) <= 5, c = dayN(cutoff);
-    const due = isW && mins >= 15 * 60 + 45 ? today : prevW(today); // the session whose close the list should carry by now
-    const lag = (() => { let n = due, k = 0; while (n > c && k < 400) { n = prevW(n); k++; } return k; })();
-    if (c >= due) return { k: 'settled', label: 'Research settled on the ' + cutoff + ' close', cls: 'neutral', lag: 0 };
-    if (isW && c === prevW(today) && mins >= 15 * 60 + 45 && mins < 16 * 60 + 45) return { k: 'refreshing', label: 'Today\'s refresh is due; research still on the ' + cutoff + ' close', cls: 'warn', lag };
-    if (lag === 1) return { k: 'behind', label: 'Research is one session behind (' + cutoff + '): a holiday or a missed refresh', cls: 'warn', lag };
-    return { k: 'stale', label: 'Research is stale: ' + lag + ' sessions behind (' + cutoff + ')', cls: 'bear', lag };
+    const D = 864e5, iso = (n) => new Date(n * D).toISOString().slice(0, 10), C = CAL();
+    const prevS = (d) => { let n = Math.floor(Date.parse(d + 'T00:00:00Z') / D); do n--; while (!isSessionDay(iso(n))); return iso(n); };
+    const today = istDay(now), mins = istMin(now), isS = isSessionDay(today);
+    const due = isS && mins >= 15 * 60 + 45 ? today : prevS(today); // the session whose close the list should carry by now
+    let lag = 0; for (let d = due; d > cutoff && lag < 400; d = prevS(d)) lag++;
+    const known = !!C && C.known(today) && C.known(cutoff);
+    if (cutoff >= due) return { k: 'settled', label: 'Research settled on the ' + cutoff + ' close', cls: 'neutral', lag: 0, due };
+    if (isS && cutoff === prevS(today) && mins >= 15 * 60 + 45 && mins < 16 * 60 + 45) return { k: 'refreshing', label: 'Today\'s refresh is due; research still on the ' + cutoff + ' close', cls: 'warn', lag, due };
+    if (lag === 1) return { k: 'behind', label: 'Research is one session behind (' + cutoff + ')' + (known ? ': the ' + due + ' close is missing' : ': a holiday or a missed refresh'), cls: 'warn', lag, due };
+    return { k: 'stale', label: 'Research is stale: ' + lag + ' sessions behind (' + cutoff + ')', cls: 'bear', lag, due };
   }
-  root.WFQuote = { px, mode, session, merge, dist, touched, comparable, clockOpen, istDay, istMin, clock, research, RECENT, DELAYED };
+  root.WFQuote = { px, mode, session, merge, dist, touched, comparable, clockOpen, isSessionDay, istDay, istMin, clock, research, RECENT, DELAYED };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -84,3 +84,4 @@ test('chip text', () => {
   assert.equal(core.describe(F.r21, C('r21', { op: 'gt', a: '10' })), '1 month return > 10%');
   assert.equal(core.describe(F.dir, C('dir', { vals: ['-1'] })), 'Signal direction: Bearish');
 });
+test('one unit per heading', () => { const u = CF.unitFor; for (const [l, x] of [['Close ₹', '₹'], ['Day % (close)', '%'], ['Base wk', 'weeks'], ['MCap ₹Cr', '₹ Cr'], ['Traded ₹Cr/day', '₹ Cr/day'], ['Traded ₹Cr', '₹ Cr/day'], ['Est. notional, 1 lot ₹', '₹']]) assert.equal(u(l, x), '', l); assert.equal(u('MCap', '₹ Cr'), '₹ Cr'); assert.equal(u('Day', '%'), '%'); assert.equal(u('Stock', undefined), ''); });

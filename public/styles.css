@@ -1,5 +1,5 @@
 :root {
-  --bg: #0b1120; --panel: #111a2e; --panel2: #16213a; --line: #24314d; --text: #e2e8f0; --muted: #8b9ab8; --dim: #5b6b8c;
+  --bg: #0b1120; --panel: #111a2e; --panel2: #16213a; --line: #24314d; --text: #e2e8f0; --muted: #8b9ab8; --dim: #7f8fb0;
   --buy: #22c55e; --bull: #4ade80; --bear: #f87171; --watch: #fbbf24; --neutral: #94a3b8; --accent: #22d3ee;
   --hdr: rgba(11,17,32,.92); --deep: #0a101e; --grid: rgba(36,49,77,.45); --ink: #e2e8f0; --shadow: rgba(0,0,0,.45);
   --p-red: #fecaca; --p-amber: #fde68a; --p-slate: #cbd5e1; --p-violet: #c4b5fd; --p-cyan: #67e8f9; --p-yellow: #fcd34d;
@@ -403,7 +403,7 @@ dl { margin: 0; } dt, dd { margin: 0; }
 .srcs p { margin: 2px 0 8px; }
 .checks.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 16px; }
 .sc-note { font-size: 12px; color: var(--muted); }
-@media (max-width: 1280px) { .fd-table { display: none; } .fd-cards { display: grid; } }
+.fd-m-cards .fd-table { display: none; } .fd-m-cards .fd-cards { display: grid; }
 
 /* ===== motion ===== */
 #app.enter { animation: pagein .22s ease-out; }
@@ -738,14 +738,14 @@ tr.cohr { cursor: pointer; } tr.cohr:hover td, tr.cohr:focus-visible td { backgr
 
 /* ---------- colour themes: Midnight is the default above. System follows the device setting (resolved in theme.js). ---------- */
 :root[data-theme="daylight"] {
-  --bg: #f4f6fa; --panel: #ffffff; --panel2: #eef2f7; --line: #d5dce8; --text: #0f172a; --muted: #475569; --dim: #64748b;
-  --buy: #15803d; --bull: #15803d; --bear: #b91c1c; --watch: #a16207; --neutral: #475569; --accent: #0e7490;
+  --bg: #f4f6fa; --panel: #ffffff; --panel2: #eef2f7; --line: #d5dce8; --text: #0f172a; --muted: #475569; --dim: #566579;
+  --buy: #14713a; --bull: #14713a; --bear: #b91c1c; --watch: #8f5606; --neutral: #475569; --accent: #0e7490;
   --hdr: rgba(255,255,255,.94); --deep: #e9edf4; --grid: rgba(100,116,139,.22); --ink: #0f172a; --shadow: rgba(15,23,42,.16);
   --p-red: #991b1b; --p-amber: #854d0e; --p-slate: #334155; --p-violet: #5b21b6; --p-cyan: #155e75; --p-yellow: #854d0e;
   color-scheme: light;
 }
 :root[data-theme="paper"] {
-  --bg: #f6f1e7; --panel: #fbf8f1; --panel2: #efe8d9; --line: #d9cfba; --text: #2a2418; --muted: #5f5544; --dim: #7d725f;
+  --bg: #f6f1e7; --panel: #fbf8f1; --panel2: #efe8d9; --line: #d9cfba; --text: #2a2418; --muted: #5f5544; --dim: #6a604e;
   --buy: #2f6b3a; --bull: #2f6b3a; --bear: #a63a2b; --watch: #8a5a12; --neutral: #5f5544; --accent: #1f5f7a;
   --hdr: rgba(246,241,231,.95); --deep: #ece4d3; --grid: rgba(125,114,95,.24); --ink: #2a2418; --shadow: rgba(42,36,24,.16);
   --p-red: #8c2f22; --p-amber: #7a4e0e; --p-slate: #453c2d; --p-violet: #54377a; --p-cyan: #1f5f7a; --p-yellow: #7a4e0e;
@@ -965,3 +965,24 @@ main:has(.tp-table), main:has(.vc-table), main:has(.em-table), main:has(.idx-tab
 #app { min-height: 100vh; }
 /* the status text arrives after the first paint: give it its own row, with room for the lines it needs, so the bar does not re-wrap and move the page */
 @media (min-width: 761px) and (max-width: 1799px) { .statusbar #mkt { flex: 1 1 100%; min-height: 36px; } }
+
+/* 28 Dec corrective release: Screener table fits its box under 1600 px; the full company name and the full status are shown on their own lines */
+@media (min-width: 1000px) and (max-width: 1599px) {
+  #twrap table.scr td, #twrap table.scr th { padding-left: 8px; padding-right: 8px; }
+  #twrap table.scr td.fx .nm { display: block; max-width: 190px; margin: 2px 0 0 26px; white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.3; overflow-wrap: anywhere; }
+  #twrap table.scr td .badge { white-space: normal; max-width: 172px; line-height: 1.3; text-align: left; }
+}
+/* a table wider than its box: it scrolls inside the box, says so, and takes the keyboard */
+.tw-cue { display: none; font-size: 11.5px; color: var(--muted); margin: 0 0 6px; text-align: right; }
+.tw-cue.on { display: block; }
+.tablewrap.wide { box-shadow: inset -14px 0 12px -12px color-mix(in srgb, var(--text) 28%, transparent); }
+.tablewrap.wide:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (min-width: 1000px) and (max-width: 1599px) { #twrap .cf-sort { white-space: normal; text-align: inherit; line-height: 1.25; max-width: 92px; } }
+.psz select { width: 100%; min-width: 0; background: var(--panel2); border: 1px solid var(--line); color: inherit; border-radius: 8px; padding: 7px 8px; font-size: 14px; }
+#ps-exitrow, #sx .psz { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } .psz label[hidden] { display: none; }
+@media (min-width: 1000px) and (max-width: 1599px) { .fd-table table.scr td, .fd-table table.scr th { padding-left: 7px; padding-right: 7px; } .fd-table td.fx .nm { white-space: normal !important; overflow: visible !important; max-width: 170px !important; display: block !important; line-height: 1.3; } }
+.fbar2 + .fv { display: inline-block; margin: 0 0 10px; } .fv .cf-colp input[type=text] { min-height: 32px; }
+.oldv{display:inline-block;max-width:100%;vertical-align:top}.oldv-d{display:block;font-size:11px;line-height:1.3;color:var(--muted);white-space:normal}
+:root[data-theme="daylight"] .tag-warn,:root[data-theme="paper"] .tag-warn{color:var(--p-amber)}
+#pf-books select{margin:0 0 6px}
+:root:not([data-theme]) .cf-High,:root:not([data-theme]) .qs.q3{color:color-mix(in srgb,var(--buy) 85%,var(--text))}

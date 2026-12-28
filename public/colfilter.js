@@ -212,9 +212,15 @@
     show(el, trigger, true);
   }
   // Header cell: label button cycles the sort (ascending, descending, off); the funnel only opens the menu.
+  // one unit per heading: nothing is added when the label already carries it ("Close ₹", "Day % (close)", "Base wk")
+  function unitFor(label, unit) {
+    if (!unit) return ''; const n = (x) => String(x).toLowerCase().replace(/\s+/g, ''), l = n(label), u = n(unit);
+    if (l.includes(u) || (u === 'weeks' && /\bwks?\b|week/i.test(label)) || (u === 'months' && /\bmo\b|month/i.test(label)) || (u === '₹cr/day' && l.includes('₹cr'))) return '';
+    return unit;
+  }
   function th(cfg, key, label, o) {
     o = o || {}; const f = cfg.fields[key], on = !!cfg.state[key], s = cfg.sort && cfg.sort.key === key ? (cfg.sort.asc ? 'ascending' : 'descending') : 'none';
-    return `<th scope="col" class="cf-th ${o.num ? 'n' : ''} ${o.fx ? 'fx' : ''}" aria-sort="${s}"><span class="cf-thi"><button type="button" class="cf-sort" data-sort="${key}" title="Sort by ${esc(label)}">${esc(label)}${f && f.unit ? ` <small>${esc(f.unit)}</small>` : ''}${s === 'ascending' ? ICON.up : s === 'descending' ? ICON.down : ''}</button>${f ? `<button type="button" class="cf-fun ${on ? 'on' : ''}" data-fun="${key}" aria-haspopup="dialog" aria-expanded="false" aria-label="${on ? 'Edit filter: ' + esc(core.describe(f, cfg.state[key])) : 'Filter ' + esc(f.label)}">${on ? ICON.funnelOn : ICON.funnel}</button>` : ''}</span></th>`;
+    return `<th scope="col" class="cf-th ${o.num ? 'n' : ''} ${o.fx ? 'fx' : ''}" aria-sort="${s}"><span class="cf-thi"><button type="button" class="cf-sort" data-sort="${key}" title="Sort by ${esc(label)}">${esc(label)}${f && unitFor(label, f.unit) ? ` <small>${esc(unitFor(label, f.unit))}</small>` : ''}${s === 'ascending' ? ICON.up : s === 'descending' ? ICON.down : ''}</button>${f ? `<button type="button" class="cf-fun ${on ? 'on' : ''}" data-fun="${key}" aria-haspopup="dialog" aria-expanded="false" aria-label="${on ? 'Edit filter: ' + esc(core.describe(f, cfg.state[key])) : 'Filter ' + esc(f.label)}">${on ? ICON.funnelOn : ICON.funnel}</button>` : ''}</span></th>`;
   }
   function chips(cfg, max) {
     const keys = Object.keys(cfg.state).filter((k) => cfg.state[k] && cfg.fields[k]); if (!keys.length) return '';
@@ -233,6 +239,6 @@
       else if (b.dataset.clearall != null) { Object.keys(cfg.state).forEach((k) => delete cfg.state[k]); cfg.onChange(); }
     });
   }
-  const api = { core, th, chips, bind, drawer, editor, close, ICON };
+  const api = { core, unitFor, th, chips, bind, drawer, editor, close, ICON };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.CF = api;
 })(typeof window !== 'undefined' ? window : globalThis);

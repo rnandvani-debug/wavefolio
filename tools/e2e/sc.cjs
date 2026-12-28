@@ -45,7 +45,7 @@ const SIZES = [[1280, 800, 'midnight'], [390, 844, 'daylight'], [1440, 900, 'pap
     const e3 = elig.filter((x) => x.mc >= 20000 && x.pe <= 30 && x.ww && x.ww.dr === 'bullish').length;
     ck(T + 'old saved filter still means the same', (await num()) === e3, (await num()) + ' vs ' + e3);
     const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#csv')]); const csv = fs.readFileSync(await dl.path(), 'utf8');
-    ck(T + 'CSV context and all matching rows', /Market cap ≥ 20,000 ₹ Cr/.test(csv) && /PE ≤ 30/.test(csv) && /Price basis/.test(csv) && csv.trim().split("\n").length === e3 + 17, csv.trim().split('\n').length + ' lines for ' + e3);
+    ck(T + 'CSV context and all matching rows', /Market cap ≥ 20,000 ₹ Cr/.test(csv) && /PE ≤ 30/.test(csv) && /Price basis/.test(csv) && csv.trim().split("\n").length === e3 + 18, csv.trim().split('\n').length + ' lines for ' + e3);
     if (e3) { await p.click('#rows tr[data-s]'); await p.waitForTimeout(600); await p.goBack(); await p.waitForTimeout(1000); ck(T + 'scope kept after opening a stock', (await num()) === e3, await cnt()); }
     await openField('q'); await p.selectOption('.cf-pop [data-op]', 'gt'); await p.fill('.cf-pop [data-a]', '1000'); await p.click('.cf-pop [data-apply]'); await p.waitForTimeout(200);
     ck(T + 'no results', (await num()) === 0);

@@ -44,7 +44,8 @@ const ctxNew = async (b, w) => { const p = await b.newPage({ viewport: { width: 
     await p.reload(); await p.waitForSelector('.bk-t'); ok(/TESTHOLD/.test(await p.textContent('.bk')), `w${w}: basket persists in this browser`);
     ok(!/basket|2500000|TESTHOLD/.test(await p.evaluate(() => location.href.replace('#/basket', ''))), `w${w}: nothing personal in the address`);
     const sw = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); ok(sw <= 1, `w${w}: no sideways page scroll (${sw})`);
-    const small = await p.evaluate(() => [...document.querySelectorAll('.bk input, .bk select, .bk button')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height < (innerWidth <= 640 ? 44 : 24); }).length); ok(small === 0, `w${w}: controls large enough (${small})`);
+    // rounded to 0.01 px: the browser reports a 44 px control as 43.99994 when its row sits at a fractional position
+    const small = await p.evaluate(() => [...document.querySelectorAll('.bk input, .bk select, .bk button')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && Math.round(r.height * 100) / 100 < (innerWidth <= 640 ? 44 : 24); }).length); ok(small === 0, `w${w}: controls large enough (${small})`);
     if (w === 390 || w === 1440) await p.screenshot({ path: require('path').join(process.env.SHOTS || require('os').tmpdir(), `bk${w}.png`), fullPage: true });
     await p.click('#bk-clear'); await p.waitForTimeout(150); ok(/Nothing added yet/.test(await p.textContent('.bk')), `w${w}: empty the basket`);
     // add from a stock page

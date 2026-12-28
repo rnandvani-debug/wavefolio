@@ -2,7 +2,7 @@
 // Runs as the Netlify build command, or locally: `node scripts/build-universe.mjs`.
 // Env: UNIVERSE_LIMIT (test with a few symbols), UNIVERSE_BUDGET_MIN (stop early, keep old values; default 11).
 import fs from 'node:fs/promises';
-import { getFundamentals, getChart, scorecard } from '../netlify/shared/yahoo.mjs';
+import { getFundamentals, getChart, scorecard, getProfile } from '../netlify/shared/yahoo.mjs';
 import { openLedger, updateStock, closeLedger, flagLevels } from './signals.mjs';
 await import('../public/profit.js'); const PF = globalThis.WFProfit;
 await import('../public/neowave.js'); // attaches globalThis.NeoWave
@@ -10,6 +10,7 @@ const NW = globalThis.NeoWave;
 await import('../public/vcp.js'); // attaches globalThis.VCP (trend template and contraction-base detector)
 const VC = globalThis.VCP, VCT = new Map();
 await import('../public/score.js'); // attaches globalThis.WFScore (setup score stored with each signal)
+await import('../public/calendar.js'); await import('../public/basket.js'); await import('../public/switches.js'); // exchange calendar, paper-basket arithmetic, switches
 await import('../public/ema.js'); // attaches globalThis.EMAR (EMA radar)
 import { openEmaLedger, updateEma, closeEmaLedger } from './ema-signals.mjs';
 const EM = globalThis.EMAR, EMROWS = {};
@@ -148,6 +149,9 @@ async function one({ s, n }) {
     const sc = scorecard(f); row.q = sc.total; row.qg = sc.grade[0];
     // profitability: sign and trajectory from the provider's statements (public/profit.js); null fields mean unknown, never a loss
     try { const pc = PF.classify(PF.fromFund(f, new Date().toISOString().slice(0, 10))); row.pfc = pc.cat; row.pfb = pc.badges; row.plr = r2(pc.lossReductionPct); row.pch = r2(pc.profitChangePct); row.pqi = pc.qCompared ? pc.qImproved + '/' + pc.qCompared : null; row.pas = pc.curAsOf || null; row.pbs = /eight discrete/.test(pc.basis || '') ? 'Q8' : pc.basis ? 'FY' : null; } catch (e) { row.pfc = null; console.warn('profitability not classified for', s, e.message); }
+    // sector: the provider's classification, collected once per stock and carried forward with the date it was read. It is stored only with NEW signals.
+    { const was0 = prev.get(s); if (was0 && was0.sec) { row.sec = was0.sec; row.ind = was0.ind || null; row.secd = was0.secd || null; } else if (Date.now() < SECT_UNTIL && !SECT_OFF.v) { try { const pf = await getProfile(s); if (pf.sector) { row.sec = pf.sector; row.ind = pf.industry || null; row.secd = new Date().toISOString().slice(0, 10); SECT_OFF.miss = 0; } else if (++SECT_OFF.miss >= 25) SECT_OFF.v = true; } catch { if (++SECT_OFF.miss >= 25) SECT_OFF.v = true; } } }
+    if (REGIME) row.rg = REGIME;
     row.om = r4(f.operatingMargin); row.nm = r4(f.netMargin); row.fcf = f.fcf == null ? null : f.fcf > 0 ? 1 : 0;
     // Fundamentals tab inputs (null when the feed lacks the figure)
     Object.assign(row, { fy: r4(f.fcfYield), ey: r4(f.earningsYield), cfp: r2(f.cfoToProfit), ic: r2(f.interestCoverage), sg5: r4(f.salesCagr5), pg5: r4(f.profitCagr5),
@@ -182,6 +186,7 @@ async function one({ s, n }) {
   done++;
   if (done % 100 === 0) console.log(`${done}/${list.length}  ${Math.round((Date.now() - t0) / 1000)}s`);
 }
+const SECT_UNTIL = t0 + BUDGET * 0.6, SECT_OFF = { v: false, miss: 0 }; // sector collection gives way to prices: it stops at 60% of the time budget, or after 25 misses in a row
 const ok2 = (v) => v != null && isFinite(v);
 const EXC = []; // data exceptions found in this run: written to public/data/exceptions.json
 const r2 = (v) => (v == null || !isFinite(v) ? null : Math.round(v * 100) / 100);
@@ -355,7 +360,17 @@ const L = FAST && ledgerRaw ? ledgerRaw : closeLedger(ledger, dates.length ? dat
     const POUT = new URL('../public/data/exit-paths.json', import.meta.url); let paths = ex.paths || null; delete ex.paths;
     if (!paths && FAST && process.env.URL) { try { const r = await fetch(process.env.URL + '/data/exit-paths.json', { headers: { 'Cache-Control': 'no-cache' } }); if (r.ok) paths = await r.json(); } catch { /* shown as unavailable */ } }
     await fs.writeFile(POUT, JSON.stringify(paths || { pending: true }));
-    await fs.writeFile(XOUT, JSON.stringify(ex)); }
+    await fs.writeFile(XOUT, JSON.stringify(ex));
+    // daily accounts, limited books and the completed-close experiment: worked out on EVERY build from the two files above, which are not changed.
+    // A failure here publishes "pending" for this file only; the ledger, the ranks and the published research are not affected.
+    { let bk = { pending: true, note: 'The daily accounts are worked out after the exit research and its candle paths are published.' };
+      try { if (paths && paths.rows && ex.rows) { const { buildBooks } = await import('../public/exit-books.mjs'), { compare } = await import('../public/benchmark.mjs'), sw = globalThis.WFSwitch || {};
+          bk = buildBooks(ex, paths, { allocate: globalThis.WFBasket.allocate, switches: sw, built: new Date().toISOString() });
+          if (!bk.pending && sw.benchmark !== false) { const base = globalThis.WFCal.prev(bk.start.firstSession), { loadTri } = await import('./tri.mjs'), P500 = BENCH['Nifty 500 (price index)'] || null, tri = await loadTri({ price: P500, isSession: globalThis.WFCal.isSession }), need = [base, ...bk.sessions.filter((d) => d >= bk.start.firstSession)], cut = (m) => (m ? Object.fromEntries(need.filter((d) => m[d] != null).map((d) => [d, m[d]])) : null);
+            bk.benchmark = { base, price: { name: 'Nifty 500 (price index)', values: cut(P500) }, others: Object.fromEntries(Object.entries(BENCH).filter(([k]) => k !== 'Nifty 500 (price index)').map(([k, v]) => [k, cut(v)])), tri: { status: tri.status, spec: tri.spec, reasons: tri.reasons, provider: tri.provider || null, values: tri.values ? cut(tri.values) : null } }; }
+          console.log('Exit books:', JSON.stringify({ books: (bk.books || []).length, recount: bk.recount, sectors: bk.sectorCoverage, tri: bk.benchmark && bk.benchmark.tri.status })); } }
+      catch (e) { bk = { pending: true, failed: String(e && e.message || e), note: 'The daily accounts could not be worked out at this build.' }; console.error('Exit books failed (the build continues):', e); }
+      await fs.writeFile(new URL('../public/data/exit-books.json', import.meta.url), JSON.stringify(bk)); } }
 // blind review pack: prepared once from the ledger, then frozen. Rebuilding it on a longer ledger would give a window code to another
 // stock, and a reviewer's returned sheet would no longer match the answer key. Preparing it is not a review.
 { const ROUT = new URL('../public/data/review-pack.json', import.meta.url); const { buildReviewPack, packFrozen } = await import('./review-pack.mjs');

@@ -26,10 +26,10 @@
   // Filters, sort and view of a list are kept in this browser, so a reload or a visit to a stock page returns to the same list.
   // Only the listed keys are stored: never holdings, capital or anything typed on the paper basket.
   const KEEP = ['f', 'cf', 'csort', 'n', 'dir', 'mode', 'sort', 'asc', 'txt', 'lens'];
-  const keepSt = (name, st) => { const def = JSON.stringify(st); st.pk = name; st._def = def; const o = store.get('view.' + name, null); if (o && typeof o === 'object') KEEP.forEach((k) => { if (o[k] !== undefined && o[k] !== null) st[k] = o[k]; }); return st; };
-  const saveSt = (st) => { if (!st || !st.pk) return; const o = {}; KEEP.forEach((k) => { if (st[k] !== undefined) o[k] = st[k]; }); store.set('view.' + st.pk, o); };
+  const keepSt = (name, st) => { const def = JSON.stringify(st); st.pk = name; st._def = def; const o = store.get('view.' + name, null); if (o && typeof o === 'object') [...KEEP, ...(st.kx || [])].forEach((k) => { if (o[k] !== undefined && o[k] !== null) st[k] = o[k]; }); return st; };
+  const saveSt = (st) => { if (!st || !st.pk) return; const o = {}; [...KEEP, ...(st.kx || [])].forEach((k) => { if (st[k] !== undefined) o[k] = st[k]; }); store.set('view.' + st.pk, o); };
   // Back to the page's published defaults (different from "Clear all filters", which removes every condition, the default ones included)
-  const resetSt = (st) => { if (!st || !st._def) return; KEEP.forEach((k) => { delete st[k]; }); Object.assign(st, JSON.parse(st._def)); saveSt(st); };
+  const resetSt = (st) => { if (!st || !st._def) return; [...KEEP, ...(st.kx || [])].forEach((k) => { delete st[k]; }); Object.assign(st, JSON.parse(st._def)); saveSt(st); };
   const prefs = Object.assign({ tf: '1d' }, store.get('prefs', {}));
   const watch = new Set(store.get('watch', []));
   const saveWatch = () => store.set('watch', [...watch]);
@@ -69,9 +69,8 @@
 
   // ---------- market status (schedule based) ----------
   function marketState() {
-    const now = new Date(Date.now() + 19800e3), day = now.getUTCDay(), m = now.getUTCHours() * 60 + now.getUTCMinutes();
-    const open = day >= 1 && day <= 5 && m >= 555 && m <= 930;
-    return { open, text: open ? 'NSE session scheduled' : 'NSE closed' };
+    const now = Date.now(), day = window.WFQuote.istDay(now), open = window.WFQuote.clockOpen(now), why = !open && window.WFCal ? window.WFCal.why(day) : null;
+    return { open, text: open ? 'NSE session scheduled' : 'NSE closed' + (why ? ` (${why})` : '') };
   }
   function headerStatus() {
     const el = $('#mkt'); if (!el) return; const ms = marketState();
@@ -191,12 +190,26 @@
   document.addEventListener('click', (e) => { $$('details.dd[open]').forEach((d) => { if (!d.contains(e.target)) d.open = false; }); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $$('details.dd[open]').forEach((d) => (d.open = false)); });
   // ---------- router ----------
+  // Back, Forward and refresh return to where the reader was on that page; a new visit starts at the top. Kept for this tab only.
+  try { history.scrollRestoration = 'manual'; } catch { /* old browser */ }
+  let visit = 0, backT = 0;
+  function backTo() {
+    clearInterval(backT); const st = history.state && typeof history.state === 'object' ? history.state : null; let y = 0;
+    if (st && st.wfk) { visit = st.wfk; try { y = +sessionStorage.getItem('wf.y.' + visit) || 0; } catch { /* private mode */ } }
+    else { visit = Date.now() + Math.random(); try { history.replaceState({ ...(st || {}), wfk: visit }, ''); } catch { /* not allowed */ } }
+    window.scrollTo({ top: 0, behavior: 'instant' }); if (!(y > 0)) return;
+    const mine = visit, t0 = Date.now(), stop = () => { clearInterval(backT); ['wheel', 'touchstart', 'keydown', 'pointerdown'].forEach((e) => window.removeEventListener(e, stop)); restoring = false; }; restoring = true;
+    ['wheel', 'touchstart', 'keydown', 'pointerdown'].forEach((e) => window.addEventListener(e, stop, { passive: true, once: true }));
+    backT = setInterval(() => { if (visit !== mine || Date.now() - t0 > 4000) return stop(); if (document.documentElement.scrollHeight >= y + window.innerHeight * 0.5) { window.scrollTo({ top: y, behavior: 'instant' }); if (Math.abs(window.scrollY - y) < 2 && Date.now() - t0 > 700) stop(); } }, 60);
+  }
+  let restoring = false, yT = 0;
+  window.addEventListener('scroll', () => { if (restoring) return; clearTimeout(yT); const v = visit; yT = setTimeout(() => { if (v === visit) try { sessionStorage.setItem('wf.y.' + v, String(Math.round(window.scrollY))); } catch { /* private mode */ } }, 120); }, { passive: true });
   let activeChart = null, pageNo = 0; // pageNo: goes up on every page change, so a page that finishes loading late can tell the reader has left
   function route() {
     pageNo++;
     if (activeChart) { activeChart.remove(); activeChart = null; }
     const h = location.hash.replace(/^#\/?/, '');
-    window.scrollTo({ top: 0, behavior: 'instant' });
+    backTo();
     app.classList.remove('enter'); void app.offsetWidth; app.classList.add('enter');
     $$('.nav a').forEach((a) => a.classList.toggle('on', a.getAttribute('href') === '#/' + h.split('/')[0] || (h === '' && a.getAttribute('href') === '#/')));
     { const on = $('.nav a.on'), nc = $('#navcur'); if (nc) nc.textContent = on ? on.textContent : ''; $$('.nav a').forEach((x) => { if (x.classList.contains('on')) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current'); }); navOpen(false); }
@@ -220,12 +233,20 @@
   }
   // No table may scroll sideways: a table that does not fit its box is redrawn as stacked cards, each value beside its column name.
   let fitT = 0;
+  // a kept table that is wider than its box says so in words, and can be scrolled with the arrow keys once it has the focus
+  function wideCue(w, on) {
+    let c = w.previousElementSibling; const has = c && c.classList.contains('tw-cue');
+    if (on && !has) { c = document.createElement('p'); c.className = 'tw-cue'; c.textContent = 'More columns to the right: scroll inside the table, or click it and use the arrow keys.'; w.before(c); }
+    if (on || has) c.classList.toggle('on', on);
+    w.classList.toggle('wide', on); if (on) { w.tabIndex = 0; if (!w.getAttribute('role')) w.setAttribute('role', 'region'); if (!w.getAttribute('aria-label')) w.setAttribute('aria-label', 'Table that scrolls sideways'); }
+  }
   function fitTables() {
     for (const w of $$('.tablewrap')) {
       if (!w.offsetWidth) continue;
       w.classList.remove('stk', 'keep');
+      wideCue(w, false);
       if (w.scrollWidth <= w.clientWidth + 2) continue;
-      if (w.dataset.keep && window.innerWidth >= 1000) { w.classList.add('keep'); continue; }
+      if (w.dataset.keep && window.innerWidth >= 1000) { w.classList.add('keep'); wideCue(w, true); continue; }
       const heads = [...w.querySelectorAll('thead th')].map((th) => th.textContent.trim());
       w.querySelectorAll('tbody tr').forEach((tr) => [...tr.children].forEach((td, i) => { if (heads[i] != null && td.colSpan === 1) td.dataset.l = heads[i]; }));
       w.classList.add('stk');
@@ -247,6 +268,9 @@
     const m = w.c === 'NONE' ? '' : w.m === 'E' ? '<b class="mth mth-e" title="Classic Elliott Wave count: no clean NEoWave count on this chart">EW</b>' : '<b class="mth mth-n" title="NEoWave count: it passed the NEoWave checks this engine implements and has clean straight wave lines. See the rule table on the stock page for what was checked.">NW</b>';
     return `<span class="wb wb-${dr}" title="${esc((w.m === 'E' ? 'Elliott Wave count · ' : w.c === 'NONE' ? '' : 'NEoWave count · ') + title)}"><i aria-hidden="true">${ICON[dr] || '◆'}</i><span class="sr-only">${esc(dr || 'no direction')} </span>${esc(SHORT[w.c] || w.c)}${m}</span>`;
   }
+  // A verdict from a list that is one or more completed sessions behind is shown with its date and without the colour of a current setup.
+  const listLag = () => { const c = closeDay(); if (!c) return null; const r = window.WFQuote.research(c, universe.built ? Date.parse(universe.built) : null, Date.now()); return r.k === 'behind' || r.k === 'stale' ? r : null; };
+  const vBadge = (x) => (['CONF', 'DEV', 'BEAR'].includes(x.v.c) && listLag() ? `<span class="oldv">${toneBadge(x.v.l, 'neutral')}<span class="oldv-d">as of ${dShort(x.d || closeDay())}, not current</span></span>` : toneBadge(x.v.l, x.v.t));
   const toneBadge = (label, tone, extra = '') => `<span class="badge t-${tone} bg-${tone}">${esc(label)}${extra}</span>`;
   const VRANK = { CONF: 5, DEV: 4, WATCH: 3, NEUT: 2, NODATA: 1, BEAR: 0 };
 
@@ -258,17 +282,43 @@
   // ---------- screener ----------
   const COLS = [
     { k: 's', t: 'Stock', fixed: 1 },
-    { k: 'p', t: 'Close', n: 1 }, { k: 'chg', t: 'Day % (close)', n: 1 }, { k: 'lq', t: 'Latest quote', n: 1, nosort: 1 }, { k: 'mc', t: 'MCap ₹Cr', n: 1 },
+    { k: 'p', t: 'Close', n: 1 }, { k: 'chg', t: 'Day % (close)', n: 1 }, { k: 'lq', t: 'Latest quote', n: 1, nosort: 1 }, { k: 'mc', t: 'MCap', n: 1 },
     { k: 'pe', t: 'PE', n: 1, opt: 1 }, { k: 'pb', t: 'PB', n: 1, opt: 1 }, { k: 'q', t: 'Quality', n: 1 },
     { k: 'wd', t: 'D' }, { k: 'ww', t: 'W' }, { k: 'wm', t: 'M' },
     { k: 'pn', t: 'Pattern (selected chart)', opt: 1 }, { k: 'v', t: 'Research status' },
     { k: 'trd', t: 'To trigger', n: 1, opt: 1 }, { k: 'invd', t: 'To invalidation', n: 1, opt: 1 }, { k: 'rr', t: 'R/R', n: 1, opt: 1 },
     { k: 'roe', t: 'ROE', n: 1, opt: 1 }, { k: 'roce', t: 'ROCE', n: 1, opt: 1 }, { k: 'de', t: 'D/E', n: 1, opt: 1 },
-    { k: 'sg', t: 'Sales 3y', n: 1, opt: 1 }, { k: 'pg', t: 'Profit 3y', n: 1, opt: 1 }, { k: 'pos', t: '52w pos', n: 1, opt: 1 }, { k: 'd', t: 'Updated', opt: 1 },
+    { k: 'sg', t: 'Sales 3y', n: 1, opt: 1 }, { k: 'pg', t: 'Profit 3y', n: 1, opt: 1 }, { k: 'pos', t: '52w pos', n: 1, opt: 1 }, { k: 'pf', t: 'Earnings', opt: 1 }, { k: 'plr', t: 'Loss reduction', n: 1, opt: 1 }, { k: 'pqi', t: 'Better quarters', n: 1, opt: 1 }, { k: 'pag', t: 'Statement age', n: 1, opt: 1 }, { k: 'adv', t: 'Traded value', n: 1, opt: 1 }, { k: 'sec', t: 'Sector', opt: 1 }, { k: 'cs', t: 'Confirmation', opt: 1 }, { k: 'cf', t: 'Confidence', opt: 1 }, { k: 'meth', t: 'Method', opt: 1 }, { k: 'sl', t: 'Short legs', n: 1, opt: 1 }, { k: 'nrr', t: 'R/R after costs', n: 1, opt: 1 }, { k: 'd', t: 'Close date', opt: 1 },
   ];
   const F0 = { txt: '', mcMin: '', mcMax: '', peMax: '', pbMax: '', roeMin: '', roceMin: '', deMax: '', sgMin: '', pgMin: '', omMin: '', fcf: '', posMin: '', posMax: '', qMin: '',
-    tf: TFKEY[prefs.tf] || 'wd', meth: '', dir: '', fam: '', wl: '', status: '', cs: '', cf: '', trMax: '', invMax: '', rrMin: '', pe0: true, preset: '' };
+    tf: TFKEY[prefs.tf] || 'wd', meth: '', dir: '', fam: '', wl: '', status: '', cs: '', cf: '', trMax: '', invMax: '', rrMin: '', pe0: true, uni: 'auto', preset: '' };
   const scr = { view: store.get('view', 'cards'), sort: 'rank', asc: false, page: 0, per: 48, f: { ...F0 }, cf: {}, cols: store.get('cols', null) };
+  // the list keeps its filters, sort and page across a refresh and the Back button (this browser only; the search text and filters are never put in the address)
+  { const o = store.get('view.screener', null); if (o && typeof o === 'object') { scr.f = { ...F0, ...(o.f || {}) }; scr.cf = o.cf && typeof o.cf === 'object' ? o.cf : {}; scr.sort = o.sort || 'rank'; scr.asc = !!o.asc; scr.page = o.page > 0 ? o.page : 0; } }
+  const saveScr = () => store.set('view.screener', { f: { txt: scr.f.txt, tf: scr.f.tf, preset: scr.f.preset, uni: scr.f.uni, pe0: scr.f.uni !== 'all' }, cf: scr.cf, sort: scr.sort, asc: scr.asc, page: scr.page });
+  // Which companies the list starts from. This is separate from the scans (wave conditions) and from the valuation filters.
+  //   auto = the familiar starting view: trailing PE above 0. It steps aside by itself when the reader asks for an earnings category or a loss figure, or for a PE that is not positive.
+  //   prof = the reader chose "PE above 0" and it is kept.   all = every listed company, with nothing hidden.
+  const PF_NONPOS = ['NL', 'LR', 'LI', 'LP', 'LU', 'U', 'BE', 'NA'];
+  const peNeedsPositive = (c) => !!c && ((['gt', 'ge'].includes(c.op) && c.a >= 0) || (c.op === 'eq' && c.a > 0) || (c.op === 'between' && c.a >= 0));
+  const peNotPositive = (c) => !!c && (c.op === 'missing' || (['lt', 'le'].includes(c.op) && c.a <= 0) || (c.op === 'eq' && c.a <= 0) || (c.op === 'between' && c.b <= 0));
+  function uniGate(wlOnly) {
+    const f = scr.f, cf = scr.cf || {};
+    if (!hasF() || f.uni === 'all') return { gate: false, why: '' };
+    if (f.uni === 'prof') return { gate: true, why: '' };
+    if (wlOnly) return { gate: false, why: 'watchlist' };
+    if (cf.pf || cf.strict || cf.plr) return { gate: false, why: 'your earnings filter' };
+    if (peNotPositive(cf.pe)) return { gate: false, why: 'your PE filter' };
+    return { gate: true, why: '' };
+  }
+  // conditions that cannot both hold: named to the reader, never silently dropped
+  function uniConflict(wlOnly) {
+    const cf = scr.cf || {}, loss = (cf.pf && cf.pf.vals && cf.pf.vals.every((v) => PF_NONPOS.includes(v))) || (cf.plr && !['missing'].includes(cf.plr.op)) || (cf.strict && cf.strict.vals.every((v) => v === '1'));
+    const g = uniGate(wlOnly).gate, posPe = peNeedsPositive(cf.pe);
+    if (loss && (g || posPe)) return { a: cf.pf ? CF.core.describe(SF.pf, cf.pf) : cf.plr ? CF.core.describe(SF.plr, cf.plr) : CF.core.describe(SF.strict, cf.strict), b: posPe ? CF.core.describe(SF.pe, cf.pe) : 'Companies: PE above 0', fix: posPe && g ? 'both' : posPe ? 'pe' : 'uni' };
+    if (g && peNotPositive(cf.pe)) return { a: CF.core.describe(SF.pe, cf.pe), b: 'Companies: PE above 0', fix: 'uni' };
+    return null;
+  }
   const FAM = { imp: ['W2', 'W2R', 'W3', 'W4', 'W5'], impdone: ['IMP'], corr: ['CORR', 'BUY'], tri: ['TRI'], dia: ['DIA'] };
   const WL = { 2: ['W2', 'W2R'], 3: ['W3'], 4: ['W4'], 5: ['W5'], afterC: ['CORR', 'BUY'], after5: ['IMP'], thrust: ['TRI'] };
   const PRESETS = [
@@ -290,6 +340,7 @@
   const hasF = () => universe.stocks.some((x) => x.pe != null);
   // ---- screener column filters: ONE state (scr.cf) for table, cards, chips, saved views, counts and CSV ----
   const pc8 = (v) => (ok(v) ? +(v * 100).toFixed(8) : null);
+  const ageM = (d) => { if (!d) return null; const a = new Date(String(d).length === 7 ? d + '-28' : d), b = new Date(); return isNaN(a) ? null : (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth(); };
   const DIRO = [['bullish', '▲ Bullish'], ['bearish', '▼ Bearish'], ['transitional', '◇ Transitional'], ['sideways', '◆ Sideways'], ['', 'No count']];
   const keyIn = (map, c) => Object.keys(map).find((k) => map[k].includes(c)) || '';
   const dirF = (k, name) => ({ label: name + ' direction', type: 'cat', group: 'Wave direction by timeframe', options: DIRO, get: (x) => (x[k] && x[k].dr) || '', sortv: (x) => (x[k] ? (x[k].dr === 'bullish' ? 3 : x[k].dr === 'transitional' ? 2 : x[k].dr === 'sideways' ? 1 : 0) : null), help: 'The wave direction on the ' + name.toLowerCase() + ' chart only. This is not the overall research status.' });
@@ -303,6 +354,10 @@
     pos: numF('52-week position', 'Stock', (x) => { const v = pos52(x); return v == null ? null : +(v * 100).toFixed(8); }, { unit: '%', eg: '80', help: '0 is the 52-week low, 100 is the 52-week high.' }),
     pf: { label: 'Company earnings', type: 'cat', group: 'Stock', options: Object.entries(WFProfit.CATS).map(([k, c]) => [k, c[0]]).concat([['NA', 'Not classified yet']]), get: (x) => x.pfc || 'NA', help: 'Sign and direction of net profit from the data provider\'s statements. Not checked against exchange filings.' },
     plr: numF('Loss reduction', 'Stock', (x) => (ok(x.plr) ? x.plr : null), { unit: '%', eg: '20', defOp: 'ge', missing: 'Not a loss in both periods, or unknown', help: '100 × (earlier loss − current loss) ÷ earlier loss, only when both periods are losses. Never worked out across a change of sign.' }),
+    strict: { label: 'Stricter recovery screen', type: 'cat', group: 'Stock', options: [['1', 'Passes'], ['0', 'Does not pass or not testable']], get: (x) => ((x.pfb || []).includes('strict-improving-losses') ? '1' : '0'), help: '“Losses reducing” only says the latest loss is more than 5% smaller. This separate screen also asks for two years of at least 20% narrowing, better quarters, revenue, margin, cash flow and net worth. Few companies pass it.' },
+    adv: numF('Average traded value', 'Stock', (x) => (ok(x.adv) ? x.adv : null), { unit: '₹ Cr/day', eg: '5', defOp: 'ge', missing: 'Not available', help: 'Close × volume, average of the last 20 sessions.' }),
+    sec: { label: 'Sector', type: 'text', group: 'Stock', get: (x) => x.sec || '', eg: 'Industrials', help: 'The data provider\'s sector, not the exchange\'s. It is being collected from 29 Dec 2026, so it is empty for many stocks at first.' },
+    d: { label: 'Close date', type: 'date', group: 'Stock', get: (x) => x.d || '', sessions: (x) => (x.d && closeDay() && window.WFCal ? window.WFCal.between(x.d, closeDay()).length : null) },
     v: { label: 'Research status', type: 'cat', group: 'Overall', options: [['CONF', 'Confirmed bullish structure'], ['DEV', 'Bullish setup developing'], ['WATCH', 'Watch for confirmation'], ['NEUT', 'Neutral / conflicting'], ['BEAR', 'Bearish risk'], ['NODATA', 'Avoid / insufficient evidence']], get: (x) => (x.v && x.v.c) || 'NODATA', sortv: (x) => (x.v ? VRANK[x.v.c] : null), help: 'The overall verdict across timeframes. It is separate from the direction of any one chart.' },
     q: numF('Quality score', 'Overall', (x) => (ok(x.q) ? x.q : null), { eg: '70', defOp: 'ge', missing: 'Unavailable', help: 'Fundamentals score, 0 to 100.' }),
     wd: dirF('wd', 'Daily'), ww: dirF('ww', 'Weekly'), wm: dirF('wm', 'Monthly'),
@@ -320,7 +375,7 @@
     nrr: numF('Reward / risk, net of costs', SELTF, (x) => { const w = selW(x); if (!(w && ok(w.inv) && ok(w.t1) && ok(x.p))) return null; const ps = Object.assign({ slip: 0.2, cost: 0.25 }, store.get('possize', {})), n = WFS.net(x.p, w.inv, w.t1, +ps.slip, +ps.cost); return n && ok(n.net) ? n.net : null; }, { eg: '1', defOp: 'ge', missing: 'No levels', help: 'After the slippage and charges saved in the position calculator (0.2% each side and 0.25% unless you changed them).' }),
     sl: numF('Short legs in the count', SELTF, (x) => { const w = selW(x); return w && w.c !== 'NONE' ? (w.sl || 0) : null; }, { eg: '0', defOp: 'le', missing: 'No count', help: 'How many legs of the selected chart\'s count are very short. 0 means none.' }),
     pqi: numF('Quarters better than a year earlier', 'Company', (x) => { const m = /^(\d+)\/(\d+)$/.exec(x.pqi || ''); return m ? +m[1] : null; }, { eg: '3', defOp: 'ge', missing: 'Not available', help: 'Of the latest quarters that can be compared (up to four), how many had a higher net profit or a smaller loss than the same quarter a year before. Provider data.' }),
-    pag: numF('Age of the latest earnings statement', 'Company', (x) => { if (!x.pas) return null; const a = new Date(String(x.pas).length === 7 ? x.pas + '-28' : x.pas), b = new Date(); return isNaN(a) ? null : (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth(); }, { unit: 'months', eg: '6', defOp: 'le', missing: 'Not available', help: 'Months since the end of the period the earnings category is based on. This is the period end from the data provider, not the date the results were filed.' }),
+    pag: numF('Age of the latest earnings statement', 'Company', (x) => ageM(x.pas), { unit: 'months', eg: '6', defOp: 'le', missing: 'Not available', help: 'Months since the end of the period the earnings category is based on. This is the period end from the data provider, not the date the results were filed.' }),
     pe: numF('PE', 'Fundamentals', (x) => (ok(x.pe) ? x.pe : null), { eg: '25', defOp: 'le', missing: 'Unavailable' }),
     pb: numF('PB', 'Fundamentals', (x) => (ok(x.pb) ? x.pb : null), { eg: '5', defOp: 'le', missing: 'Unavailable' }),
     roe: numF('ROE', 'Fundamentals', (x) => pc8(x.roe), { unit: '%', eg: '15', defOp: 'ge', missing: 'Unavailable' }),
@@ -345,9 +400,9 @@
   function filtered(wlOnly) {
     const f = scr.f, t = f.txt.trim().toUpperCase(), n = (v) => (v === '' || v == null ? null : +v);
     const preset = PRESETS.find((p) => p.id === f.preset);
-    const useF = hasF();
+    const gate = uniGate(wlOnly).gate;
     let rows = (wlOnly ? [...(universe.indices || []), ...universe.stocks] : universe.stocks).filter((x) => {
-      if (f.pe0 && useF && !x.idx && !(x.pe > 0)) return false;
+      if (gate && !x.idx && !(x.pe > 0)) return false;
       if (wlOnly && !watch.has(x.s)) return false;
       if (t && !x.s.includes(t) && !(x.n || '').toUpperCase().includes(t)) return false;
       if (preset && !preset.fn(x)) return false;
@@ -388,10 +443,11 @@
     app.innerHTML = `
       <div class="hbar">
         <h1>${wlOnly ? 'Watchlist' : 'Stocks'}</h1>
+        ${useF ? `<label class="hsort show" title="Which companies this list starts from. Scans and filters are applied afterwards.">Companies <select id="uni"><option value="prof">PE above 0 (${nPE.toLocaleString('en-IN')})</option><option value="all">All companies (${st.length.toLocaleString('en-IN')})</option></select></label>` : ''}
         <input class="hfind" data-f="txt" type="text" placeholder="Filter by name…" value="${esc(scr.f.txt)}" aria-label="Filter by name or symbol">
         <div class="seg" role="group" aria-label="Wave chart timeframe">${[['wd', 'Daily'], ['ww', 'Weekly'], ['wm', 'Monthly']].map(([k, t]) => `<button data-tf="${k}" class="${scr.f.tf === k ? 'on' : ''}">${t}</button>`).join('')}</div>
         ${wlOnly ? '' : `<details class="dd" id="dd-scan"><summary class="hbtn ${curPreset ? 'act' : ''}">${IC.scan}<span id="scan-l">${curPreset ? esc(curPreset.t) : 'Scans'}</span><i class="car">▾</i></summary>
-          <div class="ddp"><button class="ddi" data-preset="">All stocks <span>No scan applied</span></button>${PRESETS.map((p) => `<button class="ddi ${scr.f.preset === p.id ? 'on' : ''}" data-preset="${p.id}">${p.t}<span>${esc(p.d)}</span></button>`).join('')}</div></details>`}
+          <div class="ddp"><button class="ddi" data-preset="">No technical scan <span>Removes the scan only. To see every company, set Companies to “All companies”.</span></button>${PRESETS.map((p) => `<button class="ddi ${scr.f.preset === p.id ? 'on' : ''}" data-preset="${p.id}">${p.t}<span>${esc(p.d)}</span></button>`).join('')}</div></details>`}
         <button class="hbtn" id="scr-fbtn" type="button" data-drawer aria-haspopup="dialog">${IC.filter}<span id="scr-fn">Filters (0)</span></button>
         <details class="dd" id="dd-saved"><summary class="hbtn"><span>Saved views</span><i class="car">▾</i></summary>
           <div class="ddp wide">
@@ -403,10 +459,10 @@
             </div>
             <div class="ddh">Defaults</div>
             <div class="filters">
-              <label class="chk"><input data-f="pe0" type="checkbox" ${scr.f.pe0 ? 'checked' : ''} ${useF ? '' : 'disabled'}> Trailing PE above 0 only. On by default. Leaves out loss-makers and stocks whose earnings figure is missing (the feed cannot tell these apart).</label>
+              <p class="small muted" style="margin:0;flex:1 1 260px">The list opens on companies with a trailing PE above 0. Loss-makers and companies without an earnings figure are in “All companies”, and the Company earnings filter tells the two apart.</p>
               <span class="sp"></span><button class="btn sm" id="reset" title="Clear every filter, the scan, the search and the sort, and turn the default back on">Restore defaults</button>
             </div>
-            <p class="dim small" style="margin:8px 0 0">A saved view keeps the filters, scan, timeframe and sort. Not available as filters (no verified data source): sector, promoter and institutional holding, promoter pledge.</p>
+            <p class="dim small" style="margin:8px 0 0">A saved view keeps the filters, scan, timeframe and sort. Not available as filters (no verified data source): promoter and institutional holding, promoter pledge.</p>
           </div></details>
         <label class="hsort" title="Sort order">Sort<select id="sortsel">${[['rank', 'Research status'], ['mc', 'Market cap'], ['chg', 'Day change at close'], ['q', 'Quality score'], ['pe', 'PE (low first)'], ['rr', 'Risk / reward'], ['trd', 'Nearest to trigger'], ['pos', '52-week position'], ['s', 'Name']].map(([v, t]) => `<option value="${v}" ${scr.sort === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <span class="sp"></span>
@@ -419,8 +475,8 @@
             <div class="ddh">This list</div>
             <ul class="ulist">
               <li><b>${st.length.toLocaleString('en-IN')}</b> NSE equities (series EQ, BE, BZ)</li>
-              <li><b>${useF ? nPE.toLocaleString('en-IN') : '—'}</b> with PE &gt; 0 ${scr.f.pe0 ? '(shown)' : ''}</li>
-              <li><b>${useF ? nonPos.toLocaleString('en-IN') : '—'}</b> excluded: loss-making or no earnings data</li>
+              <li><b>${useF ? nPE.toLocaleString('en-IN') : '—'}</b> with a trailing PE above 0 (the starting view) + <b>${useF ? (st.length - nPE).toLocaleString('en-IN') : '—'}</b> without one = ${st.length.toLocaleString('en-IN')}</li>
+              ${useF && st.some((x) => x.pfc) ? `<li>The ${(st.length - nPE).toLocaleString('en-IN')} by earnings category (classified from provider statements): ${(() => { const m = {}; st.filter((x) => !(x.pe > 0)).forEach((x) => { const k = x.pfc ? WFProfit.label(x.pfc) : 'Not classified'; m[k] = (m[k] || 0) + 1; }); return Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${esc(k)} ${n.toLocaleString('en-IN')}`).join(' · '); })()}</li>` : ''}
               <li><b>${noData}</b> with no price data${stats.failed ? ` (${stats.failed} fetch failures in the last build)` : ''}</li>
               <li>Closes of <b>${closeDay() ? dShort(closeDay()) : '—'}</b>, list built <b>${universe.built ? dt(universe.built, true) : 'starter list'}</b>. A refresh is attempted every weekday at 3:45 PM IST; the build time is when it ran, not a trade time.</li>
               <li><b>One basis:</b> filters, chips, order, counts, pages and the CSV all use the settled close. The latest quote is shown beside it for the rows on screen only and is never filtered or ranked, because quotes are not held for the whole market.</li>
@@ -444,14 +500,15 @@
     const redraw = () => { scr.page = 0; drawRows(wlOnly); };
     $$('[data-f]').forEach((el) => el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', () => { scr.f[el.dataset.f] = el.type === 'checkbox' ? el.checked : el.value; redraw(); }));
     $$('[data-preset]').forEach((b) => b.addEventListener('click', () => { scr.f.preset = b.dataset.preset; const pr = PRESETS.find((p) => p.id === scr.f.preset); $$('[data-preset]').forEach((x) => x.classList.toggle('on', !!scr.f.preset && x.dataset.preset === scr.f.preset)); $('#scan-l').textContent = pr ? pr.t : 'Scans'; $('#dd-scan > summary').classList.toggle('act', !!pr); $('#dd-scan').open = false; redraw(); }));
+    if ($('#uni')) $('#uni').addEventListener('change', (e) => { scr.f.uni = e.target.value; redraw(); });
     $('#reset').addEventListener('click', () => { scr.f = { ...F0 }; scr.cf = {}; scr.sort = 'rank'; scr.asc = false; screenerPage(wlOnly); });
     scrCfg.rows = () => { const keep = scr.cf; scr.cf = {}; const r = filtered(wlOnly); scr.cf = keep; return r; };
     scrCfg.onChange = () => { scr.page = 0; drawRows(wlOnly); };
     scrCfg.onSort = () => { if (scrCfg.sort) { scr.sort = scrCfg.sort.key; scr.asc = scrCfg.sort.asc; } else { scr.sort = 'rank'; scr.asc = false; } const ss = $('#sortsel'); if (ss) ss.value = [...ss.options].some((o) => o.value === scr.sort) ? scr.sort : ''; drawRows(wlOnly); };
     CF.bind($('#twrap'), scrCfg); CF.bind($('#chips'), scrCfg); CF.bind($('#scr-fbtn').parentElement, scrCfg);
     $$('[data-col]').forEach((c) => c.addEventListener('change', () => { scr.cols = $$('[data-col]').filter((x) => x.checked).map((x) => x.dataset.col); store.set('cols', scr.cols); drawRows(wlOnly); }));
-    $('#sv-save').addEventListener('click', () => { const nm = $('#sv-name').value.trim(); if (!nm) return; const s = store.get('filters', {}); s[nm] = { f: scr.f, cf: scr.cf, sort: scr.sort, asc: scr.asc }; store.set('filters', s); screenerPage(wlOnly); });
-    $('#sv-load').addEventListener('change', (e) => { const s = store.get('filters', {})[e.target.value]; if (s) { scr.cf = s.cf ? { ...s.cf } : legacyCf(s.f || {}); scr.f = { ...F0, txt: (s.f || {}).txt || '', tf: (s.f || {}).tf || F0.tf, preset: (s.f || {}).preset || '', pe0: (s.f || {}).pe0 !== false }; scr.sort = s.sort; scr.asc = s.asc; screenerPage(wlOnly).then(() => { const l = $('#sv-load'); if (l) l.value = e.target.value; }); } });
+    $('#sv-save').addEventListener('click', () => { const nm = $('#sv-name').value.trim(); if (!nm) return; const s = store.get('filters', {}); s[nm] = { f: { ...scr.f, pe0: scr.f.uni !== 'all' }, cf: { ...scr.cf }, sort: scr.sort, asc: scr.asc }; store.set('filters', s); screenerPage(wlOnly); });
+    $('#sv-load').addEventListener('change', (e) => { const s = store.get('filters', {})[e.target.value]; if (s) { scr.cf = s.cf ? { ...s.cf } : legacyCf(s.f || {}); scr.f = { ...F0, txt: (s.f || {}).txt || '', tf: (s.f || {}).tf || F0.tf, preset: (s.f || {}).preset || '', uni: (s.f || {}).uni || ((s.f || {}).pe0 !== false ? 'auto' : 'all') }; scr.page = 0; scr.sort = s.sort; scr.asc = s.asc; screenerPage(wlOnly).then(() => { const l = $('#sv-load'); if (l) l.value = e.target.value; }); } });
     $('#sv-del').addEventListener('click', () => { const k = $('#sv-load').value; if (!k) return; const s = store.get('filters', {}); delete s[k]; store.set('filters', s); screenerPage(wlOnly); });
     $('#prev').addEventListener('click', () => { if (scr.page > 0) { scr.page--; drawRows(wlOnly); } });
     $('#next').addEventListener('click', () => { scr.page++; drawRows(wlOnly); });
@@ -471,7 +528,7 @@
       case 'q': return `<td class="n">${ok(x.q) ? `<span class="qs q${x.q >= 75 ? 4 : x.q >= 55 ? 3 : x.q >= 35 ? 2 : 1}" title="Fundamental quality score, 0–100">${x.q}</span>` : '<span class="dim">—</span>'}</td>`;
       case 'wd': case 'ww': case 'wm': return `<td class="${scr.f.tf === c.k ? 'selcol' : ''}">${waveBadge(x[c.k])}</td>`;
       case 'pn': return `<td class="muted">${w ? esc(w.pn || w.l) + (w.wl ? ` <span class="dim">· now: ${esc(w.wl)}</span>` : '') : '<span class="dim">—</span>'}</td>`;
-      case 'v': return `<td>${x.v ? toneBadge(x.v.l, x.v.t) : '<span class="dim">…</span>'}</td>`;
+      case 'v': return `<td>${x.v ? vBadge(x) : '<span class="dim">…</span>'}</td>`;
       case 'trd': { const d = trd(x); return `<td class="n">${d == null ? '<span class="dim">—</span>' : spct(d) + LD(x.s, w.tr, 'lp')}</td>`; }
       case 'invd': { const d = invd(x); return `<td class="n">${d == null ? '<span class="dim">—</span>' : spct(d) + LD(x.s, w.inv, 'lp')}</td>`; }
       case 'rr': return `<td class="n">${w && ok(w.rr) ? num(w.rr, 2) : '<span class="dim">—</span>'}</td>`;
@@ -481,16 +538,27 @@
       case 'sg': return `<td class="n ${x.sg > 0 ? 'pos' : x.sg < 0 ? 'neg' : ''}">${pct(x.sg)}</td>`;
       case 'pg': return `<td class="n ${x.pg > 0 ? 'pos' : x.pg < 0 ? 'neg' : ''}">${pct(x.pg)}</td>`;
       case 'pos': { const p = pos52(x); return `<td class="n">${p == null ? '—' : Math.round(p * 100) + '%'}</td>`; }
+      case 'pf': return `<td class="muted">${x.pfc ? esc(WFProfit.label(x.pfc)) + ((x.pfb || []).includes('strict-improving-losses') ? ' <span class="tag tag-inf" title="Also passes the stricter recovery screen">strict</span>' : '') : 'Not classified'}</td>`;
+      case 'plr': return `<td class="n">${ok(x.plr) ? num(x.plr, 1) + '%' : '<span class="dim">n/a</span>'}</td>`;
+      case 'pqi': return `<td class="n">${x.pqi ? esc(x.pqi.replace('/', ' of ')) : '<span class="dim">—</span>'}</td>`;
+      case 'pag': { const a = ageM(x.pas); return `<td class="n">${a == null ? '<span class="dim">—</span>' : a}</td>`; }
+      case 'adv': return `<td class="n">${ok(x.adv) ? num(x.adv, x.adv < 10 ? 2 : 0) : '<span class="dim">—</span>'}</td>`;
+      case 'sec': return `<td class="muted">${x.sec ? esc(x.sec) : '<span class="dim">Not recorded yet</span>'}</td>`;
+      case 'cs': return `<td class="muted">${w && w.cs ? esc(w.cs[0].toUpperCase() + w.cs.slice(1)) : '<span class="dim">—</span>'}</td>`;
+      case 'cf': return `<td class="muted">${w && w.cf ? ({ H: 'High', M: 'Medium', L: 'Low' }[w.cf] || '—') : '<span class="dim">—</span>'}</td>`;
+      case 'meth': return `<td class="muted">${w && w.c !== 'NONE' ? (w.m === 'E' ? 'Elliott' : 'NEoWave') : '<span class="dim">—</span>'}</td>`;
+      case 'sl': return `<td class="n">${w && w.c !== 'NONE' ? w.sl || 0 : '<span class="dim">—</span>'}</td>`;
+      case 'nrr': { const v = SF.nrr.get(x); return `<td class="n">${v == null ? '<span class="dim">—</span>' : num(v, 2)}</td>`; }
       case 'd': return `<td class="muted">${esc(x.d || (x.u ? new Date(x.u).toISOString().slice(0, 10) : '—'))}</td>`;
       default: return '<td></td>';
     }
   }
   function drawRows(wlOnly) {
-    const body = $('#rows'); if (!body) return;
+    const body = $('#rows'); if (!body) return; const ug = uniGate(wlOnly); if ($('#uni')) $('#uni').value = ug.gate ? 'prof' : 'all';
     const rows = filtered(wlOnly), cols = COLS.filter((c) => c.fixed || (scr.cols || COLS.filter((k) => !k.opt).map((k) => k.k)).includes(c.k));
     const pages = Math.max(1, Math.ceil(rows.length / scr.per)); scr.page = Math.min(scr.page, pages - 1);
     scrCfg.state = scr.cf; scrCfg.sort = scr.sort === 'rank' ? null : { key: scr.sort, asc: scr.asc };
-    $('#thead').innerHTML = cols.map((c) => (c.nosort ? `<th scope="col" class="n lqcell" title="The latest quote for the rows on screen. It is shown for reference only: this list is filtered and ordered on closes, because quotes are not held for the whole market.">${esc(c.t)}</th>` : CF.th(scrCfg, c.k, c.t.replace(' ₹Cr', ''), { num: c.n, fx: c.fixed }))).join('');
+    $('#thead').innerHTML = cols.map((c) => (c.nosort ? `<th scope="col" class="n lqcell" title="The latest quote for the rows on screen. It is shown for reference only: this list is filtered and ordered on closes, because quotes are not held for the whole market.">${esc(c.t)}</th>` : CF.th(scrCfg, c.k, c.t, { num: c.n, fx: c.fixed }))).join('');
     body.innerHTML = rows.slice(scr.page * scr.per, (scr.page + 1) * scr.per).map((x) => `<tr data-s="${esc(x.s)}" tabindex="0">${cols.map((c) => cell(c, x)).join('')}</tr>`).join('')
       || `<tr><td colspan="${cols.length}" class="muted" style="padding:22px">${wlOnly && !watch.size ? 'Your watchlist is empty. Star a stock in the screener or on its page.' : 'No stocks match these filters.'}</td></tr>`;
     $$('tr[data-s]', body).forEach((tr) => { tr.addEventListener('click', (e) => { if (e.target.closest('[data-star]')) return; go(tr.dataset.s); }); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.target.closest('[data-star]')) go(tr.dataset.s); }); });
@@ -503,8 +571,8 @@
       $$('.scard', cardsEl).forEach((c) => { c.addEventListener('click', (e) => { if (e.target.closest('[data-star]')) return; go(c.dataset.s); }); c.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.target.closest('[data-star]')) go(c.dataset.s); }); });
       $$('[data-star]', cardsEl).forEach((b) => b.addEventListener('click', () => { const s = b.dataset.star; watch.has(s) ? watch.delete(s) : watch.add(s); saveWatch(); drawRows(wlOnly); }));
     }
-    drawChips(wlOnly);
-    { const from = scr.page * scr.per, n = Math.min(scr.per, rows.length - from); $('#count').textContent = `${rows.length.toLocaleString('en-IN')} stocks match${rows.length ? `, showing ${from + 1} to ${from + n}` : ''} · ${(scr.eligible || 0).toLocaleString('en-IN')} eligible${scr.f.pe0 && !wlOnly ? ' (trailing PE above 0)' : ''}` + (scr.sort === 'rank' ? ' · ranked by research status, then quality' : '') + (closeDay() ? ` · prices, filters and order: close of ${dShort(closeDay())}` : ''); }
+    drawChips(wlOnly); saveScr();
+    { const from = scr.page * scr.per, n = Math.min(scr.per, rows.length - from); $('#count').textContent = `${rows.length.toLocaleString('en-IN')} stocks match${rows.length ? `, showing ${from + 1} to ${from + n}` : ''} · ${(scr.eligible || 0).toLocaleString('en-IN')} ${ug.gate ? 'companies with PE above 0' : wlOnly ? 'in the watchlist' : 'companies (all listed)'}${scr.f.preset ? ' passing the scan' : ''}` + (scr.sort === 'rank' ? ' · ranked by research status, then quality' : '') + (closeDay() ? ` · prices, filters and order: close of ${dShort(closeDay())}` : ''); }
     $('#pg').textContent = `Page ${scr.page + 1} of ${pages}`;
     $('#prev').disabled = scr.page === 0; $('#next').disabled = scr.page >= pages - 1;
   }
@@ -520,12 +588,12 @@
     return `<div class="scard v-${x.v ? x.v.t : 'neutral'}" data-s="${esc(x.s)}" tabindex="0" role="link" aria-label="Open ${esc(x.s)}">
       <div class="sc-top"><div class="sc-id"><span class="sym">${esc(x.idx ? x.n : x.s)}</span><span class="sc-nm">${esc(x.idx ? kindLabel(x) : x.n || '')}</span></div>
         <button class="star ${watch.has(x.s) ? 'on' : ''}" data-star="${esc(x.s)}" title="${watch.has(x.s) ? 'Remove from watchlist' : 'Add to watchlist'}" aria-pressed="${watch.has(x.s)}" aria-label="${watch.has(x.s) ? 'Remove ' + esc(x.s) + ' from watchlist' : 'Add ' + esc(x.s) + ' to watchlist'}"><span aria-hidden="true">${watch.has(x.s) ? '★' : '☆'}</span></button></div>
-      <div class="sc-px"><b>${curOf(x)}<bdi>${px(x.p)}</bdi></b>${ok(x.chg) ? `<span class="${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}">${spct(x.chg, 2)}</span>` : ''}<span class="sp"></span>${x.v ? toneBadge(x.v.l, x.v.t) : ''}</div>
+      <div class="sc-px"><b>${curOf(x)}<bdi>${px(x.p)}</bdi></b>${ok(x.chg) ? `<span class="${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}">${spct(x.chg, 2)}</span>` : ''}<span class="sp"></span>${x.v ? vBadge(x) : ''}</div>
       <div class="sc-lq">${asOfMark(x)}${LQ(x.s)}</div>
       <div class="sc-w">${[['D', 'wd'], ['W', 'ww'], ['M', 'wm']].map(([l, k]) => `<span class="${scr.f.tf === k ? 'cur' : ''}"><em>${l}</em>${waveBadge(x[k])}</span>`).join('')}</div>
       <div class="sc-pat">${w ? esc(w.pn || w.l) + (w.wl ? ` · now: <b>${esc(w.wl)}</b>` : '') : '<span class="dim">No count on this chart</span>'}</div>
       ${p52 == null ? '' : `<div class="sc-52" title="Position in the 52-week range: ${Math.round(p52 * 100)}%"><i style="left:${Math.max(0, Math.min(100, p52 * 100)).toFixed(0)}%"></i></div>`}
-      <div class="sc-m">${x.idx ? m('52w low', fmt(x.l52)) + m('52w high', fmt(x.h52)) + m('Group', esc(x.g || '—')) + m(t != null ? 'Trigger' : 'Invalid.', t != null ? spct(t) : iv != null ? spct(iv) : '—') : m('Quality', ok(x.q) ? `<span class="qs q${x.q >= 75 ? 4 : x.q >= 55 ? 3 : x.q >= 35 ? 2 : 1}">${x.q}</span>` : '—') + m('PE', num(x.pe)) + m('MCap ₹Cr', num(x.mc, 0)) + m(t != null ? 'Trigger' : 'Invalid.', t != null ? spct(t) : iv != null ? spct(iv) : '—')}</div>
+      <div class="sc-m">${x.idx ? m('52w low', fmt(x.l52)) + m('52w high', fmt(x.h52)) + m('Group', esc(x.g || '—')) + m(t != null ? 'Trigger' : 'Invalid.', t != null ? spct(t) : iv != null ? spct(iv) : '—') : m('Quality', ok(x.q) ? `<span class="qs q${x.q >= 75 ? 4 : x.q >= 55 ? 3 : x.q >= 35 ? 2 : 1}">${x.q}</span>` : '—') + m('PE', num(x.pe)) + m('MCap', ok(x.mc) ? '₹' + num(x.mc, 0) + ' Cr' : '—') + m(t != null ? 'Trigger' : 'Invalid.', t != null ? spct(t) : iv != null ? spct(iv) : '—')}</div>
     </div>`;
   }
   // ---------- indices ----------
@@ -572,11 +640,11 @@
         <td class="n">${num(x.lot, 0)}</td><td class="n">${ok(x.p) ? px(x.p) : NA}${LQ(x.key)}</td><td class="n ${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}">${ok(x.chg) ? spct(x.chg, 2) : '—'}</td><td class="n"><b>${ok(x.cap) ? num(x.cap, 0) : '—'}</b></td>
         ${m1 ? `<td class="n">${lotCell(x)}</td><td class="n ${x.lchg != null ? 'chgd' : ''}">${ok(x.cap1) ? num(x.cap1, 0) : '—'}</td>` : ''}
         <td class="n" title="${ok(x.pos) ? '52-week range ' + fmt(x.l52) + ' to ' + fmt(x.h52) : ''}">${ok(x.pos) ? pct(x.pos, 0) : '—'}</td><td class="n">${ok(x.pe) ? num(x.pe) : '—'}</td><td class="n">${ok(x.mc) ? num(x.mc, 0) : '—'}</td>
-        <td>${x.v ? toneBadge(x.v.l, x.v.t) : '<span class="dim">—</span>'}</td></tr>`).join('') || `<tr><td colspan="${cols.length}" class="muted" style="padding:22px">No match.</td></tr>`;
+        <td>${x.v ? vBadge(x) : '<span class="dim">—</span>'}</td></tr>`).join('') || `<tr><td colspan="${cols.length}" class="muted" style="padding:22px">No match.</td></tr>`;
       $('#fno-cards').innerHTML = rows.map((x) => `<div class="fno-c" data-s="${esc(x.key || '')}" tabindex="0">
         <div class="fno-t"><div><span class="sym">${esc(x.s)}</span><span class="nm" title="${esc(x.n || '')}">${esc((x.n || '').slice(0, 30))}</span></div><div class="fno-p">${ok(x.p) ? `₹<bdi>${px(x.p)}</bdi>` : NA}${ok(x.chg) ? ` <small class="${x.chg >= 0 ? 'pos' : 'neg'}">${spct(x.chg, 2)}</small>` : ''}${LQ(x.key !== undefined ? x.key : x.s)}</div></div>
         <div class="fno-g"><div><em>Lot (${esc(m0)})</em><b>${num(x.lot, 0)}</b></div><div><em>Est. notional, 1 lot</em><b>${ok(x.cap) ? '₹' + lakh(x.cap) : '—'}</b></div>${m1 ? `<div><em>Lot (${esc(m1)})</em><b class="${x.lchg != null ? 'chgd' : ''}">${ok(x.lot1) ? num(x.lot1, 0) : '—'}</b></div><div><em>Est. notional, ${esc(m1)}</em><b class="${x.lchg != null ? 'chgd' : ''}">${ok(x.cap1) ? '₹' + lakh(x.cap1) : '—'}</b></div>` : ''}</div>
-        ${x.v ? `<div style="margin-top:6px">${toneBadge(x.v.l, x.v.t)}</div>` : ''}</div>`).join('') || '<div class="muted">No match.</div>';
+        ${x.v ? `<div style="margin-top:6px">${vBadge(x)}</div>` : ''}</div>`).join('') || '<div class="muted">No match.</div>';
       $$('#fno-rows tr[data-s], #fno-cards .fno-c').forEach((el) => { const f = () => { if (el.dataset.s) go(el.dataset.s); }; el.addEventListener('click', f); el.addEventListener('keydown', (e) => { if (e.key === 'Enter') f(); }); });
       $('#fno-count').textContent = `${rows.length} of ${all.length} contracts${kit.count() ? ` · ${kit.count()} column filter${kit.count() > 1 ? 's' : ''} on (${before.length - rows.length} more left out)` : ''}`;
       fnoSt._rows = rows;
@@ -646,7 +714,9 @@
       n_ld: numF('Last pullback', 'Base', (x) => (x.vc && Array.isArray(x.vc.dp) && x.vc.dp.length ? x.vc.dp[x.vc.dp.length - 1] : null), { unit: '%', eg: '6', defOp: 'le', missing: 'No base' }),
       n_dry: numF('Volume, 10-day against 50-day', 'Base', (x) => (x.vc ? v8(x.vc.dry) : null), { unit: '%', eg: '70', defOp: 'le', missing: 'No base', help: 'Below 100 means recent volume is lighter than the 50-day average.' }),
       n_bv: numF('Breakout-day volume', 'Base', (x) => (x.vc && ok(x.vc.bv) ? x.vc.bv : null), { unit: '× 50-day', eg: '1.4', defOp: 'ge', missing: 'No breakout' }) };
-    const VCOLS = [['s', 'Stock', 0], ['vst', 'Base state', 0], ['n_p', 'Close ₹', 1], ['n_chg', 'Day %', 1], ['n_tt', 'Template /8', 1], ['n_rs', 'Strength', 1], ['n_wk', 'Base wk', 1], ['n_ct', 'Pullbacks', 1], ['n_dd', 'Deepest %', 1], ['n_ld', 'Last %', 1], ['n_ds', 'To pivot %', 1], ['n_rk', 'Pivot to low %', 1], ['n_dry', 'Vol 10d/50d %', 1], ['n_bq', 'Quality /5', 1], ['n_mc', 'MCap ₹Cr', 1]];
+    const VCOLS = [['s', 'Stock', 0], ['vst', 'Base state', 0], ['n_p', 'Close ₹', 1], ['n_chg', 'Day %', 1], ['n_tt', 'Template /8', 1], ['n_rs', 'Strength', 1], ['n_wk', 'Base wk', 1], ['n_ct', 'Pullbacks', 1], ['n_dd', 'Deepest %', 1], ['n_ld', 'Last %', 1], ['n_ds', 'To pivot %', 1], ['n_rk', 'Pivot to low %', 1], ['n_dry', 'Vol 10d/50d %', 1], ['n_bq', 'Quality /5', 1], ['n_mc', 'MCap ₹Cr', 1], ['n_adv', 'Traded ₹Cr/day', 1], ['vpf', 'Company earnings', 0], ['vcs', 'Wave confirmation', 0], ['vm', 'Wave method', 0], ['n_sl', 'Short legs', 1], ['vsec', 'Sector', 0]];
+    const vw = (x) => { const d = WFS.setup(x); return d ? d.w : x.wd && x.wd.c !== 'NONE' ? x.wd : x.ww && x.ww.c !== 'NONE' ? x.ww : x.wm; };
+    Object.assign(VNF, slim(waveFields((x) => x, vw, () => all)), { vst: { label: 'Base state', type: 'cat', group: 'Base', options: [...new Set(all.map((x) => (x.vc ? x.vc.st : '')))].map((c) => [c, c ? vcState[c] || c : 'No base']), get: (x) => (x.vc ? x.vc.st : '') }, vpf: { label: 'Company earnings', type: 'cat', group: 'Stock', options: PFO(), get: (x) => x.pfc || 'NA' }, n_adv: numF('Traded value a day', 'Numbers', (x) => (ok(x.adv) ? x.adv : null), { unit: '₹ Cr', eg: '5', defOp: 'ge', missing: 'Unknown' }) });
     let vcFb = null;
     const vKit = colKit(vcpSt, VNF, 'stocks', () => { if (vcFb) vcFb.paint(); draw(); }, () => all.filter((LENS.find((l) => l[0] === vcpSt.lens) || LENS[0])[2]));
     const draw = () => {
@@ -660,7 +730,7 @@
       $$('[data-vm]').forEach((b) => { const on = b.dataset.vm === (vcpSt.mode || 'cards'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
       if (vcpSt.mode === 'table') { const g = (k, x) => VNF[k].get(x), n1 = (v, d = 1) => (v == null ? '—' : num(v, d)), tr = vKit.sorted(shown);
         $('#vc-cards').className = ''; $('#vc-cards').innerHTML = tr.length ? `<div class="tablewrap" id="vc-wrap" data-keep="1" tabindex="0" role="region" aria-label="VCP table"><table class="scr vc-table"><thead><tr>${vKit.head(VCOLS)}</tr></thead><tbody>${tr.map((x) => { const v = x.vc;
-          return `<tr class="rowlink vc-c" data-s="${esc(x.s)}" tabindex="0" role="link" aria-label="Open ${esc(x.s)}"><td class="fx"><span class="sym">${esc(x.s)}</span><span class="sc-nm">${esc(x.n || '')}</span></td><td>${v ? esc(vcState[v.st] || v.st) : 'No base yet'}${x.tt.a ? '' : ' <span class="dim small">(not Stage 2)</span>'}</td><td class="n">${ok(x.p) ? px(x.p) : '—'}</td><td class="n ${x.chg >= 0 ? 'pos' : 'neg'}">${ok(x.chg) ? spct(x.chg, 2) : '—'}</td><td class="n">${n1(g('n_tt', x), 0)}</td><td class="n">${n1(g('n_rs', x), 0)}</td><td class="n">${n1(g('n_wk', x), 0)}</td><td class="n">${n1(g('n_ct', x), 0)}</td><td class="n">${n1(g('n_dd', x), 0)}</td><td class="n">${n1(g('n_ld', x), 0)}</td><td class="n">${n1(g('n_ds', x))}</td><td class="n">${n1(g('n_rk', x))}</td><td class="n">${n1(g('n_dry', x), 0)}</td><td class="n">${n1(g('n_bq', x), 0)}</td><td class="n">${ok(x.mc) && x.mc > 0 ? Math.round(x.mc).toLocaleString('en-IN') : '—'}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="muted" style="padding:18px 4px">No stock fits this view today.</div>';
+          return `<tr class="rowlink vc-c" data-s="${esc(x.s)}" tabindex="0" role="link" aria-label="Open ${esc(x.s)}"><td class="fx"><span class="sym">${esc(x.s)}</span><span class="sc-nm">${esc(x.n || '')}</span></td><td>${v ? esc(vcState[v.st] || v.st) : 'No base yet'}${x.tt.a ? '' : ' <span class="dim small">(not Stage 2)</span>'}</td><td class="n">${ok(x.p) ? px(x.p) : '—'}</td><td class="n ${x.chg >= 0 ? 'pos' : 'neg'}">${ok(x.chg) ? spct(x.chg, 2) : '—'}</td><td class="n">${n1(g('n_tt', x), 0)}</td><td class="n">${n1(g('n_rs', x), 0)}</td><td class="n">${n1(g('n_wk', x), 0)}</td><td class="n">${n1(g('n_ct', x), 0)}</td><td class="n">${n1(g('n_dd', x), 0)}</td><td class="n">${n1(g('n_ld', x), 0)}</td><td class="n">${n1(g('n_ds', x))}</td><td class="n">${n1(g('n_rk', x))}</td><td class="n">${n1(g('n_dry', x), 0)}</td><td class="n">${n1(g('n_bq', x), 0)}</td><td class="n">${ok(x.mc) && x.mc > 0 ? Math.round(x.mc).toLocaleString('en-IN') : '—'}</td><td class="n">${ok(x.adv) ? num(x.adv, x.adv < 10 ? 2 : 0) : '<span class="dim">—</span>'}</td><td>${pfBadge(x) || '<span class="dim small">Not classified</span>'}</td><td>${wcells.vcs(vw(x))}</td><td>${wcells.vm(vw(x))}</td><td class="n">${wcells.n_sl(vw(x))}</td><td>${wcells.vsec(x)}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="muted" style="padding:18px 4px">No stock fits this view today.</div>';
         vKit.bind($('#vc-wrap'));
         if (rows.length > shown.length) $('#vc-cards').insertAdjacentHTML('beforeend', `<div class="muted small" style="padding:10px 4px">Showing the first ${shown.length} of ${rows.length}. Use the filters to narrow the list.</div>`);
         $$('#vc-cards .vc-c').forEach((el) => { const f = () => { wsWant = 'vcp'; go(el.dataset.s); }; el.addEventListener('click', (e) => { if (!e.target.closest('th,button')) f(); }); el.addEventListener('keydown', (e) => { if (e.key === 'Enter') f(); }); });
@@ -878,7 +948,7 @@
   const WFS = window.WFScore;
   const UF = { // [label, options, test(universe row, value)]
     grp: ['Universe', [['', 'All stocks'], ['core', 'Core investable'], ['multi', 'Multibagger research'], ['micro', 'Microcap']], (u, v) => !!EM.group(u.mc, u.adv)[v]],
-    coh: ['Market cap', () => [['', 'Any size']].concat(EM.COHORTS.map((c, i) => [String(i), c[2]])), (u, v) => EM.cohort(u.mc) === +v],
+    coh: ['Market-cap band', () => [['', 'Any size']].concat(EM.COHORTS.map((c, i) => [String(i), c[2]])), (u, v) => EM.cohort(u.mc) === +v],
     liq: ['Liquidity', [['', 'Any'], ['0', 'High'], ['1', 'Medium or better'], ['2', 'Low or better'], ['v', 'Very low only']], (u, v) => { const i = EM.liq(u.adv).i; return v === 'v' ? i === 3 : i >= 0 && i <= +v; }],
     ver: ['Research status', [['', 'Any'], ['CONF', 'Confirmed bullish'], ['BULL', 'Any bullish'], ['BEAR', 'Bearish'], ['NONE', 'No tracked setup']], (u, v) => { const c = u.v && u.v.c; return v === 'BULL' ? c === 'CONF' || c === 'DEV' : v === 'NONE' ? !WFS.TRACK[c] : c === v; }],
     q: ['Fundamentals score', [['', 'Any'], ['50', '50 or more'], ['70', '70 or more']], (u, v) => ok(u.q) && u.q >= +v],
@@ -890,6 +960,16 @@
   const fpass = (st, keys, it, extra = {}) => keys.every((k) => { const vs = fvals(st.f && st.f[k]); if (!vs.length) return true; return !!it && vs.some((v) => !!(extra[k] || UF[k])[2](it, v)); });
   // Column filters for a plain table: the same funnel menu, chips and rules as the Screener and the signal log (colfilter.js).
   // st.cf holds the conditions and st.csort the header sort, so both survive a redraw and a visit to another page in the session.
+  // fields every setup list can offer. u: the published row; w: the wave count of the chart in question
+  const CFO = [['H', 'High'], ['M', 'Medium'], ['L', 'Low'], ['', 'Not graded']], csOf = (w) => (w && w.cs ? String(w.cs).toLowerCase() : '');
+  const waveFields = (uOf, wOf, all) => ({
+    vcs: { label: 'Confirmation', type: 'cat', group: 'Wave count', options: () => [...new Set(all().map((r) => csOf(wOf(r))))].sort().map((v) => [v, v ? v[0].toUpperCase() + v.slice(1) : 'None']), get: (r) => csOf(wOf(r)) },
+    vm: { label: 'Wave method', type: 'cat', group: 'Wave count', options: [['N', 'NEoWave'], ['E', 'Elliott'], ['', 'No count']], get: (r) => { const w = wOf(r); return w && w.c !== 'NONE' ? (w.m === 'E' ? 'E' : 'N') : ''; } },
+    n_sl: numF('Short legs', 'Wave count', (r) => { const w = wOf(r); return w && w.c !== 'NONE' ? w.sl || 0 : null; }, { eg: '0', defOp: 'le', missing: 'No count', help: 'Legs of the count that last only a few candles.' }),
+    vsec: { label: 'Sector', type: 'text', group: 'Stock', get: (r) => uOf(r).sec || '', eg: 'Industrials', help: 'Provider classification, collected from 29 Dec 2026. Empty = not recorded yet.' } });
+  const slim = (f) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, typeof v.options === 'function' ? { ...v, options: v.options() } : v]));
+  const wcells = { vcs: (w) => { const c = csOf(w); return c ? esc(c[0].toUpperCase() + c.slice(1)) : '<span class="dim">—</span>'; }, vm: (w) => (w && w.c !== 'NONE' ? (w.m === 'E' ? 'Elliott' : 'NEoWave') : '<span class="dim">—</span>'), n_sl: (w) => (w && w.c !== 'NONE' ? w.sl || 0 : '<span class="dim">—</span>'), vsec: (u) => (u.sec ? esc(u.sec) : '<span class="dim">Not recorded</span>') };
+  const VERO = [['CONF', 'Confirmed bullish structure'], ['DEV', 'Bullish setup developing'], ['BEAR', 'Bearish structure']], PFO = () => Object.entries(WFProfit.CATS).map(([k, c]) => [k, c[0]]).concat([['NA', 'Not classified yet']]);
   function colKit(st, fields, noun, redraw, baseRows) {
     st.cf = st.cf || {};
     const cfg = { fields, state: st.cf, sort: st.csort || null, noun, rows: baseRows || (() => []), onChange: () => { saveSt(st); redraw(); }, onSort: () => { st.csort = cfg.sort; saveSt(st); redraw(); } };
@@ -907,13 +987,24 @@
     if (nf) Object.keys(nf).forEach((k) => { fields[pre + k] = nf[k]; }); // number, text and date fields with the full operator menu; their conditions live in st.cf and the page applies them with nfPass
     const load = () => { Object.keys(state).forEach((k) => delete state[k]); keys.forEach((k) => { const vs = fvals(st.f[k]).map(String); if (vs.length) state[k] = { vals: vs }; }); if (nf) Object.keys(nf).forEach((k) => { if (st.cf[k]) state[pre + k] = st.cf[k]; }); };
     const cfg = { fields, state, sort: null, noun: 'results', onSort: () => {}, onChange: () => { keys.forEach((k) => { const vs = state[k] ? state[k].vals : []; st.f[k] = vs.length > 1 ? vs.slice() : vs[0] || ''; }); if (nf) Object.keys(nf).forEach((k) => { if (state[pre + k]) st.cf[k] = state[pre + k]; else delete st.cf[k]; }); saveSt(st); paint(); onChange(); } };
-    const old = $('#fb'); if (old) old.remove();
+    const old = $('#fb'); if (old) { if (old.nextElementSibling && old.nextElementSibling.classList.contains('fv')) old.nextElementSibling.remove(); old.remove(); }
     const box = document.createElement('div'); box.className = 'fbar2'; box.id = 'fb';
     const paint = () => { load(); const n = Object.keys(state).length; box.innerHTML = `<button class="btn sm fb-open" type="button" data-drawer aria-haspopup="dialog">${CF.ICON.funnel} Filters (${n})</button>${CF.chips(cfg)}`; };
     CF.bind(box, cfg);
     if (before) before.before(box); else { const hb = $('.hbar', app) || app.firstElementChild; hb.after(box); }
-    paint();
+    paint(); if (st.pk) viewsBox(box, st);
     return { paint };
+  }
+  // named views of one page (filters, sort, layout), kept in this browser only
+  function viewsBox(box, st) {
+    const d = document.createElement('details'); d.className = 'cf-cols fv'; const all = () => { const o = store.get('views.' + st.pk, {}); return o && typeof o === 'object' ? o : {}; };
+    const fill = () => { const V = all(), n = Object.keys(V); d.innerHTML = `<summary class="btn sm">Saved views (${n.length})</summary><div class="cf-colp"><label style="display:block">Name<input type="text" data-vn maxlength="40" style="width:100%"></label><button class="btn sm" type="button" data-vs>Save this view</button>${n.map((k) => `<div style="display:flex;gap:6px"><button class="btn sm" type="button" data-vl="${esc(k)}" style="flex:1;text-align:left">${esc(k)}</button><button class="btn sm" type="button" data-vx="${esc(k)}" aria-label="Delete view ${esc(k)}">✕</button></div>`).join('')}<button class="btn sm" type="button" data-vd>Restore page defaults</button><span class="dim small">Kept in this browser only.</span></div>`; };
+    fill(); box.after(d);
+    d.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; const V = all();
+      if (b.dataset.vs != null) { const nm = d.querySelector('[data-vn]').value.trim(); if (!nm) { d.querySelector('[data-vn]').focus(); return; } const o = {}; [...KEEP, ...(st.kx || [])].forEach((k) => { if (st[k] !== undefined) o[k] = JSON.parse(JSON.stringify(st[k])); }); V[nm] = o; store.set('views.' + st.pk, V); fill(); d.open = true; }
+      else if (b.dataset.vl != null) { const o = V[b.dataset.vl]; if (!o) return; resetSt(st); Object.assign(st, JSON.parse(JSON.stringify(o))); saveSt(st); route(); }
+      else if (b.dataset.vx != null) { delete V[b.dataset.vx]; store.set('views.' + st.pk, V); fill(); d.open = true; }
+      else if (b.dataset.vd != null) { resetSt(st); route(); } });
   }
 
   // ---------- Top setups: the strongest current research setups, ranked by a score whose parts are all shown ----------
@@ -947,21 +1038,28 @@
       n_inv: numF('Invalidation from close', 'Numbers', (o) => (o.x.lv ? d8(o.x.inv, o.u.p) : null), { unit: '%', eg: '-5', missing: 'No valid levels', help: 'Negative for a bullish setup: the invalidation is below the close.' }),
       s: { label: 'Stock', type: 'text', group: 'Stock', get: (o) => o.u.s, alt: (o) => o.u.n, eg: 'RELIANCE' },
       n_t1: numF('Target 1 from close', 'Numbers', (o) => (o.x.lv ? d8(o.x.t1, o.u.p) : null), { unit: '%', eg: '10', defOp: 'ge', missing: 'No valid levels' }), n_q: numF('Fundamental quality', 'Numbers', (o) => (ok(o.u.q) ? o.u.q : null), { eg: '60', defOp: 'ge', missing: 'Not rated' }) };
+    Object.assign(TNF, slim({ ...waveFields((o) => o.u, (o) => o.x.w, () => base), vst: { label: 'Research status', type: 'cat', group: 'Setup', options: VERO, get: (o) => o.u.v.c }, vtf: { label: 'Driving chart', type: 'cat', group: 'Setup', options: [['D', 'Daily'], ['W', 'Weekly'], ['M', 'Monthly']], get: (o) => o.x.tf }, vcf: { label: 'Confidence', type: 'cat', group: 'Setup', options: CFO, get: (o) => o.x.cf || '' }, vpf: { label: 'Company earnings', type: 'cat', group: 'Stock', options: PFO(), get: (o) => o.u.pfc || 'NA' } }));
+    const rankSort = (a, b) => b.x.t - a.x.t || (b.x.rr || 0) - (a.x.rr || 0) || (b.u.q || 0) - (a.u.q || 0) || (b.u.mc || 0) - (a.u.mc || 0) || a.u.s.localeCompare(b.u.s);
+    // the published rank: place in the list as published (default filters), fixed whatever the reader filters or sorts
+    const D0 = JSON.parse(topSt._def), pub = new Map(); for (const side of [1, -1]) { const st0 = { ...D0, f: { ...D0.f } }; base.filter((o) => o.x.side === side && (fvals(st0.f.lv).includes('all') || o.x.lv) && fpass(st0, UK, o.u) && fpass(st0, XK.filter((k) => k !== 'lv'), o, X)).sort(rankSort).forEach((o, i) => pub.set(o.u.s, i + 1)); }
+    TNF.pr = numF('Published rank', 'Setup', (o) => pub.get(o.u.s) ?? null, { eg: '50', defOp: 'le', missing: 'Not in the published list', help: 'The place in the list with the published default filters. It does not change when you filter or sort.' });
     const pass = (o) => o.x.side === topSt.dir && (fvals(topSt.f.lv).includes('all') || o.x.lv) && fpass(topSt, UK, o.u) && fpass(topSt, XK.filter((k) => k !== 'lv'), o, X);
     const evid = (u) => { if (!topL) return ''; const i = EM.cohort(u.mc); if (i < 0) return ''; const t = topL[i];
       return `<div class="tp-ev small dim">Past signals in the ${EM.COHORTS[i][2]} band: ${t.res >= 20 ? `<b>${pct(t.acc, 0)}</b> reached target 1 before invalidation (${t.T} of ${t.res}, ${t.label})` : `not quoted, only ${t.res} resolved (${t.label})`}</div>`; };
-    const TCOLS = [['rk', '#', 1], ['s', 'Stock', 0], ['n_sc', 'Score', 1], ['vst', 'Research status', 0], ['vtf', 'Chart', 0], ['vcf', 'Confidence', 0], ['n_p', 'Close ₹', 1], ['n_inv', 'Invalidation %', 1], ['n_t1', 'Target 1 %', 1], ['n_rr', 'R/R gross', 1], ['n_nrr', 'R/R net', 1], ['n_mc', 'MCap ₹Cr', 1], ['n_adv', 'Traded ₹Cr/day', 1], ['n_q', 'Quality', 1], ['vpf', 'Company earnings', 0]];
+    const TCOLS = [['rk', '#', 1], ['s', 'Stock', 0], ['pr', 'Published rank', 1], ['n_sc', 'Score', 1], ['vst', 'Research status', 0], ['vtf', 'Chart', 0], ['vcf', 'Confidence', 0], ['n_p', 'Close ₹', 1], ['n_inv', 'Invalidation %', 1], ['n_t1', 'Target 1 %', 1], ['n_rr', 'R/R gross', 1], ['n_nrr', 'R/R net', 1], ['n_mc', 'MCap ₹Cr', 1], ['n_adv', 'Traded ₹Cr/day', 1], ['n_q', 'Quality', 1], ['vpf', 'Company earnings', 0], ['vcs', 'Confirmation', 0], ['vm', 'Method', 0], ['n_sl', 'Short legs', 1], ['vsec', 'Sector', 0]];
     let topFb = null;
     const tKit = colKit(topSt, TNF, 'setups', () => { if (topFb) topFb.paint(); draw(); }, () => base.filter(pass));
     const draw = () => {
-      const rows = nfPass(topSt, TNF, base.filter(pass)).sort((a, b) => b.x.t - a.x.t || (b.x.rr || 0) - (a.x.rr || 0) || (b.u.q || 0) - (a.u.q || 0) || (b.u.mc || 0) - (a.u.mc || 0) || a.u.s.localeCompare(b.u.s));
+      const rows = nfPass(topSt, TNF, base.filter(pass)).sort(rankSort);
       const show = rows.slice(0, topSt.n); topSt._rows = show; saveSt(topSt);
       $$('[data-tm]').forEach((b) => { const on = b.dataset.tm === (topSt.mode || 'cards'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+      $('#tp-count').textContent = `Showing ${show.length} of ${rows.length.toLocaleString('en-IN')} ${topSt.dir === 1 ? 'bullish' : 'bearish'} setups that match`;
+      { const on = [].concat(topSt.f.cf || []).join() === 'M', b = $('#tp-cf'); if (b) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); } const lo = show.filter((o) => o.x.cf === 'L').length, n = $('#tp-cfn'); if (n) n.innerHTML = show.length ? `${lo} of the ${show.length} shown have <b>low</b> count confidence.${lo ? ' The score can still be high: confidence is at most 20 of its 100 points, so a low grade costs 16.' : ''}` : ''; }
       if (topSt.mode === 'table') { // the same ranked rows as a table: rank is fixed by the score, a header sort only re-orders the rows on screen
         const ranked = show.map((o, i) => Object.assign(o, { _rk: i + 1 })), tr = tKit.sorted(ranked);
         const pc = (v) => (v == null ? '—' : (v > 0 ? '+' : '') + num(v, 1) + '%');
         $('#tp-list').className = ''; $('#tp-list').innerHTML = tr.length ? `<div class="tablewrap" id="tp-wrap" data-keep="1" tabindex="0" role="region" aria-label="Top setups table"><table class="scr tp-table"><thead><tr>${tKit.head(TCOLS)}</tr></thead><tbody>${tr.map((o) => { const { u, x } = o, n = netOf(o);
-          return `<tr class="rowlink tpc" data-s="${esc(u.s)}" data-tf="${x.tf}" data-dir="${x.side}" data-m="${esc(x.w.m || '')}" data-d="${esc(u.d || '')}" data-rk="${o._rk}" tabindex="0" role="link" aria-label="Open ${esc(u.s)}, ${WFS.TFN[x.tf]} setup"><td class="n">${o._rk}</td><td class="fx"><span class="sym">${esc(u.s)}</span><span class="sc-nm">${esc(u.n || '')}</span></td><td class="n"><b>${x.t}</b></td><td>${toneBadge(u.v.l, u.v.t)}</td><td>${WFS.TFN[x.tf]}</td><td>${CFN[x.cf] || 'Unknown'}</td><td class="n">${px(u.p)}</td><td class="n">${x.lv ? pc(d8(x.inv, u.p)) : '—'}</td><td class="n">${x.lv ? pc(d8(x.t1, u.p)) : '—'}</td><td class="n">${ok(x.rr) ? num(x.rr, 2) : '—'}</td><td class="n">${n && ok(n.net) ? `<b class="${n.net >= 1 ? '' : 'neg'}">${num(n.net, 2)}</b>` : '—'}</td><td class="n">${ok(u.mc) && u.mc > 0 ? Math.round(u.mc).toLocaleString('en-IN') : '—'}</td><td class="n">${ok(u.adv) ? num(u.adv, 1) : '—'}</td><td class="n">${ok(u.q) ? u.q : '—'}</td><td>${pfBadge(u) || '<span class="dim small">Not classified</span>'}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="note">No setup matches these filters. Loosen them, or check again after the next 3:45 PM refresh.</div>';
+          return `<tr class="rowlink tpc" data-s="${esc(u.s)}" data-tf="${x.tf}" data-dir="${x.side}" data-m="${esc(x.w.m || '')}" data-d="${esc(u.d || '')}" data-rk="${o._rk}" tabindex="0" role="link" aria-label="Open ${esc(u.s)}, ${WFS.TFN[x.tf]} setup"><td class="n">${o._rk}</td><td class="fx"><span class="sym">${esc(u.s)}</span><span class="sc-nm">${esc(u.n || '')}</span></td><td class="n">${pub.get(u.s) ?? '<span class="dim">—</span>'}</td><td class="n"><b>${x.t}</b></td><td>${vBadge(u)}</td><td>${WFS.TFN[x.tf]}</td><td>${CFN[x.cf] || 'Unknown'}</td><td class="n">${px(u.p)}</td><td class="n">${x.lv ? pc(d8(x.inv, u.p)) : '—'}</td><td class="n">${x.lv ? pc(d8(x.t1, u.p)) : '—'}</td><td class="n">${ok(x.rr) ? num(x.rr, 2) : '—'}</td><td class="n">${n && ok(n.net) ? `<b class="${n.net >= 1 ? '' : 'neg'}">${num(n.net, 2)}</b>` : '—'}</td><td class="n">${ok(u.mc) && u.mc > 0 ? Math.round(u.mc).toLocaleString('en-IN') : '—'}</td><td class="n">${ok(u.adv) ? num(u.adv, 1) : '—'}</td><td class="n">${ok(u.q) ? u.q : '—'}</td><td>${pfBadge(u) || '<span class="dim small">Not classified</span>'}</td><td>${wcells.vcs(x.w)}</td><td>${wcells.vm(x.w)}</td><td class="n">${wcells.n_sl(x.w)}</td><td>${wcells.vsec(u)}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="note">No setup matches these filters. Loosen them, or check again after the next 3:45 PM refresh.</div>';
         tKit.bind($('#tp-wrap'));
         $$('#tp-list .tpc').forEach((c) => { const st = { tf: c.dataset.tf, dir: +c.dataset.dir, m: c.dataset.m, d: c.dataset.d, src: 'top', rank: +c.dataset.rk }; c.addEventListener('click', (e) => { if (!e.target.closest('th,button')) go(c.dataset.s, st); }); c.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(c.dataset.s, st); }); });
         $$('[data-ttf]').forEach((b) => { const cur = fvals(topSt.f.tf); const on = b.dataset.ttf === '' ? !cur.length : cur.length === 1 && cur[0] === b.dataset.ttf; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
@@ -969,11 +1067,10 @@
         return;
       }
       $('#tp-list').className = 'tp-list';
-      $('#tp-count').textContent = `Showing ${show.length} of ${rows.length.toLocaleString('en-IN')} ${topSt.dir === 1 ? 'bullish' : 'bearish'} setups that match`;
       $('#tp-list').innerHTML = show.map((o, i) => { const { u, x } = o, s1 = x.side === 1;
         return `<div class="card tpc" data-s="${esc(u.s)}" data-tf="${x.tf}" data-dir="${x.side}" data-m="${esc(x.w.m || '')}" data-d="${esc(u.d || '')}" data-rk="${i + 1}" tabindex="0" role="link" aria-label="Open ${esc(u.s)}, ${WFS.TFN[x.tf]} setup">
           <div class="tp-top"><span class="tp-rk">${i + 1}</span><div class="tp-id"><span class="sym">${esc(u.s)}</span><span class="sc-nm">${esc(u.n || '')}</span></div><div class="tp-sc" title="Setup score, 0 to 100"><b class="qs q${x.t >= 75 ? 4 : x.t >= 55 ? 3 : x.t >= 35 ? 2 : 1}">${x.t}</b><span class="dim small">score</span></div></div>
-          <div class="tp-b">${toneBadge(u.v.l, u.v.t)} ${waveBadge(x.w)} <span class="tag tag-fact">${WFS.TFN[x.tf]} chart</span> <span class="tag ${x.cf === 'L' ? 'tag-warn' : 'tag-fact'}">${CFN[x.cf] || 'Unknown'} confidence</span> ${cohBadge(u)} ${liqBadge(u)} ${pfBadge(u)}${u.vc && u.tt && u.tt.a ? ' <span class="tag tag-calc">VCP base</span>' : ''}</div>
+          <div class="tp-b">${vBadge(u)} ${waveBadge(x.w)} <span class="tag tag-fact">${WFS.TFN[x.tf]} chart</span> <span class="tag ${x.cf === 'L' ? 'tag-warn' : 'tag-fact'}">${CFN[x.cf] || 'Unknown'} confidence</span> ${cohBadge(u)} ${liqBadge(u)} ${pfBadge(u)}${u.vc && u.tt && u.tt.a ? ' <span class="tag tag-calc">VCP base</span>' : ''}</div>
           <div class="tp-lv">${[['Close ' + dShort(u.d), px(u.p), LQ(u.s)], [s1 ? 'Invalidation' : 'Invalidation (above)', x.lv ? f2(x.inv) : '—', x.lv ? spct((x.inv - u.p) / u.p) + ' from close ' + LD(u.s, x.inv, 'lp') : 'no valid level'], ['Target 1', x.lv ? f2(x.t1) : '—', x.lv ? spct((x.t1 - u.p) / u.p) + ' from close ' + LD(u.s, x.t1, 'lp') : ''], ['Reward to risk', ok(x.rr) ? `${num(x.rr, 2)} gross` : '—', (() => { const n = netOf(o); return !n ? (x.w.ls ? 'target withdrawn: not a possible price' : '') : !ok(n.net) ? 'net unknown: costs not set' : `<b class="${n.net >= 1 ? '' : 'neg'}">${num(n.net, 2)} net</b> after ${PS.slip}% slippage each side and ${PS.cost}% charges`; })()]].map(([l, v, d]) => `<div><span>${l}</span><b>${v}</b>${d ? `<i class="small dim">${d}</i>` : ''}</div>`).join('')}</div>
           <div class="tp-parts">${WFS.PARTS.filter(([k]) => x.c[k] != null).map(([k, l, m]) => `<div title="${esc(l)}: ${x.c[k]} of ${m}"><span>${l}</span><div class="hb"><i class="q${x.c[k] / m >= 0.75 ? 4 : x.c[k] / m >= 0.5 ? 3 : x.c[k] / m >= 0.25 ? 2 : 1}" style="width:${Math.round(x.c[k] / m * 100)}%"></i></div><b>${x.c[k]}/${m}</b></div>`).join('')}</div>
           ${(() => { const n = netOf(o); if (!n) return ''; const up = x.side === 1; return `<details class="small tp-calc"><summary>How the reward to risk is worked out</summary><div class="muted">Reference close ${f2(u.p)} · invalidation ${f2(x.inv)} · target 1 ${f2(x.t1)}.<br>Gross: ${up ? `(${f2(x.t1)} − ${f2(u.p)}) ÷ (${f2(u.p)} − ${f2(x.inv)})` : `(${f2(u.p)} − ${f2(x.t1)}) ÷ (${f2(x.inv)} − ${f2(u.p)})`} = <b>${num(n.gross, 2)}</b>.${ok(n.net) ? `<br>Friction per share: ${f2(u.p)} × (${PS.slip}% + ${PS.slip}% + ${PS.cost}%) = ${f2(n.friction)}. Net loss per share ${f2(n.loss)}, net reward per share ${f2(n.reward)}${n.reward <= 0 ? ' (nothing left after costs)' : ''}. Net: <b>${num(n.net, 2)}</b>.` : ''}<br>Levels are shown to two decimals so the figure can be reproduced; rounded display elsewhere can differ slightly. Change the cost assumptions in the position calculator on any stock page.</div></details>`; })()}
@@ -988,10 +1085,19 @@
         <div class="seg" role="group" aria-label="Direction"><button data-td="1">Bullish</button><button data-td="-1">Bearish</button></div>
         <div class="seg" role="group" aria-label="Chart the setup is on">${[['', 'All charts'], ['D', 'Daily'], ['W', 'Weekly'], ['M', 'Monthly']].map(([k, l]) => `<button data-ttf="${k}">${l}</button>`).join('')}</div>
         <div class="seg" role="group" aria-label="How many">${[10, 25, 50].map((n) => `<button data-tn="${n}">Top ${n}</button>`).join('')}</div>
+        <button class="hbtn" id="tp-cf" type="button" title="Leaves out setups whose wave count is graded Low. The published list and the ranks do not change.">Medium or high confidence only</button>
         <div class="seg" role="group" aria-label="Layout"><button data-tm="cards">Cards</button><button data-tm="table">Table</button></div>
         <span class="sp"></span><button class="hbtn" id="tp-def" title="Back to the published defaults: core investable, earnings rule, net reward to risk of 1 or more">Restore defaults</button><button class="hbtn" id="tp-csv">Download CSV</button></div>
       <p class="muted small" style="margin:0 0 10px">${toneBadge('End of day', 'neutral')} <span class="tag tag-calc">Calculated</span> From closing prices of ${esc(pd || '—')}. Every stock with a tracked research setup is given a setup score out of 100 and listed highest first. By default only <b>core investable</b> stocks (market cap ₹1,000 Cr or more, ₹1 Cr or more traded a day) whose <b>earnings are verified profitable or a recent turnaround</b> (loss-making, break-even and unknown earnings are research-only and appear only when you choose them under Company earnings), with valid levels and a <b>net</b> reward to risk of 1 or more (after 0.2% slippage each side and 0.25% charges, or the figures you saved in the position calculator) are shown; change that in Filters. Daily, weekly and monthly setups are different holding horizons: use the chart buttons to rank each on its own. The score is a sum of the parts shown on each card, not a probability. <span id="tp-count"></span>.</p>
+      <p class="muted small" id="tp-cfn" style="margin:0 0 8px"></p>
       <div id="tp-list" class="tp-list"></div>
+      <details class="note" id="tp-why"><summary><b>Why a high score can carry low confidence</b></summary><ul class="ul" style="margin:8px 0 0">
+        <li><b>The score adds six parts.</b> Count confidence gives 20, 12 or 4 points, so a low grade costs 16 of 100. A setup can lose those and still reach 84 on status, agreeing charts, reward to risk, fundamentals and liquidity.</li>
+        <li><b>The confidence grade is counted separately,</b> on the driving chart only. A count starts at 2, gains 1 when price confirms the pattern, and loses 1 for each guideline not met, for a missing or expired confirmation, for patterns that are often mis-detected (triangles, diametrics, two-swing counts), for an alternate count pointing the other way and for levels that fail a check. 3 is High, 2 Medium, 1 or less Low. One unproven point is enough to drop a new setup to Low. Each stock's own steps are on its page under Technicals.</li>
+        <li><b>Which chart drives it:</b> the confirmed chart if there is one, otherwise the first of daily, weekly and monthly that points the same way and has usable levels. An unconfirmed daily count is therefore often the one graded.</li>
+        <li><b>Bearish setups</b> have no fundamentals part. Their five parts add to at most 80 of 85 and are rescaled, so the highest bearish score is 94. A bearish structure is one that has not been confirmed as finished, which is why most of them are graded Low.</li>
+        <li><b>Ties</b> are broken by reward to risk before costs, then fundamentals, then market cap, then name. Confidence is not used to break a tie.</li>
+        <li>None of this is a chance of success. How each grade has done so far is on the <a href="#/performance">Performance</a> page under Signal analysis.</li></ul></details>
       <details class="note" open><summary><b>How the score is built, and what it is not</b></summary>
         <div class="tablewrap flat" style="margin-top:8px"><table class="scr coh"><thead><tr><th>Part</th><th class="n">Points</th><th>How it is given</th></tr></thead><tbody>
           <tr><td>Research status</td><td class="n">25</td><td>Confirmed bullish structure 25, bearish structure 20, bullish setup developing 12</td></tr>
@@ -1012,6 +1118,7 @@
       const out = [['Rank', 'Symbol', 'Company', 'Direction', 'Setup score', 'Research status', 'Driving chart', 'Pattern', 'Count confidence', 'Price', 'Invalidation', 'Target 1', 'Reward to risk', 'Fundamentals score', 'Market cap Cr', 'Traded value Cr/day', 'Data date'].map(c).join(',')].concat((topSt._rows || []).map((o, i) => [i + 1, o.u.s, o.u.n, o.x.side === 1 ? 'Bullish' : 'Bearish', o.x.t, o.u.v.l, WFS.TFN[o.x.tf], o.x.w.pn || '', CFN[o.x.cf] || '', o.u.p, o.x.inv, o.x.t1, ok(o.x.rr) ? o.x.rr.toFixed(2) : '', o.u.q, o.u.mc, o.u.adv, o.u.d].map(c).join(',')));
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([out.join('\n')], { type: 'text/csv' })); a.download = `wavefolio-top-setups-${pd || ''}.csv`; a.click(); });
     $$('[data-tm]').forEach((b) => b.addEventListener('click', () => { topSt.mode = b.dataset.tm; draw(); }));
+    $('#tp-cf').addEventListener('click', () => { topSt.f.cf = [].concat(topSt.f.cf || []).join() === 'M' ? '' : 'M'; if (topFb) topFb.paint(); draw(); });
     $('#tp-def').addEventListener('click', () => { resetSt(topSt); topPage(); });
     topFb = fbar(topSt, UK.concat(XK), draw, X, null, TNF);
     draw();
@@ -1063,7 +1170,7 @@
         const ECOLS = [['rk', '#', 1], ['s', 'Stock', 0], ['avg', 'Average', 0], ['p', 'Close ₹', 1], ['dist', 'Distance %', 1], ['atrd', 'ATR distance', 1], ['slope', 'Slope', 0], ['st', 'EMA state', 0], ['touches', 'Touches', 1], ['hold', 'Held %', 1], ['vr', 'Volume ×', 1], ['wdir', 'Wave', 0], ['q', 'Fundamentals', 1], ['adv', 'Traded ₹Cr', 1], ['pri', 'Priority', 0], ['pf', 'Earnings', 0]];
         const c = (g, d) => (a, b) => { const va = g(a), vb = g(b), na = va == null || va === '', nb = vb == null || vb === ''; if (na && nb) return 0; if (na) return 1; if (nb) return -1; return (typeof va === 'string' ? va.localeCompare(vb) : va - vb) * d; };
         cfg.sort = emaSt.csort || null; cfg.onSort = () => { emaSt.csort = cfg.sort; save(); draw(); };
-        const ranked = top.map((it, k) => { it._rk = k + 1; return it; }), rows = cfg.sort && EF[cfg.sort.key] ? ranked.slice().sort(c(EF[cfg.sort.key].get, cfg.sort.asc ? 1 : -1)) : ranked;
+        const ranked = top.map((it, k) => { it._rk = k + 1; return it; }), rows = cfg.sort && EF[cfg.sort.key] ? ranked.slice().sort(c(EF[cfg.sort.key].sortv || EF[cfg.sort.key].get, cfg.sort.asc ? 1 : -1)) : ranked;
         $('#em-list').className = ''; $('#em-list').innerHTML = rows.length ? `<div class="tablewrap" id="em-wrap" data-keep="1" tabindex="0" role="region" aria-label="EMA Radar table"><table class="scr em-table"><thead><tr>${ECOLS.map(([k, t, n], i) => (EF[k] ? CF.th(cfg, k, t, { num: n, fx: i === 1 }) : `<th scope="col" class="${n ? 'n' : ''}">${esc(t)}</th>`)).join('')}</tr></thead><tbody>${rows.map((it) => { const { u, x, w, sc } = it, st = EM.STATES[x.st];
           return `<tr class="rowlink" data-s="${esc(u.s)}" tabindex="0" role="link" aria-label="Open ${esc(u.s)}"><td class="n">${it._rk}</td><td class="fx"><span class="sym">${esc(u.s)}</span><span class="sc-nm">${esc(u.n || '')}</span></td><td>${esc(EM.TFN[x.tf])} EMA ${x.n}</td><td class="n">${px(u.p)}</td><td class="n ${x.dist >= 0 ? 'pos' : 'neg'}">${x.dist >= 0 ? '+' : ''}${num(x.dist, 2)}</td><td class="n">${num(x.atrd, 2)}</td><td>${slopeW(x)}</td><td>${esc(st[0].replace('EMA', emaName(x)))}</td><td class="n">${x.touches}</td><td class="n">${it.hold == null ? '—' : num(it.hold * 100, 0)}</td><td class="n">${ok(x.vr) ? num(x.vr, 2) : '—'}</td><td>${esc(WD[waveDir(w)] || '—')}</td><td class="n">${ok(u.q) ? u.q : '—'}</td><td class="n">${ok(u.adv) ? num(u.adv, 1) : '—'}</td><td>${esc(sc.pri.split(' (')[0])}</td><td>${pfBadge(u) || '<span class="dim small">Not classified</span>'}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="muted" style="padding:18px 4px">No stock matches. Widen the distance zone or remove a filter.</div>';
         CF.bind($('#em-wrap'), cfg);
@@ -1097,6 +1204,9 @@
     const WD = { 1: 'bullish', '-1': 'bearish', 0: 'neutral' };
     // One list of fields for the drawer, the chips, the count and the CSV. Missing values never pass a numeric test.
     const EF = {
+      s: { label: 'Stock', type: 'text', group: 'Stock', get: (r) => r.u.s, alt: (r) => r.u.n, eg: 'TCS' },
+      avg: { label: 'Average', type: 'cat', group: 'Moving average', options: EM.TFS.flatMap((tf) => EM.PERIODS.map((n) => [tf + n, `${EM.TFN[tf]} EMA ${n}`])), get: (r) => r.x.tf + r.x.n, sortv: (r) => EM.TFS.indexOf(r.x.tf) * 1000 + r.x.n },
+      p: { label: 'Close price', type: 'num', unit: '₹', group: 'Stock', eg: '500', get: (r) => (ok(r.u.p) ? r.u.p : null) },
       pf: { label: 'Company earnings', type: 'cat', group: 'Stock', options: Object.entries(WFProfit.CATS).map(([k, c]) => [k, c[0]]).concat([['NA', 'Not classified yet']]), get: (r) => r.u.pfc || 'NA', help: 'Sign and direction of net profit from the data provider\'s statements. Not checked against exchange filings.' },
       st: { label: 'EMA state', type: 'cat', group: 'Moving average', options: Object.entries(EMA_GRPN).filter(([k]) => k !== 'any'), get: () => '', match: (r, v) => (EMA_GRP[v] || []).includes(r.x.st) },
       pos: { label: 'Price against the EMA', type: 'cat', group: 'Moving average', options: [['above', 'Above'], ['below', 'Below'], ['touching', 'Touching'], ['crossing', 'Crossing']], get: () => '', match: (r, v) => !!POS[v] && POS[v](r.x) },
@@ -1188,7 +1298,7 @@
     const title = cmd ? 'Commodities and ETFs' : 'Indices';
     if (!all.length) { app.innerHTML = `<div class="about"><h1>${title}</h1><div class="note warn">This data has not been built yet. It is added at the next 3:45 PM IST refresh.</div></div>`; return; }
     const groups = (cmd ? ['Metal prices', 'Gold ETFs', 'Silver ETFs', 'Energy prices', 'Index ETFs'] : ['Broad', 'Sector', 'Thematic', 'Other']).map((g) => [g, all.filter((x) => (x.g || 'Other') === g)]).filter(([, a]) => a.length);
-    const idxSt = cmd ? idxStC : idxStI, wv = (x) => x[scr.f.tf];
+    const idxSt = cmd ? idxStC : idxStI, wv = (x) => x[idxSt.tf || scr.f.tf];
     const IX = { dir: ['Wave direction', [['', 'Any'], ['1', 'Bullish'], ['-1', 'Bearish'], ['0', 'Sideways or no count']], (x, v) => { const w = wv(x), d = w && w.d ? w.d : 0; return d === +v; }],
       cf: ['Count confidence', [['', 'Any'], ['H', 'High only'], ['M', 'Medium or better']], (x, v) => { const w = wv(x), c = w && w.cf; return v === 'H' ? c === 'H' : c === 'H' || c === 'M'; }],
       g: ['Group', () => [['', 'All groups']].concat(groups.map(([g]) => [g, g])), (x, v) => (x.g || 'Other') === v],
@@ -1201,6 +1311,7 @@
     const INF = { n_s: { label: 'Name', type: 'text', group: 'Numbers and text', get: (x) => x.n || x.s, alt: (x) => x.s, eg: 'Nifty' }, n_p: numF('Close', 'Numbers and text', (x) => (ok(x.p) ? x.p : null), { eg: '25,000' }), n_chg: numF('Day change at close', 'Numbers and text', (x) => i8(x.chg), { unit: '%', eg: '1' }),
       n_pos: numF('52-week position', 'Numbers and text', (x) => (x.h52 > x.l52 && ok(x.p) ? +(((x.p - x.l52) / (x.h52 - x.l52)) * 100).toFixed(8) : null), { unit: '%', eg: '80', help: '0 is the 52-week low, 100 is the 52-week high.' }),
       n_rr: numF('Reward to risk on this chart', 'Numbers and text', (x) => { const w = wv(x); return w && ok(w.rr) ? w.rr : null; }, { eg: '2', defOp: 'ge', missing: 'No valid levels' }) };
+    Object.assign(INF, { vg: { label: 'Group', type: 'cat', group: 'Numbers and text', options: groups.map(([g]) => [g, g]), get: (x) => x.g || 'Other' }, vu: { label: 'Quoted in and venue', type: 'cat', group: 'Numbers and text', options: [...new Set(all.map(unitOf))].map((v) => [v, v]), get: unitOf }, vd: { label: 'Wave direction', type: 'cat', group: 'Numbers and text', options: [['1', 'Bullish'], ['-1', 'Bearish'], ['0', 'Sideways or no count']], get: (x) => { const w = wv(x); return String(w && w.d ? w.d : 0); } }, vc: { label: 'Confidence', type: 'cat', group: 'Numbers and text', options: CFO, get: (x) => { const w = wv(x); return (w && w.c !== 'NONE' && w.cf) || ''; } } });
     const ICOLS = [['n_s', cmd ? 'Instrument' : 'Index', 0], ['vg', 'Group', 0], ['vu', 'Quoted in · venue', 0], ['n_p', 'Close', 1], ['n_chg', 'Day %', 1], ['n_pos', '52w position %', 1], ['vd', 'Wave direction', 0], ['vc', 'Confidence', 0], ['n_rr', 'R/R', 1]];
     let idxFb = null;
     const iKit = colKit(idxSt, INF, cmd ? 'instruments' : 'indices', () => { if (idxFb) idxFb.paint(); drawI(); }, () => all.filter((x) => fpass(idxSt, IXK, x, IX)));
@@ -1236,19 +1347,25 @@
     const el = $('#chips'); if (!el) return;
     const pr = PRESETS.find((p) => p.id === scr.f.preset), n = Object.keys(scr.cf).length;
     const fn = $('#scr-fn'); if (fn) fn.textContent = `Filters (${n})`;
-    el.innerHTML = (pr ? `<button class="fchip" data-clr="preset" title="Remove this scan">Scan: ${esc(pr.t)} ✕</button>` : '') + CF.chips(scrCfg);
-    el.hidden = !n && !pr;
-    $$('[data-clr]', el).forEach((b) => b.addEventListener('click', () => { scr.f.preset = ''; screenerPage(wlOnly); }));
+    const ug = uniGate(wlOnly), cx = uniConflict(wlOnly), hid = scr.view === 'table' ? Object.keys(scr.cf).filter((k) => COLS.some((c) => c.k === k) ? !(scr.cols || COLS.filter((c) => !c.opt).map((c) => c.k)).includes(k) && k !== 's' : true) : [];
+    el.innerHTML = (hasF() && ug.gate ? '<button class="fchip" data-clr="uni" title="Show every listed company">Companies: PE above 0 ✕</button>' : '') + (hasF() && !ug.gate && ug.why && !wlOnly ? `<span class="fchip" id="uni-why">All companies, because of ${esc(ug.why)}</span>` : '')
+      + (pr ? `<button class="fchip" data-clr="preset" title="Remove this scan">Scan: ${esc(pr.t)} ✕</button>` : '') + CF.chips(scrCfg) + (hid.length ? `<span class="dim small" id="scr-hid">${hid.length} filter${hid.length > 1 ? 's are' : ' is'} on a column that is not shown: ${hid.map((k) => esc(SF[k].label)).join(', ')}</span>` : '')
+      + (cx ? `<div class="note warn" id="uni-cx" role="status" style="flex:1 1 100%"><b>These two conditions work against each other:</b> “${esc(cx.a)}” and “${esc(cx.b)}”. A company with a loss or no earnings figure has no positive PE. <button class="btn sm" type="button" data-cxfix="${cx.fix}">Remove the PE condition</button> <button class="btn sm" type="button" data-cxfix="pf">Remove the earnings condition</button> <span class="dim">Your other filters stay.</span></div>` : '')
+      + (() => { const c = scr.cf.pe; if (ug.gate || !c || peNeedsPositive(c) || !['lt', 'le', 'between'].includes(c.op) || peNotPositive(c)) return ''; const k = filtered(wlOnly).filter((x) => x.pe <= 0).length; return k ? `<span class="dim small" id="pe-neg">${k.toLocaleString('en-IN')} of these have a negative PE, which means a loss, not a low price.</span>` : ''; })();
+    el.hidden = !el.innerHTML;
+    $$('[data-cxfix]', el).forEach((b) => b.addEventListener('click', () => { const k = b.dataset.cxfix; if (k === 'pf') { delete scr.cf.pf; delete scr.cf.plr; delete scr.cf.strict; } else { if (k !== 'uni') delete scr.cf.pe; if (k !== 'pe') scr.f.uni = 'auto'; } scr.page = 0; drawRows(wlOnly); }));
+    $$('[data-clr]', el).forEach((b) => b.addEventListener('click', () => { if (b.dataset.clr === 'uni') scr.f.uni = 'all'; else scr.f.preset = ''; scr.page = 0; screenerPage(wlOnly); }));
   }
+  const wlOnlyNow = () => /^#\/watchlist/.test(location.hash);
   function downloadCSV(rows) {
-    const head = ['Symbol', 'Company', 'Close', 'Close date', 'Day change at close %', 'Latest quote', 'Quote change %', 'Quote last trade (IST)', 'Quote mode', 'Market cap (Rs Cr)', 'PE', 'PB', 'ROE %', 'ROCE %', 'Debt/Equity', 'Sales 3y %', 'Profit 3y %', 'Quality score', 'Daily wave', 'Weekly wave', 'Monthly wave', 'Research status', 'Trigger', 'Invalidation', 'Target 1', 'R/R', 'Data date'];
+    const head = ['Symbol', 'Company', 'Close', 'Close date', 'Day change at close %', 'Latest quote', 'Quote change %', 'Quote last trade (IST)', 'Quote mode', 'Market cap (Rs Cr)', 'PE', 'PB', 'ROE %', 'ROCE %', 'Debt/Equity', 'Sales 3y %', 'Profit 3y %', 'Quality score', 'Earnings category', 'Earnings period end', 'Loss reduction %', 'Better quarters', 'Stricter recovery screen', 'Sector', 'Average traded value (Rs Cr a day)', 'Daily wave', 'Weekly wave', 'Monthly wave', 'Research status', 'Trigger', 'Invalidation', 'Target 1', 'R/R', 'Data date'];
     const now = Date.now(); let held = 0;
     const p = (v) => (ok(v) ? (v * 100).toFixed(2) : ''), w = (x) => (x ? `${x.pn || x.l} (${x.dr || ''}, ${x.cs || ''})` : '');
-    const lines = rows.map((x) => { const s = selW(x) || {}; const q = pxMode === 'close' ? null : LIVE.get(x.s), qm = q ? WQ.mode(q, now) : null; if (q) held++; return [x.s, x.n, x.p, x.d, p(x.chg), q ? q.p : '', q ? p(q.chg) : '', q && ok(q.t) ? WQ.istDay(q.t) + ' ' + WQ.clock(q.t, true) : '', qm ? qm.short : '', x.mc, x.pe, x.pb, p(x.roe), p(x.roce), x.de, p(x.sg), p(x.pg), x.q, w(x.wd), w(x.ww), w(x.wm), x.v ? x.v.l : '', s.tr, s.inv, s.t1, s.rr, x.d].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','); });
+    const lines = rows.map((x) => { const s = selW(x) || {}; const q = pxMode === 'close' ? null : LIVE.get(x.s), qm = q ? WQ.mode(q, now) : null; if (q) held++; return [x.s, x.n, x.p, x.d, p(x.chg), q ? q.p : '', q ? p(q.chg) : '', q && ok(q.t) ? WQ.istDay(q.t) + ' ' + WQ.clock(q.t, true) : '', qm ? qm.short : '', x.mc, x.pe, x.pb, p(x.roe), p(x.roce), x.de, p(x.sg), p(x.pg), x.q, x.pfc ? WFProfit.label(x.pfc) : 'Not classified', x.pas || '', x.plr, x.pqi, (x.pfb || []).includes('strict-improving-losses') ? 'Passes' : 'No', x.sec || '', x.adv, w(x.wd), w(x.ww), w(x.wm), x.v ? x.v.l : '', s.tr, s.inv, s.t1, s.rr, x.d].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','); });
     const qv = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`, act = Object.keys(scr.cf).map((k) => CF.core.describe(SF[k], scr.cf[k])), pr = PRESETS.find((q) => q.id === scr.f.preset);
     const older = rows.filter((x) => x.d && closeDay() && x.d < closeDay()).length;
     const meta = [['WaveFolio screen'], ['Price basis', 'Settled close. Rows are matched, ordered and counted on the Close column only.'], ['Close date (list cutoff)', closeDay() || ''], ['Rows with an older close date', older], ['List built (IST)', universe.built ? WQ.istDay(Date.parse(universe.built)) + ' ' + WQ.clock(Date.parse(universe.built), true) : ''], ['Exported (IST)', WQ.istDay(now) + ' ' + WQ.clock(now, true)],
-      ['Latest quote coverage', pxMode === 'close' ? 'Switched off' : `${held} of ${rows.length} rows (quotes are held only for rows that were on screen; blank = not held, never zero)`], ['Latest quotes read (IST)', held && live.at ? WQ.clock(live.at, true) : ''], ['Quote source', 'Yahoo Finance quote feed; it can lag the exchange and is not an exchange feed'], ['Wave columns use the chart', { wd: 'Daily', ww: 'Weekly', wm: 'Monthly' }[scr.f.tf]], ['Default', scr.f.pe0 ? 'Profitable only (PE > 0)' : 'All listed stocks'], ['Scan', pr ? pr.t : 'None'], ['Filters (all must hold)', act.length ? act.join(' AND ') : 'None'], ['Rows', rows.length], ['Units', 'Percentages in percent; market cap in INR crore. Blank = unavailable, never zero.'], []].map((m) => m.map(qv).join(',')).join('\n');
+      ['Latest quote coverage', pxMode === 'close' ? 'Switched off' : `${held} of ${rows.length} rows (quotes are held only for rows that were on screen; blank = not held, never zero)`], ['Latest quotes read (IST)', held && live.at ? WQ.clock(live.at, true) : ''], ['Quote source', 'Yahoo Finance quote feed; it can lag the exchange and is not an exchange feed'], ['Wave columns use the chart', { wd: 'Daily', ww: 'Weekly', wm: 'Monthly' }[scr.f.tf]], ['Companies', uniGate(wlOnlyNow()).gate ? 'Trailing PE above 0' : wlOnlyNow() ? 'Watchlist' : 'All listed companies'], ['Earnings category', 'Classified from provider statements, not from exchange filings; ' + WFProfit.VERSION], ['Scan', pr ? pr.t : 'None'], ['Filters (all must hold)', act.length ? act.join(' AND ') : 'None'], ['Rows', rows.length], ['Units', 'Percentages in percent; market cap in INR crore. Blank = unavailable, never zero.'], []].map((m) => m.map(qv).join(',')).join('\n');
     const blob = new Blob(['\ufeff' + meta + '\n' + head.join(',') + '\n' + lines.join('\n')], { type: 'text/csv' }), a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = `wavefolio-screen-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
@@ -1277,7 +1394,7 @@
     const SN = { fired: 'Fired', stale: 'Stale', pending: 'Pending' };
     const AF = { sym: { label: 'Stock', type: 'text', group: 'Alert', get: (a) => a.sym, eg: 'TCS' }, type: { label: 'Condition', type: 'cat', group: 'Alert', options: [['above', 'At or above a price'], ['below', 'At or below a price'], ['near', 'Within 3% of a price']], get: (a) => (a.type === 'above' || a.type === 'below' ? a.type : 'near') },
       level: numF('Alert price', 'Alert', (a) => (ok(a.level) ? a.level : null), { unit: '₹', eg: '500' }), status: { label: 'Status', type: 'cat', group: 'Alert', options: Object.entries(SN), get: (a) => (SN[a.status] ? a.status : 'pending') },
-      last: numF('Price it was checked against', 'Alert', (a) => (ok(a.lastPrice) ? a.lastPrice : null), { unit: '₹', eg: '500', missing: 'Not checked yet' }), created: { label: 'Created', type: 'date', group: 'Alert', get: (a) => new Date(a.created + 19800000).toISOString().slice(0, 10) } };
+      last: numF('Price it was checked against', 'Alert', (a) => (ok(a.lastPrice) ? a.lastPrice : null), { unit: '₹', eg: '500', missing: 'Not checked yet' }), created: { label: 'Created', type: 'date', group: 'Alert', get: (a) => new Date(a.created + 19800000).toISOString().slice(0, 10) }, why: { label: 'Why', type: 'text', group: 'Alert', get: (a) => a.label || '', eg: 'target' }, ran: { label: 'Check last ran', type: 'date', group: 'Alert', get: (a) => { const t = a.ran || a.checked; return t ? new Date(t + 19800000).toISOString().slice(0, 10) : ''; } } };
     const ACOLS = [['sym', 'Stock', 0], ['type', 'Condition', 0], ['why', 'Why', 0], ['status', 'Status', 0], ['last', 'Price it was checked against', 1], ['ran', 'Check last ran', 0], ['created', 'Created', 0], ['x', '', 0]];
     const alSt = alertsPage.st || (alertsPage.st = keepSt('alerts', {}));
     const drawA = () => { if (!all.length) return; const rows = kitA.sorted(kitA.filter(all));
@@ -1380,6 +1497,24 @@
       <p class="dim small" style="margin:10px 0 0">Replay redraws the chart using only candles up to the signal date, with today’s engine version. It shows what the data looked like then; it cannot restore an older engine’s exact count.</p>`;
     $$('#sperf [data-replay]').forEach((b) => b.addEventListener('click', () => startReplay(sym, A, b.dataset.replay)));
     try { fitTables(); } catch { /* layout helper */ }
+    stockExits(sym, el);
+  }
+  // the simulated exits of this stock's own logged signals, from the published comparison (same trades, same formulas); a custom stop runs here on the same candles
+  async function stockExits(sym, el) {
+    if ((window.WFSwitch || {}).exitChoices === false) return; const box = document.createElement('div'); box.id = 'sx'; el.appendChild(box); box.innerHTML = '<h4 style="margin-top:16px">Exits compared on this stock</h4><div class="muted">Loading…</div>';
+    const [X, BK, XP, XS, XB] = await Promise.all([getJson('data/exit-research.json'), getJson('data/exit-books.json'), import('./exit-plan.mjs').catch(() => null), import('./exit-sim.mjs').catch(() => null), import('./exit-books.mjs').catch(() => null)]); if (!box.isConnected) return;
+    const H = '<h4 style="margin-top:16px">Exits compared on this stock</h4>', rows = X && X.rows ? X.rows.filter((r) => r.s === sym) : []; if (!XP || !XS || !X || !X.rows) { box.innerHTML = H + '<div class="na">Unavailable: the exit comparison has not been published yet.</div>'; return; }
+    if (!rows.length) { box.innerHTML = H + '<div class="na">This stock has no new bullish signal in the exit comparison. The comparison covers bullish signals logged since tracking began; bearish signals are not traded in it.</div>'; return; }
+    let id = 'wave', pctv = 6, P = null; const SN = { NF: 'No fill', NR: 'Not run', O: 'Open', S: 'Stopped', T: 'Target', X: 'Time exit' }, idx = (k) => X.policies.indexOf(k);
+    const tradeOf = async (r, k, pc) => { if (!r.tr) return null; if (k === 'wave-close') return (BK && BK.closeTrades && BK.closeTrades[r.id]) || null; if (k !== 'custom') return r.tr[idx(k)] || null; if (!P) P = await getJson('data/exit-paths.json'); const b = XB && XB.pathMap(P, r.id); if (!b || !(pc > 0 && pc < 100)) return null; return XB.tuple(XS.simulate(b, { inv: r.inv, t1: r.t1, atr: r.atr }, { type: 'fixed', pct: pc }, X.rules)); };
+    const W3 = (r) => (r.st === 'I' ? 'Invalidated ' + esc(r.br ? r.br.d : '') + (r.br && r.br.wick ? ' (wick only)' : '') : r.st === 'T' ? 'Target first' : r.st === 'O' ? 'Open' : r.t1 == null ? 'No levels' : 'Waiting');
+    const draw = async () => { const T = await Promise.all(rows.map((r) => tradeOf(r, id, pctv))); if (!box.isConnected) return; const foc = document.activeElement && document.activeElement.id; const D = '<span class="dim">—</span>', pc = (v) => (ok(v) ? `<span class="${v > 0 ? 'pos' : v < 0 ? 'neg' : ''}">${spct(v, 2)}</span>` : D);
+      const st = (r) => { if (!r.en || !r.en.px) return null; return XP.exitPlan({ entry: r.en.px, inv: r.inv, t1: r.t1, atr: r.atr, adv: r.adv, cap: 1e6, risk: 1, slip: X.rules.costs.slippagePctEachSide, cost: X.rules.costs.roundTripChargesPct }, id, pctv); };
+      box.innerHTML = `${H}<div class="psz"><label style="flex:1 1 260px">Exit<select id="sx-id">${XP.CHOICES.map((c) => `<option value="${c.id}" ${c.id === id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>${id === 'custom' ? `<label>Stop, % below entry<input id="sx-pct" type="number" inputmode="decimal" min="0.1" max="99" step="0.1" value="${pctv ?? ''}"></label>` : ''}</div>
+        <div class="tablewrap flat"><table class="scr" id="sx-t"><thead><tr><th>Signal date</th><th>Chart</th><th class="n">Entry fill</th><th class="n">Target 1</th><th class="n">Wave invalidation</th><th class="n">Simulated stop</th><th class="n">R/R before costs</th><th class="n">R/R after costs</th><th>Trade</th><th class="n">Net result</th><th class="n">Worst dip</th><th class="n">Best rise</th><th>The wave itself</th></tr></thead><tbody>${rows.map((r, i) => { const t = T[i], q = st(r); return `<tr><td>${esc(r.d)}</td><td>${esc({ D: 'Daily', W: 'Weekly', M: 'Monthly' }[r.tf] || '—')}</td><td class="n">${r.en && r.en.px ? px(r.en.px) : '<span class="dim">no fill</span>'}</td><td class="n">${ok(r.t1) ? px(r.t1) : D}</td><td class="n">${ok(r.inv) ? px(r.inv) : D}</td><td class="n">${q && q.stop != null ? px(q.stop) : q ? `<span class="dim" title="${esc(q.why)}">none</span>` : D}</td><td class="n">${q && q.gross != null ? num(q.gross, 2) : D}</td><td class="n">${q && q.net != null ? num(q.net, 2) : D}</td><td>${t ? SN[t[0]] : r.tr ? 'Unavailable' : 'Not simulated yet'}${t && t[15] === 1 ? ' <span class="tag tag-warn">sale waiting for the next open</span>' : ''}</td><td class="n">${t ? pc(t[1]) : D}</td><td class="n">${t ? pc(t[2]) : D}</td><td class="n">${t ? pc(t[3]) : D}</td><td>${W3(r)}</td></tr>`; }).join('')}</tbody></table></div>
+        <p class="dim small">Simulated trades from the same comparison as the Performance page, to the close of ${esc((BK && BK.sessions && BK.sessions[BK.sessions.length - 1]) || X.asOf || (X.built || '').slice(0, 10))}. Net of ${num(X.rules.costs.slippagePctEachSide, 1)}% slippage each side and ${num(X.rules.costs.roundTripChargesPct, 2)}% charges. A wider exit never changes whether the wave failed. One stock says nothing about which exit is better.</p>`;
+      const sx = $('#sx-id'); sx.addEventListener('change', () => { id = sx.value; draw(); }); const ip = $('#sx-pct'); if (ip) ip.addEventListener('change', () => { pctv = +ip.value; draw(); }); if (foc === 'sx-id') sx.focus(); try { fitTables(); } catch { /* layout helper */ } };
+    draw();
   }
   function startReplay(sym, A, date) {
     const charts = A.charts.map((c) => (c.error ? c : Object.assign({}, c, { bars: c.bars.filter((x) => dayOf(x.t) <= date) }))), res = {};
@@ -1622,7 +1757,7 @@
         <div><dt>Next review</dt><dd>${p ? esc(p.next) : 'When a new swing forms.'}</dd></div>
       </dl>
       ${(() => { const e = o.evidence; if (!e) return '';
-        const fund = sc && sc.total != null ? `Fundamental score ${sc.total}/100 (${sc.grade}), calculated from annual filings` : null;
+        const fund = sc && sc.total != null ? `Fundamental score ${sc.total}/100 (${sc.grade}), calculated from the provider’s annual figures` : null;
         const lean = o.tone === 'bear' ? -1 : ['buy', 'bull'].includes(o.tone) ? 1 : 0;
         const bull = e.bull.slice(), bear = e.bear.slice(); if (fund) (good ? bull : bear).push(fund);
         const li = (a) => (a.length ? a.map((x) => `<li>${esc(x)}</li>`).join('') : '<li class="dim">None found</li>');
@@ -1665,8 +1800,9 @@
       </dl>
       ${warn.length ? `<div class="note warn" style="margin-top:8px">${warn.map(esc).join(' ')}</div>` : ''}
       <h3 style="margin-top:14px">Position-size calculator</h3>
+      ${live && p.dir === 1 && window.WFSwitch && window.WFSwitch.exitChoices !== false ? `<div class="psz" id="ps-exitrow"><label style="flex:1 1 260px">Exit to size against<select id="ps-exit"></select></label><label id="ps-pctl" hidden>Stop, % below entry<input id="ps-pct" type="number" inputmode="decimal" min="0.1" max="99" step="0.1"></label></div>` : ''}
       ${live ? `<div class="psz"><label>Capital ₹<input id="ps-cap" type="number" min="0" step="10000" value="${ps.cap}"></label><label>Max risk %<input id="ps-risk" type="number" min="0" max="100" step="0.25" value="${ps.risk}"></label><label>Slippage %<input id="ps-slip" type="number" min="0" step="0.05" value="${ps.slip}"></label><label>Charges % (round trip)<input id="ps-cost" type="number" min="0" step="0.05" value="${ps.cost}"></label></div><div id="ps-out" class="small"></div>
-      <p class="dim small" style="margin:6px 0 0"><span class="tag tag-user">Your assumption</span> Capital, risk, slippage and charges are your inputs, saved in this browser. Entry is the ${ck.entryIs} and the exit is the invalidation level of the selected count. Earnings dates, correlation with your other holdings and taxes are not included. This is arithmetic, not a recommendation to take the position.</p>` : '<div class="na">Unavailable: the selected count has no live entry and invalidation to size against.</div>'}`;
+      <p class="dim small" style="margin:6px 0 0"><span class="tag tag-user">Your assumption</span> Capital, risk, slippage and charges are your inputs, saved in this browser. Entry is the ${ck.entryIs}. The exit starts as the invalidation of the selected count; another choice applies to this stock and chart in this tab only, and changes no list, score, count or saved record. Earnings dates, correlation with your other holdings and taxes are not included. This is arithmetic, not a recommendation to take the position.</p>` : '<div class="na">Unavailable: the selected count has no live entry and invalidation to size against.</div>'}`;
     if (!live) return;
     const calc = () => {
       for (const k of ['cap', 'risk', 'slip', 'cost']) ps[k] = Math.max(0, +$('#ps-' + k).value || 0);
@@ -1677,13 +1813,29 @@
       $('#ps-out').innerHTML = qty < 1 ? '<div class="note warn">With these inputs not even one share fits inside the risk limit.</div>'
         : `<table class="levels"><tr><td>Risk budget</td><td>₹${num(budget, 0)}</td></tr><tr><td>Loss per share if invalidated, after slippage and charges</td><td>₹${fmt(perShare)}</td></tr><tr><td>${p.dir === 1 ? 'Shares' : 'Shares (short side: cash shorting is intraday only in India)'}</td><td><b>${qty.toLocaleString('en-IN')}</b></td></tr><tr><td>Position value</td><td>₹${num(val, 0)} <span class="dim">(${pct(ps.cap ? val / ps.cap : 0, 0)} of capital)</span></td></tr>${ok(rr) ? `<tr><td>Reward to risk to target 1, after costs</td><td>${num(rr, 2)}</td></tr>` : ''}${ok(advShare) ? `<tr><td>Share of an average day’s trading</td><td class="${advShare > 0.02 ? 'bad' : ''}">${pct(advShare, 2)}</td></tr>` : ''}</table>${val > ps.cap ? '<div class="note warn" style="margin-top:6px">The position would be larger than your capital. Lower the risk % or skip the setup.</div>' : ''}${ok(rr) && rr < 1 ? '<div class="note warn" style="margin-top:6px">After costs the reward to target 1 is smaller than the risk.</div>' : ''}`;
     };
-    ['cap', 'risk', 'slip', 'cost'].forEach((k) => $('#ps-' + k).addEventListener('input', calc)); calc();
+    // ---- other exits: the same formulas as the exit comparison on the Performance page
+    const xKey = 'wf.exit.' + hashSym() + '.' + (TFBACK[view.tf] || '') + (view.scen ? '.' + view.scen : ''); let XP = null, xsel = { id: 'wave', pct: 6 }; try { Object.assign(xsel, JSON.parse(sessionStorage.getItem(xKey) || '{}')); } catch { /* private mode */ }
+    const atrRs = () => (XP && XP.W ? XP.W.wilderAtr(db) : null), lastD = db.length ? dayOf(db[db.length - 1].t) : '—';
+    const plan = () => (XP ? XP.exitPlan({ entry: ck.entry, inv: lv.invalidation, t1: lv.t1 ?? null, atr: atrRs(), adv, ...ps }, xsel.id, xsel.pct) : null);
+    const drawPlan = () => { if (!XP || p.dir !== 1 || xsel.id === 'wave') return; const q = plan(), a = atrRs(), row = (k, v) => `<tr><td>${k}</td><td>${v}</td></tr>`, inr = (v) => '₹' + num(v, 0);
+      $('#ps-out').innerHTML = `<table class="levels" id="ps-plan">${row('Entry assumed', `₹${px(q.entry)} <span class="dim">(${esc(ck.entryIs)})</span>`)}${row('Target 1', q.t1 ? '₹' + px(q.t1) : '<span class="dim">none ahead</span>')}${row('Wave invalidation (the count fails here, whatever exit is chosen)', '₹' + px(lv.invalidation))}${row('Stop under the chosen exit', q.stop == null ? `<b class="bk-unk">None</b> <span class="dim">${esc(q.why)}</span>` : `<b>₹${px(q.stop)}</b> <span class="dim">(${pct(q.dist, 1)} below entry)</span>`)}
+        ${/^atr/.test(q.id) ? row('ATR used', a == null ? '<span class="dim">Unavailable: fewer than 15 daily candles</span>' : `₹${px(a)} <span class="dim">(14 periods, daily candles, up to ${esc(lastD)}; the comparison freezes it at entry)</span>`) : ''}${row('Risk budget', inr(q.budget))}
+        ${q.stop == null ? row('Shares, reward to risk, loss', '<b class="bk-unk">Not defined</b> <span class="dim">unknown, not zero</span>') : row('Loss per share at the stop, after slippage and charges', '₹' + px(q.perShare)) + row('Shares', `<b>${q.qty.toLocaleString('en-IN')}</b>`) + row('Position value', `${inr(q.value)} <span class="dim">(${pct(ps.cap ? q.value / ps.cap : 0, 0)} of capital)</span>`) + row('Reward to risk to target 1', q.gross == null ? '<span class="dim">no target ahead</span>' : `${num(q.gross, 2)} before costs, <b>${num(q.net, 2)}</b> after`) + row('Loss at the stop', inr(q.atStop)) + row('Loss if the sale fills 5% beyond the stop', inr(q.stressed)) + row('Loss if no sale is possible at all', inr(q.allLost)) + row('Share of an average day’s trading', q.part == null ? '<b class="bk-unk">Unknown</b>' : pct(q.part, 2))}</table>
+        ${q.qty === 0 ? '<div class="note warn">With these inputs not even one share fits inside the risk limit.</div>' : ''}${q.notes.length ? `<div class="note warn" style="margin-top:6px">${q.notes.map(esc).join(' ')}</div>` : ''}<p class="dim small">Simulated exit, for research. ${esc(q.version)}.</p>`; };
+    const calcAll = () => { calc(); drawPlan(); const c = $('#ps-pctl'); if (c) c.hidden = xsel.id !== 'custom'; };
+    ['cap', 'risk', 'slip', 'cost'].forEach((k) => $('#ps-' + k).addEventListener('input', calcAll)); calcAll();
+    if ($('#ps-exit')) (async () => { try { const [M, W] = await Promise.all([import('./exit-plan.mjs'), import('./exit-sim.mjs')]); XP = { ...M, W }; } catch { const x = $('#ps-exitrow'); if (x) x.remove(); return; }
+      const sx = $('#ps-exit'), pc = $('#ps-pct'); if (!sx || !el.isConnected) return; sx.innerHTML = XP.CHOICES.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join(''); if (!XP.CHOICES.some((c) => c.id === xsel.id)) xsel.id = 'wave'; sx.value = xsel.id; pc.value = xsel.pct;
+      const keep = () => { try { if (xsel.id === 'wave') sessionStorage.removeItem(xKey); else sessionStorage.setItem(xKey, JSON.stringify(xsel)); } catch { /* private mode */ } calcAll(); const b = $('#bk-add'); if (b && b.dataset.done) { b.textContent = 'Update in the paper basket'; delete b.dataset.done; } };
+      sx.addEventListener('change', () => { xsel.id = sx.value; keep(); }); pc.addEventListener('input', () => { xsel.pct = pc.value === '' ? null : +pc.value; keep(); }); calcAll(); })();
     { const host = $('#ps-out'); if (host && p.dir === 1 && ck.v && ck.v.stopOk) { const wrap = document.createElement('p'); wrap.className = 'small'; wrap.style.margin = '10px 0 0';
       wrap.innerHTML = `<button class="btn" id="bk-add" type="button">Add to paper basket</button> <span class="dim">This size is for one stock on its own. The <a href="#/basket">paper basket</a> checks it against one capital balance with your other positions.</span>`; host.after(wrap);
-      $('#bk-add').addEventListener('click', () => { const B = basketLoad(), sym = hashSym(), sec = ($('.js-sec') || {}).textContent || '', known = sec && !/unavailable|not applicable|loading/i.test(sec);
+      $('#bk-add').addEventListener('click', () => { if ($('#bk-add').dataset.done) { location.hash = '#/basket'; return; } const B = basketLoad(), sym = hashSym(), sec = ($('.js-sec') || {}).textContent || '', known = sec && !/unavailable|not applicable|loading/i.test(sec);
         const it = { s: sym, tf: TFBACK[view.tf], dir: 1, ref: ck.entry, inv: lv.invalidation, t1: lv.t1 ?? null, sector: known ? sec.trim() : '', adv: ok(adv) ? adv : null, d: (uniMap.get(sym) || {}).d || '' };
+        // the chosen exit travels with the setup: which count, which rule, and the assumptions behind it. The wave's own invalidation is kept beside the simulated stop.
+        const q = plan(); Object.assign(it, { sid: `${sym}|${it.tf}|${view.scen || 0}|${it.d}`, winv: lv.invalidation, pol: 'wave', polName: 'Original wave invalidation', asm: { entryIs: ck.entryIs, slip: ps.slip, cost: ps.cost } }); if (q && q.id !== 'wave') { it.inv = q.stop; it.pol = q.id; it.polName = q.name; it.polV = q.version; if (/^atr/.test(q.id)) it.asm.atr = atrRs(); }
         const i = B.items.findIndex((x) => x.s === sym && x.tf === it.tf); if (i >= 0) B.items[i] = it; else B.items.push(it); store.set('basket', B);
-        $('#bk-add').textContent = 'Added. Open the paper basket'; $('#bk-add').addEventListener('click', () => { location.hash = '#/basket'; }, { once: true }); }, { once: true }); } }
+        $('#bk-add').textContent = 'Added. Open the paper basket'; $('#bk-add').dataset.done = '1'; }); } }
   }
 
   // Wave inspector: one row per leg of the selected count, with the evidence behind it. Clicking a row frames those candles.
@@ -1770,7 +1922,7 @@
       </dl>
       <p class="st"><span class="tag tag-inf">Model inference</span><b>What has happened.</b> ${esc(p.text)}</p>
       <p class="st"><span class="tag tag-inf">Model inference</span><b>What must happen next.</b> ${esc(p.next)}</p>
-      <p class="st"><span class="tag tag-calc">Calculated</span><b>Why this confidence.</b> ${esc(p.confidenceWhy.join('; '))}. This is a rule-based grade, not a probability.</p>
+      <p class="st"><span class="tag tag-calc">Calculated</span><b>Why this confidence.</b> ${esc(p.confidenceWhy.join('; '))}. This is a rule-based grade, not a probability.</p>${p.confidenceTally ? `<details class="small" id="cf-tally"><summary>How the grade adds up: ${p.confidenceTally.total} = ${esc(p.confidence)}</summary><table class="levels">${p.confidenceTally.steps.map(([t, v]) => `<tr><td>${esc(t)}</td><td>${typeof v === 'number' ? (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v) : esc(v)}</td></tr>`).join('')}<tr><td><b>Total</b> <span class="dim">(${esc(p.confidenceTally.bands)})</span></td><td><b>${p.confidenceTally.total}</b></td></tr></table></details>` : ''}
       ${b && b.why ? `<p class="st muted">${esc(b.why)}</p>` : ''}
       ${!isAlt && sc.length > 1 ? `<p class="st"><b>Alternates.</b> ${sc.slice(1).map((a, k) => `${k + 1}. ${esc(a.name)} (${a.direction}, ${a.confidence.toLowerCase()} confidence)`).join(' · ')}. ${ok(primary.levels.invalidation) ? `An alternate becomes preferred if price moves ${primary.dir === 1 ? 'below' : 'above'} ₹${fmt(primary.levels.invalidation)}, which invalidates the primary.` : ''}</p>` : ''}
       ${isAlt ? `<p class="st muted">This is not the preferred count. It ranks below the primary because of ${p.confidence.toLowerCase()} confidence or an earlier end point.</p>` : ''}
@@ -1826,7 +1978,7 @@
     const d = new Date(t * 1000);
     if (tf === '1mo') { d.setUTCMonth(d.getUTCMonth() + 1); return d.getTime() / 1000; }
     if (tf === '1wk') return t + 7 * 86400;
-    do { d.setUTCDate(d.getUTCDate() + 1); } while (d.getUTCDay() === 0 || d.getUTCDay() === 6);
+    do { d.setUTCDate(d.getUTCDate() + 1); } while (!window.WFQuote.isSessionDay(d.toISOString().slice(0, 10)));
     return d.getTime() / 1000;
   }
   const EMAS = [[21, '#f472b6'], [50, '#a78bfa'], [100, '#fb923c'], [200, '#e2e8f0']];
@@ -1951,7 +2103,7 @@
   // ---------- fundamentals ----------
   function renderFund(f, daily) {
     const sc = f.scorecard, fin = f.isFinancial, fy = f.lastFY ? f.lastFY.slice(0, 7) : null;
-    const src = `Source: Yahoo Finance fundamentals${f.reportCurrency && f.reportCurrency !== 'INR' ? `, reported in ${esc(f.reportCurrency)} and converted at ₹${num(f.fx, 2)}` : ''} · annual period ending ${fy || '—'} · fetched ${dt(f.fetchedAt, true)}`;
+    const src = `Source: Yahoo Finance fundamentals${f.reportCurrency && f.reportCurrency !== 'INR' ? `, reported in ${esc(f.reportCurrency)} and converted at ₹${num(f.fx, 2)}` : ''} · annual period ending ${fy || '—'} · fetched ${dt(f.fetchedAt, true)} · consolidated or standalone, and the filing date, are not stated by the provider · not reconciled with the exchange filing`;
     const K = (label, val, how) => `<div title="${esc(how || '')}"><span>${label}</span><b>${val}</b></div>`;
     const tabs = {
       Overview: `<div class="kv">
@@ -2039,16 +2191,18 @@
       ${row('Stock candles (stock page)', 'Yahoo Finance chart API', 'Read when you open the page. A candle dated today is left out until 3:45 PM IST', toneBadge('End-of-day', 'neutral'), 'Settled candles only, so counts do not change during the session. 3:45 PM is when today’s candle is first <b>accepted</b>; it is not proof that the provider’s close is final, and a later correction by the provider is picked up at the next read. If the provider sends a dated row with no prices, the candle is rebuilt from that day’s own 15-minute candles and marked “Rebuilt candle”; if that is not possible the day is reported as missing. No candle is ever invented.')}
       ${row('Screener list (closes, ratios, wave badges)', 'Calculated at build time from Yahoo data', 'A refresh is attempted every weekday at 3:45 PM IST, and on each site update', toneBadge('End-of-day', 'neutral'), `List built: ${universe.built ? dt(universe.built, true) : '—'}. Each row carries its own closing date, because one refresh can hold different dates for different stocks. Filters, sorting, ranks and exports use these closes only. A stale answer from the provider never replaces a newer close already published. Rows that are older, rebuilt, missing a day or corrected are listed in <a href="/data/exceptions.json">the exceptions file</a>${universe.dataCheck ? ` (${Object.values(universe.dataCheck.counts || {}).reduce((a, b) => a + (+b || 0), 0).toLocaleString('en-IN')} at the last full refresh)` : ''}.`)}
       ${row('Three different times', 'Shown separately wherever they matter', '—', toneBadge('Read me', 'neutral'), '<b>Close date</b>: the session a settled close belongs to. <b>Built or calculated</b>: when this site last read and processed it (list: at the refresh; stock page: when you opened it). <b>Quote time</b>: the trade time the provider attaches to an intraday quote, shown next to when your browser received it. They are never merged into one “updated” time.')}
-      ${row('NSE stock list', 'NSE archives (EQUITY_L.csv), series EQ, BE, BZ', 'Each build', toneBadge('End-of-day', 'neutral'), 'Every listed equity is kept. The Screener’s default view shows trailing PE above 0 only; that is a view filter you can switch off, not a rule for being on the site. The Coverage table below shows each page’s total.')}
-      ${row('Financial statements and ratios', 'Yahoo Finance fundamentals time series', 'Fetched on page load; cached 6 hours', toneBadge('Reported', 'neutral'), 'Annual and recent quarterly figures as standardised by Yahoo. USD reporters are converted to INR. Can differ from annual reports, especially for banks and after mergers.')}
+      ${row('NSE stock list', 'NSE archives (EQUITY_L.csv), series EQ, BE, BZ', 'Each build', toneBadge('End-of-day', 'neutral'), 'Every listed equity is kept. The Screener opens on companies with a trailing PE above 0; choose “All companies” there to see every one. The Coverage table below shows each page’s total.')}
+      ${row('Financial statements and ratios', 'Yahoo Finance fundamentals time series', 'Fetched on page load; cached 6 hours', toneBadge('Reported', 'neutral'), 'Annual and recent quarterly figures as standardised by Yahoo. They have not been reconciled with the exchange filing. The feed does not say whether a figure is consolidated or standalone, when it was filed, or which items are exceptional. USD reporters are converted to INR. Can differ from annual reports, especially for banks and after mergers.')}
       ${row('Wave counts, confidence, levels', `${esc(NW.VERSION)} running in your browser`, 'Recalculated on every visit', toneBadge('Model output', 'watch'), 'Algorithmic. Not reviewed by an analyst. Confidence is a rule-based grade, not a probability.')}
       ${row('Old Nifty 50 backtest (historical)', 'Our own test: Nifty 50, 10 years, daily candles', 'One-time (Dec 2026), on an earlier engine version', toneBadge('Historical', 'watch'), 'Kept for the record only. It was run before the current engine and has not been repeated, so it says nothing about today’s counts. The Performance page is the forward record.')}
       ${row('Index ticker at the top of each page', 'Yahoo Finance quote feed', 'This site asks every 20 seconds, 9:10 AM to 3:50 PM IST', toneBadge('Follows the feed', 'watch'), '20 seconds is how often this site asks, not how often the provider updates. Labelled RECENT when the provider’s quote time is under 3 minutes old, DELAYED up to 20 minutes, STALE beyond that, CLOSED outside the session. Never live or real-time: this is not an exchange-certified feed.')}
       ${row('Latest quote beside a stock’s close', 'Yahoo Finance quote feed (batched)', 'This site asks every 25 seconds, 9:15 AM to 3:35 PM IST, for the rows on screen only', toneBadge('Follows the feed', 'watch'), 'The second part of the site that moves during the day. Shown only when “Close + latest quote” is chosen in the status bar. Each quote carries the provider’s trade time and the time your browser received it. It never changes a filter, sort order, rank, wave count, signal or export basis, and a quote that arrives late or out of order is dropped. “Distance now” to a level is measured from this quote to the same frozen level and is marked provisional; a level touched intraday is a <b>provisional touch</b> until a settled candle confirms it.')}
-      ${row('Fundamentals tab (scores, lenses, traits)', 'Calculated in your browser from the screener list', 'Every weekday at 3:45 PM IST', toneBadge('Model output', 'watch'), 'Scores are percentile ranks against other profitable NSE companies, built on four to five years of accounts. A ranking of past numbers, not a forecast. Method and research sources are on the Fundamentals page.')}
-      ${row('Market open / closed', 'Timetable (Mon–Fri 9:15–15:30 IST)', 'Clock in your browser', toneBadge('Approximate', 'neutral'), 'Exchange holidays and special sessions are not in the timetable, so the open/closed label can be wrong on those days. Research data does not depend on it: a session exists only when the provider returns a dated candle for it, on any day of the week.')}
+      ${row('Fundamentals tab (scores, lenses, traits)', 'Calculated in your browser from the screener list', 'Every weekday at 3:45 PM IST', toneBadge('Model output', 'watch'), 'Scores are percentile ranks against the other rated NSE companies, built on four to five years of accounts. A ranking of past numbers, not a forecast. Method and research sources are on the Fundamentals page.')}
+      ${row('Market open / closed', 'NSE holiday circulars for 2026 and 2027, and the 9:15 to 15:30 IST session', 'Kept in the site; updated when NSE publishes a year', toneBadge('Calendar', 'neutral'), `Weekends, the exchange’s published holidays and its special sessions are followed (${Object.entries(WFCal.SOURCE).map(([y, v]) => `${y}: ${esc(v)}`).join('; ')}). A closure announced at short notice is not known in advance, so “open” is shown only once trades dated today are seen. A refresh is not a session: on a holiday the list keeps the last close and is not called late.`)}
       ${row('Indices, ETFs and commodities', 'Yahoo Finance', 'Indices and ETFs with the daily refresh; commodity futures trade into the night', toneBadge('Per instrument', 'neutral'), 'Each of these shows its own last-trade date. Commodity futures (MCX hours run to late evening) and global indices do not follow the 9:15 to 3:30 NSE session, so their “close” is the provider’s latest settled daily bar, which may be a different date from the stocks.')}
-      ${row('Sector, shareholding, concalls, order book, bank ratios, corporate actions, estimates', '—', '—', '<span class="na">Unavailable</span>', 'No verified source connected. Links to NSE and BSE are provided on each stock page.')}
+      ${row('Sector and industry', 'Yahoo Finance company profile', 'Collected once per stock at the daily refresh, from 29 Dec 2026', toneBadge('Provider classification', 'neutral'), `Not the exchange’s own classification. Recorded so far for <span id="src-sec">…</span> stocks. It is stored with new signals only; older signals stay “Not recorded”.`)}
+      ${row('Nifty 500 Total Return Index', '—', '—', '<span class="na">Not connected</span>', 'Sold by subscription. The site can read a licensed file once one is set up; until then nothing here says whether a list beat the market.')}
+      ${row('Shareholding, concalls, order book, bank ratios, corporate actions, estimates', '—', '—', '<span class="na">Unavailable</span>', 'No verified source connected. Links to NSE and BSE are provided on each stock page.')}
       </tbody></table></div>
       <h2 id="coverage">Coverage and data health</h2>
       <div id="cov"><div class="loading">Counting…</div></div>
@@ -2057,8 +2211,24 @@
   }
   // Coverage and data health: every list page counts a different set of stocks, for a stated reason. This table shows each
   // denominator, its rule and what is left out, all counted from the same published list.
+  // which stock is in which set, by id: PE above 0 (A), rated on Fundamentals (B), has the quality score used on lists (Q)
+  function bridgeSets(S) {
+    let L = []; try { L = rateAll().list; } catch { L = []; } const B = new Set(L.map((r) => r.x.s)), A = new Set(S.filter((x) => x.pe > 0).map((x) => x.s)), Q = new Set(S.filter((x) => ok(x.q)).map((x) => x.s));
+    const why = (x) => (B.has(x.s) ? null : !(x.pe > 0) ? 'No positive trailing PE' : !ok(x.p) ? 'No price' : !(x.mc > 0) ? 'Market cap unknown' : !(x.pe >= 3) ? 'PE under 3 (probable one-off gain)' : x.de < 0 || x.pb < 0 ? 'Negative net worth' : 'Too few ratios to score');
+    return { A, B, Q, why };
+  }
+  function bridge(S) {
+    const { A, B, Q, why } = bridgeSets(S), nf = (v) => v.toLocaleString('en-IN'), both = S.filter((x) => A.has(x.s) && Q.has(x.s)).length, W = {}; S.forEach((x) => { if (A.has(x.s) && !B.has(x.s)) { const k = why(x); W[k] = (W[k] || 0) + 1; } });
+    const out = Object.values(W).reduce((a, b) => a + b, 0), r = (l, v, cls = '') => `<tr class="${cls}"><td>${l}</td><td class="n">${v}</td></tr>`, stray = S.filter((x) => B.has(x.s) && !A.has(x.s)).length;
+    return `<h3 id="bridge" style="margin-top:16px">Why the profitable, rated and scored totals differ</h3>
+      <div class="tablewrap flat"><table class="scr coh" id="br-t"><thead><tr><th>Step</th><th class="n">Companies</th></tr></thead><tbody>
+      ${r('<b>Trailing PE above 0</b> (Screener starting view)', '<b>' + nf(A.size) + '</b>')}${Object.entries(W).sort((a, b) => b[1] - a[1]).map(([k, v]) => r('− ' + esc(k), nf(v))).join('')}${r('<b>= Rated and ranked on Fundamentals</b>', '<b>' + nf(B.size) + '</b>')}${r('Check: first line − removed − rated', nf(A.size - out - B.size + stray))}
+      ${r('<b>Trailing PE above 0</b>', '<b>' + nf(A.size) + '</b>')}${r('− without a quality score (too few figures)', nf(A.size - both))}${r('+ no positive PE, but enough provider figures for a quality score', nf(Q.size - both))}${r('<b>= Has a quality score</b> (“Quality” on lists; the research funnel’s fundamentals row)', '<b>' + nf(Q.size) + '</b>')}</tbody></table></div>
+      <p class="dim small">A quality score only means the provider had enough figures. Loss-making companies can have one. It does not make a company eligible for the default Top list. <button class="btn sm" id="br-csv" type="button">Download the list by company</button></p>`;
+  }
   async function coverageCard() {
     const el = $('#cov'); if (!el) return; await uniReady; await emaLoad();
+    { const z = $('#src-sec'); if (z) z.textContent = `${(universe.stocks || []).filter((x) => x.sec).length.toLocaleString('en-IN')} of ${(universe.stocks || []).length.toLocaleString('en-IN')}`; }
     const S = universe.stocks || [], n = (f) => S.filter(f).length, N = S.length, ix = (universe.indices || []).length;
     const priced = n((x) => ok(x.p)), prof = n((x) => x.pe > 0), nonPos = n((x) => ok(x.p) && !(x.pe > 0));
     const rated = n((x) => ok(x.p) && x.mc > 0 && x.pe >= 3 && !(x.de < 0) && !(x.pb < 0));
@@ -2071,11 +2241,12 @@
       <div class="tablewrap"><table class="src"><thead><tr><th>Set</th><th class="n">Stocks</th><th>Rule</th><th>Left out, and why</th></tr></thead><tbody>
       ${row('Listed equities read from NSE', N, 'NSE equity list, series EQ, BE and BZ', 'ETFs, indices and commodities are separate (' + ix + ' instruments on their own pages)')}
       ${row('With a closing price', priced, 'The price feed returned daily candles', (N - priced).toLocaleString('en-IN') + ' with no price data (shown as unavailable)')}
-      ${row('Profitable (Screener default view)', prof, 'Trailing twelve-month PE above 0', nonPos.toLocaleString('en-IN') + ' priced stocks have no positive PE: loss-making, or earnings missing from the feed. These two cases cannot be told apart yet. Remove the “PE &gt; 0” filter on the Screener to see them')}
+      ${row('Trailing PE above 0 (Screener starting view)', prof, 'The provider’s trailing twelve-month PE is above 0. This is not the same as reported profit', nonPos.toLocaleString('en-IN') + ' priced stocks have no positive PE: a loss, or no earnings figure. The earnings categories below tell the two apart. “All companies” on the Screener shows them')}
+      ${S.some((x) => x.pfc) ? row('Provider-reported profitable, or a recent turnaround', n((x) => WFProfit.coreEligible(x)[0]), 'Classified from provider statements (' + esc(WFProfit.VERSION) + '). This is what the default Top list and the paper basket use', Object.entries(S.filter((x) => !WFProfit.coreEligible(x)[0]).reduce((m, x) => { const k = x.pfc ? WFProfit.label(x.pfc) : 'Not classified'; m[k] = (m[k] || 0) + 1; return m; }, {})).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${esc(k)} ${v.toLocaleString('en-IN')}`).join(' · ')) : ''}
       ${row('Eligible for a Fundamentals rating', rated, 'Price, market cap, PE of 3 or more, positive net worth', 'PE under 3 is left out as a probable one-off gain; negative net worth is left out. ' + fin.toLocaleString('en-IN') + ' lenders are ranked among themselves')}
       ${(() => { let got = null; try { got = rateAll().list.length; } catch { got = null; } return row('Rated and ranked on Fundamentals', got, 'Eligible, and enough ratios to score profitability, growth and valuation, plus strength or cash generation (not needed for lenders)', got == null ? 'Unavailable' : (rated - got).toLocaleString('en-IN') + ' eligible stocks have too few ratios in the feed and are not ranked. This is the total the Fundamentals page shows'); })()}
       ${row('Checked on VCP', tt, 'At least 222 daily candles for the trend template', (priced - tt).toLocaleString('en-IN') + ' priced stocks have too little history. ' + s2.toLocaleString('en-IN') + ' pass all eight Stage 2 checks')}
-      ${row('On EMA Radar', emaN, 'Has price and EMA figures (any PE)', 'Not limited to profitable companies, which is why this total is the largest')}
+      ${row('On EMA Radar', emaN, 'Has price and EMA figures (any PE)', 'Not limited by earnings, which is why this total is large')}
       ${row('With a wave count', wave, 'A rule-valid count on at least one timeframe', (priced - wave).toLocaleString('en-IN') + ' priced stocks have no reliable count')}
       ${row('In a tracked research setup', tracked, 'Verdict is confirmed bullish, developing bullish or bearish', 'These are the stocks ranked on Top setups and logged on Performance')}
       ${row('Closing date older than the latest', stale, 'Stock did not trade on ' + esc(last || '—') + ', or its refresh failed', 'Suspended or illiquid stocks, and source errors (' + ((universe.stats || {}).failed ?? '—') + ' failed at the last full refresh)')}
@@ -2083,7 +2254,9 @@
       ${row('Traded value unknown', noAdv, '', 'Liquidity shown as unknown; never ranked as liquid')}
       ${row('Fundamentals score unavailable', noQ, '', 'Shown as a dash; contributes 0 points to the setup score and is labelled as missing')}
       </tbody></table></div>
-      <p class="dim small" style="margin:8px 0 0">Profitability is defined only as trailing PE above 0 on the price feed’s standardised accounts. The publication date of each company’s results is not available from this source, so the list is not point-in-time. Exceptional items are not removed except where stated on the Fundamentals page.</p>`;
+      ${bridge(S)}
+      <p class="dim small" style="margin:8px 0 0">Three different things are easy to mix up: a trailing PE above 0 (one ratio from the provider), an earnings category (sign and direction of net profit in the provider’s statements), and a score (a ranking among rated companies). The date each company’s results were published is not in this feed, so none of them is point-in-time. Exceptional items are not removed.</p>`;
+    $('#br-csv').addEventListener('click', () => { const F = bridgeSets(S), q1 = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`, a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + [['WaveFolio: which company is in which set'], ['Close date', closeDay() || ''], ['Symbol', 'Company', 'PE', 'Trailing PE above 0', 'Has a quality score', 'Rated on Fundamentals', 'Why not rated', 'Earnings category']].map((r) => r.map(q1).join(',')).concat(S.map((x) => [x.s, x.n, x.pe, F.A.has(x.s) ? 'Yes' : 'No', F.Q.has(x.s) ? 'Yes' : 'No', F.B.has(x.s) ? 'Yes' : 'No', F.why(x) || '', x.pfc ? WFProfit.label(x.pfc) : 'Not classified'].map(q1).join(','))).join('\n')], { type: 'text/csv' })); a.download = `wavefolio-coverage-${closeDay() || 'list'}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); });
     try { fitTables(); } catch { /* layout helper */ }
   }
   // ---------- live performance ----------
@@ -2138,6 +2311,7 @@
   // Exit research (data/exit-research.json, written at each full refresh): one entry, many predeclared exits, and what price
   // did after the wave failed. Three records kept apart: the wave's own result, the simulated trade, the later price path.
   const exitSt = { grp: 'all', cut: 'all' };
+  const exitName = (id) => (id === 'wave' ? 'Original wave invalidation' : id === 'time' ? 'Target or time, no price stop' : id.startsWith('fixed-') ? 'Fixed ' + id.slice(6) + '% stop' : id.startsWith('atr-') ? 'ATR × ' + id.slice(4) + ' stop' : id);
   async function perfExit() {
     const el = $('#pf-exit'); if (!el) return; let X = null;
     try { const r = await fetch('data/exit-research.json', { cache: 'no-cache' }); if (r.ok) X = await r.json(); } catch { /* not published yet */ }
@@ -2145,7 +2319,7 @@
     const head = `<h2 class="cohh">Signal analysis: exits and recovery <small class="muted" style="font-weight:400">simulations on daily candles for new bullish signals; separate from the ranked lists above</small></h2>`;
     if (!X || X.pending || !X.summary) { el.innerHTML = `${head}<div class="note warn" id="px-none"><b>Not worked out yet.</b> ${esc((X && X.note) || 'Exit research is worked out at the next full refresh (3:45 PM IST on trading days).')}</div>`; return; }
     const sc = X.scope, R = X.rules, pcs = (v, d = 2) => (ok(v) ? (v > 0 ? '+' : v < 0 ? '−' : '') + num(Math.abs(v) * 100, d) + '%' : '<span class="dim">—</span>'), nn = (v) => (ok(v) ? Math.round(v).toLocaleString('en-IN') : '—');
-    const PN = (id) => (id === 'wave' ? 'Original wave invalidation' : id === 'time' ? 'Target or time, no price stop' : id.startsWith('fixed-') ? 'Fixed ' + id.slice(6) + '% stop' : id.startsWith('atr-') ? 'ATR × ' + id.slice(4) + ' stop' : id);
+    const PN = exitName;
     const GR = [['all', 'Confirmed and developing'], ['confirmed', 'Confirmed only'], ['developing', 'Developing only']], CUT = [['all', 'All invalidations'], ['wickOnly', 'Wick only (close stayed above)'], ['closeBreach', 'Closed at or below the level']];
     let XS = null; try { XS = await import('./exit-sim.mjs'); } catch { /* the breakdowns and the custom stop need this module; the published tables do not */ }
     if (!el.isConnected) return; // the reader left this page while the file was loading
@@ -2184,9 +2358,9 @@
       <div class="note warn" id="px-warn"><b>Simulation, not a result.</b> ${nn(sc.records)} new bullish signals on ${nn(sc.stocks)} stocks over ${sc.dates.length} signal dates (${esc(sc.dates[0] || '')} to ${esc(sc.dates[sc.dates.length - 1] || '')}). ${closedMax < 100 ? 'No exit policy has 100 closed trades with a full holding period yet, so <b>no policy can be called better than another</b>.' : ''} Open trades are marked to the last close. Rules ${esc(R.version)}.</div>
       <p class="small muted" id="px-scope" style="margin:6px 0"><b>Where the ${nn(sc.records)} go:</b> ${nn(sc.noLevels)} without usable levels + ${nn(sc.awaitingNextSession)} awaiting their first session + ${nn(sc.noCandles)} without candles + ${nn(sc.studied)} studied. <b>The wave itself</b> (its own touch rule, unchanged by any stop): ${nn(sc.targetFirst)} target first + ${nn(sc.invalidatedFirst)} invalidated first + ${nn(sc.open)} open = ${nn(sc.studied)}. ${sc.ledgerDisagrees ? `<b class="neg">${nn(sc.ledgerDisagrees)} records disagree with the signal log.</b>` : 'This recount agrees with the signal log on every record.'}</p>
       ${(() => { const U = universe.stocks || [], w0 = (X.summary.all || [])[0] || {}, any = (x) => [x.wd, x.ww, x.wm].some((w) => w && w.c && w.c !== 'NONE'), trk = (x) => x.v && ['CONF', 'DEV', 'BEAR'].includes(x.v.c);
-        const rows = [['Stocks in the published list', U.length, 'Every NSE stock the refresh could read. Delisted and renamed stocks are not tracked point in time (no security master).'], ['with a price history long enough for a wave count on at least one chart', U.filter(any).length, ''], ['with fundamentals rated', U.filter((x) => ok(x.q)).length, 'Provider statements'], ['with an earnings category', U.filter((x) => x.pfc).length, 'Written by the full refresh; 0 means the refresh has not run on this version yet'], ['in a tracked research status today', U.filter(trk).length, 'Confirmed, developing or bearish'],
+        const rows = [['Stocks in the published list', U.length, 'Every NSE stock the refresh could read. Delisted and renamed stocks are not tracked point in time (no security master).'], ['with a price history long enough for a wave count on at least one chart', U.filter(any).length, ''], ['with a quality score from provider statements (loss-makers included)', U.filter((x) => ok(x.q)).length, 'Not the same as the companies ranked on the Fundamentals page: <a href="#/sources">the bridge is on Data sources</a>'], ['with provider-reported profit or a recent turnaround', U.filter((x) => WFProfit.coreEligible(x)[0]).length, 'The earnings rule of the default Top list'], ['with an earnings category', U.filter((x) => x.pfc).length, 'Written by the full refresh; 0 means the refresh has not run on this version yet'], ['in a tracked research status today', U.filter(trk).length, 'Confirmed, developing or bearish'],
           ['New bullish signals in the ledger (the scope of this study)', sc.records, `${nn(sc.stocks)} stocks, ${sc.dates.length} signal dates`], ['− without usable levels', sc.noLevels, ''], ['− awaiting their first session', sc.awaitingNextSession, ''], ['− without candles', sc.noCandles, ''], ['= studied', sc.studied, ''], ['− not filled at the next open (gap beyond a level, or no trade)', w0.noFill, ''], ['= simulated fills', w0.filled, 'The same for every exit']];
-        return `<details class="note" id="px-bridge" style="margin:6px 0"><summary><b>From every stock to a simulated fill</b> <span class="dim small">each step with its own count</span></summary><div class="tablewrap flat" style="margin-top:8px"><table class="scr coh" id="px-bridge-t"><thead><tr><th>Step</th><th class="n">Count</th><th>Note</th></tr></thead><tbody>${rows.map(([l, v, n]) => `<tr><td>${esc(l)}</td><td class="n">${nn(v)}</td><td class="muted small">${esc(n)}</td></tr>`).join('')}</tbody></table></div><p class="dim small">The first five rows describe the list as published today; the ledger rows describe the signals logged since tracking began, so the two parts are not a single subtraction.</p></details>`; })()}
+        return `<details class="note" id="px-bridge" style="margin:6px 0"><summary><b>From every stock to a simulated fill</b> <span class="dim small">each step with its own count</span></summary><div class="tablewrap flat" style="margin-top:8px"><table class="scr coh" id="px-bridge-t"><thead><tr><th>Step</th><th class="n">Count</th><th>Note</th></tr></thead><tbody>${rows.map(([l, v, n]) => `<tr><td>${esc(l)}</td><td class="n">${nn(v)}</td><td class="muted small">${/<a href/.test(n) ? n : esc(n)}</td></tr>`).join('')}</tbody></table></div><p class="dim small">The first six rows describe the list as published today; the ledger rows describe the signals logged since tracking began, so the two parts are not a single subtraction.</p></details>`; })()}
       <div class="card cohc"><h3>Exit comparison <small class="muted" style="font-weight:400">same signals, same next-session entry, same target and costs; only the exit differs</small></h3>
         <label class="fno-sort">Signals<select id="px-grp">${GR.map(([v, t]) => `<option value="${v}" ${v === exitSt.grp ? 'selected' : ''}>${t}</option>`).join('')}${byOpts(X.summaryBy, 'signals', exitSt.grp)}</select></label>
         <label class="fno-sort">Exit type<select id="px-pt">${PT.map(([v, t]) => `<option value="${v}" ${v === (exitSt.pt || '') ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
@@ -2220,10 +2394,10 @@
       <div class="card cohc" id="px-pf"><h3>Portfolio test of each exit <small class="muted" style="font-weight:400">one ₹1 crore paper book per exit: cash, slots and whole shares</small></h3>
         ${(() => { const PF = X.portfolio, PR = X.portfolioRules; if (!PF || !PR) return '<p class="small muted">Worked out by the first full refresh after this version goes live.</p>'; const md = exitSt.pm === 'risk' ? 'risk' : 'capital';
           return `<label class="fno-sort">Position size<select id="px-pm"><option value="capital" ${md === 'capital' ? 'selected' : ''}>Equal capital: ₹10 lakh each</option><option value="risk" ${md === 'risk' ? 'selected' : ''}>Equal planned risk: ₹1 lakh to the stop</option></select></label>
-          <div class="tablewrap flat" role="region" aria-label="Portfolio test" tabindex="0"><table class="scr coh wi" id="px-pft"><thead><tr><th>Exit policy</th><th class="n">Candidates</th><th class="n">Taken</th><th class="n" title="No free slot among the 10">Skipped, no slot</th><th class="n">Skipped, no cash</th><th class="n" title="A position in the same stock was still open">Skipped, already held</th><th class="n">Closed</th><th class="n">Still open</th><th class="n">Realised ₹</th><th class="n" title="Open positions marked to the latest close, net of assumed exit costs">Open, marked ₹</th><th class="n">Final value ₹</th><th class="n">Return</th><th class="n" title="Largest fall from a peak on closed trades only. Falls inside open trades are not in this figure.">Largest fall, closed trades</th><th class="n">Longest run of losses</th><th class="n" title="Total bought divided by the capital">Turnover</th></tr></thead><tbody>
+          <div class="tablewrap flat" role="region" aria-label="Portfolio test" tabindex="0"><table class="scr coh wi" id="px-pft"><thead><tr><th>Exit policy</th><th class="n">Candidates</th><th class="n">Taken</th><th class="n" title="No free slot among the 10">Skipped, no slot</th><th class="n">Skipped, no cash</th><th class="n" title="A position in the same stock was still open">Skipped, already held</th><th class="n">Closed</th><th class="n">Still open</th><th class="n">Realised ₹</th><th class="n" title="Open positions marked to the latest close, net of assumed exit costs">Open, marked ₹</th><th class="n">Final value ₹</th><th class="n">Return</th><th class="n" title="Secondary figure. Largest fall from a peak on closed trades only. Falls inside open trades are not in this figure; see the daily accounts below.">Closed trades only: largest fall</th><th class="n">Longest run of losses</th><th class="n" title="Total bought divided by the capital">Turnover</th></tr></thead><tbody>
           ${PF.filter((x) => !exitSt.pt || x.policy === exitSt.pt || x.policy.startsWith(exitSt.pt + '-')).map((x) => { const v = x[md]; return !v ? `<tr><td>${esc(PN(x.policy))}</td><td colspan="14" class="muted">Left out: this exit has no price stop, so equal planned risk is not defined</td></tr>` : `<tr data-pfp="${esc(x.policy)}"><td>${esc(PN(x.policy))}</td><td class="n">${nn(v.candidates)}</td><td class="n">${nn(v.taken)}</td><td class="n">${nn(v.skipped.noSlot)}</td><td class="n">${nn(v.skipped.noCash)}</td><td class="n">${nn(v.skipped.sameStock)}</td><td class="n">${nn(v.closed)}</td><td class="n">${nn(v.stillOpen)}</td><td class="n">${rupee(v.realised)}</td><td class="n">${rupee(v.openMarked)}</td><td class="n">${rupee(v.finalEquity)}</td><td class="n">${pcs(v.returnPct)}</td><td class="n">${pcs(-v.maxDrawdownClosed)}</td><td class="n">${nn(v.worstLosingStreak)}</td><td class="n">${ok(v.turnover) ? num(v.turnover, 2) + '×' : '—'}</td></tr>`; }).join('')}
           </tbody></table></div>
-          <p class="dim small">${esc(PR.order)} ${esc(md === 'risk' ? PR.equalRisk : PR.equalCapital)} ${esc(PR.marks)} Sector limits are not applied (no verified sector source) and liquidity limits are not applied here. Against the market: <b>Unavailable</b> (no total-return index source). Rules ${esc(PR.version)}. <b>This is a simulation with a few sessions of data: it is not a result and no exit can be called better from it.</b></p>`; })()}
+          <p class="dim small">${esc(PR.order)} ${esc(md === 'risk' ? PR.equalRisk : PR.equalCapital)} ${esc(PR.marks)} Sector and liquidity limits are not applied in this table; the limited books below apply them. Against a total-return index: <b>Unavailable</b> (no licensed source). Rules ${esc(PR.version)}. <b>This is a simulation with a few sessions of data: it is not a result and no exit can be called better from it.</b></p>`; })()}
         <div class="tbar" id="px-cs" style="margin-top:10px"><label class="fno-sort">Try another stop size<input id="px-cp" type="number" inputmode="decimal" min="0.1" max="99" step="0.1" placeholder="e.g. 6" value="${ok(exitSt.cp) ? exitSt.cp : ''}" style="width:90px" aria-describedby="px-ch"> %</label><button class="btn sm" id="px-cgo" type="button">Run</button><span class="muted small" id="px-ch">Fixed percentage below the fill. Runs here on the same candles, signals, entry, target and costs.</span></div>
         <div id="px-cr" aria-live="polite">${exitSt.cres ? (exitSt.cres.err ? `<div class="note warn">${esc(exitSt.cres.err)}</div>` : (() => { const c = exitSt.cres, u = c.sum; return `<div class="tablewrap flat" role="region" aria-label="Custom stop result" tabindex="0"><table class="scr coh wi" id="px-ct"><thead><tr><th>Exit</th><th class="n">Signals</th><th class="n">No fill</th><th class="n">Filled</th><th class="n">Open</th><th class="n">Stopped</th><th class="n">Target</th><th class="n">Mean net, all filled</th><th class="n">Median net</th><th class="n">Closed</th><th class="n">Mean net, closed</th><th class="n">Mean result in R</th><th class="n">₹1 crore book, equal capital</th><th class="n">₹1 crore book, equal risk</th></tr></thead><tbody><tr><td>Fixed ${num(c.pct, 2)}% stop (your input)</td><td class="n">${nn(u.signals)}</td><td class="n">${nn(u.noFill)}</td><td class="n">${nn(u.filled)}</td><td class="n">${nn(u.open)}</td><td class="n">${nn(u.stopped)}</td><td class="n">${nn(u.target)}</td><td class="n">${pcs(u.meanNetAll)}</td><td class="n">${pcs(u.medianNetAll)}</td><td class="n">${nn(u.closed)}</td><td class="n">${pcs(u.meanNetClosed)}</td><td class="n">${ok(u.meanRAll) ? num(u.meanRAll, 2) + ' R' : '—'}</td><td class="n">${rupee(c.cap.finalEquity)} <span class="dim small">${nn(c.cap.taken)} taken</span></td><td class="n">${rupee(c.risk.finalEquity)} <span class="dim small">${nn(c.risk.taken)} taken</span></td></tr></tbody></table></div><p class="dim small">Your own stop size is an exploration after the fact. It is not one of the exits registered before the data was seen, and it must not be used to pick a “best” stop.</p>`; })()) : ''}</div></div>
       <div class="card cohc" id="px-ai"><h3>What each exit did with the failed waves <small class="muted" style="font-weight:400">only the signals whose original count was invalidated</small></h3>
@@ -2257,6 +2431,18 @@
     draw();
   }
   // Blind review pack: prepared for an independent analyst. Showing it here is not a claim that anyone has reviewed anything.
+  // daily accounts, limits, paired exits, benchmark and confidence study: drawn by perf-books.mjs from data/exit-books.json
+  const bookSt = keepSt('books', { mode: 'capital', cf: {} });
+  Object.assign(bookSt, store.get('booksView', {}));
+  const getJson = async (u) => { try { const r = await fetch(u, { cache: 'no-cache' }); return r.ok ? await r.json() : null; } catch { return null; } };
+  async function perfBooks(L) {
+    const el = $('#pf-books'); if (!el) return; let M = null; const [BK, X] = await Promise.all([getJson('data/exit-books.json'), getJson('data/exit-research.json')]);
+    try { M = await import('./perf-books.mjs'); } catch { /* reported below */ }
+    if (!el.isConnected) return;
+    if (!M) { el.innerHTML = '<div class="note warn">The daily accounts could not be loaded in this browser.</div>'; return; }
+    M.drawBooks(el, { BK, X, sig: (window.WFSwitch || {}).confidenceStudy === false ? null : L.sig, st: bookSt, PN: exitName, esc, num, keep: () => { const { mode, book, pol, cside, cdim } = bookSt; store.set('booksView', { mode, book, pol, cside, cdim }); }, more: { confidence: true } });
+    const t = $('#px-pf .dim'); if (BK && BK.books && t && !$('#px-pf-see')) t.insertAdjacentHTML('beforebegin', '<p class="small" id="px-pf-see"><b>Falls inside open trades are not in this table.</b> The largest fall of the whole book, valued every day, is in “Daily accounts and portfolio limits” below; use that one to judge risk.</p>');
+  }
   async function perfReview() {
     const el = $('#pf-rev'); if (!el) return; let P = null;
     try { const r = await fetch('data/review-pack.json', { cache: 'no-cache' }); if (r.ok) P = await r.json(); } catch { /* not published yet */ }
@@ -2308,12 +2494,19 @@
       ${row('No fill · skipped · possible corporate action', (b) => `${b.noFill} · ${b.skipped} · ${b.corporateAction}`, 'No fill: did not trade, or opened beyond a level. Skipped: already held or no free slot.')}
       ${row('Net result per closed position, average (expectancy)', (b) => pcs(b.netMean))}${row('Net result per closed position, median', (b) => pcs(b.netMedian))}
       ${row('Share of closed positions with a gain', (b) => (ok(b.winShare) ? num(b.winShare * 100, 0) + '%' : '<span class="dim">—</span>'))}${row('Average gain · average loss', (b) => `${pcs(b.avgWin)} · ${pcs(b.avgLoss)}`)}
-      ${row('Book return, net of assumed costs', (b) => pcs(b.bookReturn))}${row('Largest fall from a peak', (b) => pcs(b.maxDrawdown))}
+      ${row('Book return, net of assumed costs', (b) => pcs(b.bookReturn))}${row('Largest fall from a peak, whole book valued daily', (b) => `<b>${pcs(b.maxDrawdown)}</b>`, 'The starting capital is the first peak. Open positions are valued at each close.')}
       ${row('Average share of the book invested', (b) => (ok(b.avgExposure) ? num(b.avgExposure * 100, 0) + '%' : '<span class="dim">—</span>'))}${row('New positions per slot per day (turnover)', (b) => (ok(b.turnover) ? num(b.turnover, 3) : '<span class="dim">—</span>'))}
       ${row('Positions larger than 5% of a day\'s traded value', (b) => b.liquidityFlag)}
       ${bn.map((k) => row(esc(k) + ' over the same days', (b) => pcs(b.benchmarks[k]))).join('')}${bn.map((k) => row('Book minus ' + esc(k), (b) => pcs(b.excess[k]))).join('')}
       </tbody></table></div>
+      <div id="pf-fwd-nav"></div>
       <p class="dim small">Entry: ${esc(R.entry || '')} Exit: ${esc(R.exit || '')} Costs: ${R.costs ? R.costs.slippagePctEachSide + '% slippage each side and ' + R.costs.roundTripChargesPct + '% round-trip charges, assumed' : ''}. ${esc(R.benchmark || '')} Losing positions and unfilled entries stay in the record. <a href="data/top-forward.json" download>Download the full record</a> · <a href="data/top-history.json" download>the archived lists</a>.</p>`;
+    // the same record as a whole-share account of ₹1 crore, with the dates of its worst fall and a daily download
+    try { const M = await import('./exit-books.mjs'); if (!el.isConnected) return; const box = $('#pf-fwd-nav'), sizes = (R.books || [10, 25, 50]).filter((n) => F.books[n]), days = [...new Set(sizes.flatMap((n) => F.books[n].pos.flatMap((p) => (p.dr || []).map((x) => x[0]))))].sort(); if (!box || !days.length) return;
+      const V = sizes.map((n) => ({ n, v: M.rankedNav(F.books[n], n, days) })), rs = (v) => '₹' + Math.round(v).toLocaleString('en-IN');
+      box.innerHTML = `<h3>Daily account of ₹1 crore in each list <small class="muted" style="font-weight:400">${esc(days[0])} to ${esc(days[days.length - 1])}, whole shares</small></h3><div class="tablewrap flat" role="region" aria-label="Daily account of the ranked lists" tabindex="0"><table class="scr coh wi" id="pf-fwd-nt"><thead><tr><th>List</th><th class="n">Positions</th><th class="n">Value at the last close</th><th class="n">Return</th><th class="n">Largest daily fall</th><th>Peak to low</th><th>Recovery</th><th class="n">Average invested</th><th class="n">Missing marks</th><th>Daily values</th></tr></thead><tbody>${V.map(({ n, v }) => { const s = v.stats, z = v.rows[v.rows.length - 1]; return `<tr><td>Top ${n}</td><td class="n">${v.positions}</td><td class="n">${rs(z.nav)}</td><td class="n">${pcs(s.returnPct)}</td><td class="n"><b>${pcs(s.maxDrawdown)}</b></td><td>${s.maxDrawdown ? `${esc(s.peakDate === 'start' ? 'Start' : s.peakDate)} to ${esc(s.troughDate)}` : 'No fall yet'}</td><td>${s.maxDrawdown ? (s.recoveredOn ? 'Recovered ' + esc(s.recoveredOn) : 'Still under water') : '—'}</td><td class="n">${ok(v.exposureAvg) ? num(v.exposureAvg * 100, 0) + '%' : '—'}</td><td class="n">${v.staleMarks}</td><td><button class="btn sm" type="button" data-fnav="${n}">CSV</button></td></tr>`; }).join('')}</tbody></table></div><p class="dim small">Each list has its own ₹1 crore, split into 10, 25 or 50 equal parts. Built from the stored daily returns, which are after costs. The table above treats shares as divisible, so its return can differ slightly. No sector or liquidity limit is applied; these are research accounts, not a cleared portfolio.</p>`;
+      box.querySelectorAll('[data-fnav]').forEach((b) => b.addEventListener('click', () => { const { v } = V.find((x) => x.n === +b.dataset.fnav), m = [['WaveFolio forward record, daily values (paper book)'], ['List', 'Top ' + b.dataset.fnav], ['Rules', R.version || ''], ['Data cutoff', days[days.length - 1]], ['Not investment advice']]; m.start = 1e7; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + M.navCsv(v.rows, m)], { type: 'text/csv' })); a.download = `wavefolio-top${b.dataset.fnav}-daily-values.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }));
+    } catch { /* the published table above does not depend on this */ }
   }
   async function perfCohorts(L) {
     const el = $('#pf-coh'); if (!el) return; await emaSigLoad(); cohReg.length = 0;
@@ -2364,6 +2557,7 @@
 
   // ---------- paper basket: several research setups against one capital balance (local, opt-in, no orders) ----------
   const basketLoad = () => { const b = store.get('basket', null) || {}; return { cfg: Object.assign({}, window.WFBasket.DEF, { slip: 0.2, cost: 0.25 }, b.cfg || {}), items: Array.isArray(b.items) ? b.items : [], holdings: Array.isArray(b.holdings) ? b.holdings : [], pending: Array.isArray(b.pending) ? b.pending : [] }; };
+  const bkSt = { cf: {} };
   async function basketPage() {
     await uniReady; document.title = 'Paper basket · WaveFolio';
     const WB = window.WFBasket, inr = (v) => (ok(v) ? '₹' + Math.round(v).toLocaleString('en-IN') : '—'), f2 = (v) => (ok(v) ? Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—');
@@ -2378,7 +2572,7 @@
       const R = WB.allocate(B.cfg, used, hold, B.pending), E = R.existingTotals, P = R.proposed, C = R.combined, hasH = B.holdings.length > 0;
       const pc = (v) => (ok(v) && cap > 0 ? ` <span class="dim">(${num(v / cap * 100, 2)}%)</span>` : '');
       const UNK = '<b class="bk-unk">Unknown</b>', cell = (v, atLeast) => (v == null ? UNK + (ok(atLeast) && atLeast > 0 ? ` <span class="dim small">at least ${inr(atLeast)} from the positions that have a level</span>` : '') : `<b class="${v > 0 ? 'neg' : ''}">${inr(v)}</b>${pc(v)}`);
-      const stressTxt = num((1 - B.cfg.stress) * 100, 0);
+      const stressTxt = num((1 - B.cfg.stress) * 100, 0), itOf = (l) => used.find((x) => x.s === l.s && (x.tf || '') === (l.tf || ''));
       app.innerHTML = `<div class="about bk"><div class="hbar"><h1>Paper basket</h1><span class="tag tag-warn">Simulation · research only</span><span class="sp"></span></div>
         <p class="muted small">A what-if on paper, kept in this browser only. It never places an order and does not recommend any stock or size. It answers one question: with what you already hold and these setups all drawing on <b>one</b> pool of money, what fits, what does not, and what could be lost. The starting figures are an editable example.</p>
         <div class="card"><h3>Your limits <span class="dim small">all editable; nothing leaves this browser</span></h3><div class="bk-f">${FIELDS.map(([k, l, st]) => `<label>${l}<input type="number" inputmode="decimal" min="0" step="${st}" data-bk="${k}" value="${B.cfg[k] ?? ''}"></label>`).join('')}
@@ -2406,10 +2600,17 @@
           </tbody></table></div>` : '<div class="na">No holdings entered. Without them the figures above describe the proposed setups only.</div>'}
           <div class="bk-f"><label>Symbol<input id="bh-s" maxlength="20" autocomplete="off"></label><label>Quantity (shares)<input id="bh-q" type="number" min="0" step="1" inputmode="numeric"></label><label>Current price, ₹ <span class="dim">(empty: the list's close)</span><input id="bh-p" type="number" min="0" step="0.05" inputmode="decimal"></label><label>Average cost, ₹ (optional)<input id="bh-a" type="number" min="0" step="0.05" inputmode="decimal"></label><label>Sector (optional)<input id="bh-sec" maxlength="40" autocomplete="off"></label><label>Your invalidation, ₹ (optional)<input id="bh-i" type="number" min="0" step="0.05" inputmode="decimal"></label><label>Your stress fall, % (optional)<input id="bh-st" type="number" min="0" max="100" step="1" inputmode="decimal"></label><label>Or value only, ₹ <span class="dim">(risk stays unknown)</span><input id="bh-v" type="number" min="0" step="1000" inputmode="decimal"></label><button class="btn" id="bh-add" type="button">Add holding</button></div>
           <p class="dim small" id="bh-msg">The invalidation and stress fall are your own assumptions; the site does not supply them for holdings. A holding entered as a value only keeps its risk Unknown.</p></div>
-        <div class="card"><h3>Setups in the basket <span class="dim small">${B.items.length} added</span></h3>${outCore.length ? `<div class="note warn" id="bk-earn"><b>${outCore.length} setup${outCore.length > 1 ? 's are' : ' is'} outside the core earnings rule</b> (loss-making, break-even, unknown or unsupported earnings): ${outCore.map((x) => `${esc(x.s)} (${esc(WFProfit.label((uniMap.get(x.s) || {}).pfc))})`).join(', ')}. ${B.cfg.allowNonCore ? 'You have chosen to size them anyway, as research.' : '<b>Not sized and not counted in the totals below</b>: only core candidates are allocated.'} <label style="display:block;margin-top:6px"><input type="checkbox" id="bk-allow" ${B.cfg.allowNonCore ? 'checked' : ''}> Size these as well (research only, my choice)</label></div>` : ''}${B.items.length ? `<div class="tablewrap flat" role="region" aria-label="Paper basket lines" tabindex="0"><table class="scr coh wi"><thead><tr><th>Stock</th><th>Chart</th><th class="n">Reference</th><th class="n">Invalidation</th><th class="n">Shares</th><th class="n">Value</th><th class="n">Loss at invalidation</th><th class="n">Share of a day's traded value</th><th class="n">Days to exit at your cap</th><th>What limited it</th><th></th></tr></thead><tbody>
-          ${R.lines.map((l) => `<tr><td><a href="#/s/${encodeURIComponent(l.s)}${l.tf ? '?tf=' + l.tf : ''}"><b class="mono">${esc(l.s)}</b></a></td><td>${esc({ D: 'Daily', W: 'Weekly', M: 'Monthly' }[l.tf] || '')}</td><td class="n">${f2(l.ref)}</td><td class="n">${f2(l.inv)}</td><td class="n"><b>${l.qty.toLocaleString('en-IN')}</b>${ok(l.wanted) && l.wanted !== l.qty ? ` <span class="dim small">of ${l.wanted.toLocaleString('en-IN')}</span>` : ''}</td><td class="n">${inr(l.value)}</td><td class="n">${l.qty ? inr(l.lossAtInv) : '—'}</td><td class="n">${ok(l.advShare) ? (l.advShare > 0 && l.advShare < 0.0005 ? 'under 0.1%' : num(l.advShare * 100, 1) + '%') : 'Unknown'}</td><td class="n">${l.qty ? days(l.exitDays) : '—'}</td><td class="small">${[...l.binding, ...l.notes].map(esc).join('; ') || '<span class="dim">nothing: full size</span>'}</td><td><button class="btn sm" type="button" data-rm="${esc(l.s)}|${esc(l.tf)}" aria-label="Remove ${esc(l.s)} from the paper basket">Remove</button></td></tr>`).join('')}
+        <div class="card"><h3>Setups in the basket <span class="dim small">${B.items.length} added</span></h3>${outCore.length ? `<div class="note warn" id="bk-earn"><b>${outCore.length} setup${outCore.length > 1 ? 's are' : ' is'} outside the core earnings rule</b> (loss-making, break-even, unknown or unsupported earnings): ${outCore.map((x) => `${esc(x.s)} (${esc(WFProfit.label((uniMap.get(x.s) || {}).pfc))})`).join(', ')}. ${B.cfg.allowNonCore ? 'You have chosen to size them anyway, as research.' : '<b>Not sized and not counted in the totals below</b>: only core candidates are allocated.'} <label style="display:block;margin-top:6px"><input type="checkbox" id="bk-allow" ${B.cfg.allowNonCore ? 'checked' : ''}> Size these as well (research only, my choice)</label></div>` : ''}${B.items.length ? `<div class="tablewrap flat" role="region" aria-label="Paper basket lines" tabindex="0"><table class="scr coh wi"><thead><tr><th>Stock</th><th>Chart</th><th>Exit chosen</th><th class="n">Reference</th><th class="n">Wave invalidation</th><th class="n">Level the loss is measured to</th><th class="n">Shares</th><th class="n">Value</th><th class="n">Loss at invalidation</th><th class="n">Share of a day's traded value</th><th class="n">Days to exit at your cap</th><th>What limited it</th><th></th></tr></thead><tbody>
+          ${R.lines.map((l) => `<tr data-bl="${esc(l.s)}|${esc(l.tf)}"><td><a href="#/s/${encodeURIComponent(l.s)}${l.tf ? '?tf=' + l.tf : ''}"><b class="mono">${esc(l.s)}</b></a></td><td>${esc({ D: 'Daily', W: 'Weekly', M: 'Monthly' }[l.tf] || '')}</td><td class="small">${esc((itOf(l) || {}).polName || 'Original wave invalidation')}${(itOf(l) || {}).pol === 'wave-close' ? ' <span class="dim">(sold at the next open, price uncertain)</span>' : ''}</td><td class="n">${f2(l.ref)}</td><td class="n">${f2((itOf(l) || {}).winv ?? l.inv)}</td><td class="n">${l.inv == null ? UNK : f2(l.inv)}</td><td class="n"><b>${l.qty.toLocaleString('en-IN')}</b>${ok(l.wanted) && l.wanted !== l.qty ? ` <span class="dim small">of ${l.wanted.toLocaleString('en-IN')}</span>` : ''}</td><td class="n">${inr(l.value)}</td><td class="n">${l.qty ? inr(l.lossAtInv) : '—'}</td><td class="n">${ok(l.advShare) ? (l.advShare > 0 && l.advShare < 0.0005 ? 'under 0.1%' : num(l.advShare * 100, 1) + '%') : 'Unknown'}</td><td class="n">${l.qty ? days(l.exitDays) : '—'}</td><td class="small">${[...l.binding, ...l.notes].map(esc).join('; ') || '<span class="dim">nothing: full size</span>'}</td><td><button class="btn sm" type="button" data-rm="${esc(l.s)}|${esc(l.tf)}" aria-label="Remove ${esc(l.s)} from the paper basket">Remove</button></td></tr>`).join('')}
           </tbody></table></div><p class="dim small">Traded value is the 20-session average of close × volume from the site's daily candles. It says nothing about spread, order-book depth or circuit limits, which are unknown here. Mixed timeframes are different horizons held together.</p>` : '<div class="na">Nothing added yet. Open a stock, go to Technicals, and use "Add to paper basket" under the position calculator.</div>'}</div>
         <p class="small"><button class="btn" id="bk-clear" type="button">Empty the basket</button> <span class="dim">Research tool only. Not investment advice. No return or profit is guaranteed. Always verify data and use your own judgment.</span></p></div>`;
+      if (B.items.length) { // hides rows only: every total above is worked out before this and includes every setup
+        const F = { s: { label: 'Stock', type: 'text', group: 'Setup', get: (l) => l.s, eg: 'TCS' }, tf: { label: 'Chart', type: 'cat', group: 'Setup', options: [['D', 'Daily'], ['W', 'Weekly'], ['M', 'Monthly']], get: (l) => l.tf || '' }, ex: { label: 'Exit chosen', type: 'cat', group: 'Setup', options: [...new Set(R.lines.map((l) => (itOf(l) || {}).polName || 'Original wave invalidation'))].map((v) => [v, v]), get: (l) => (itOf(l) || {}).polName || 'Original wave invalidation' },
+          q: numF('Shares', 'Size', (l) => l.qty, { eg: '1', defOp: 'ge' }), v: numF('Value', 'Size', (l) => l.value, { unit: '₹', eg: '1,00,000', defOp: 'ge' }), loss: numF('Loss at the chosen level', 'Risk', (l) => (l.qty ? l.lossAtInv : null), { unit: '₹', eg: '10,000', missing: 'Not sized or unknown' }), part: numF('Share of traded value', 'Risk', (l) => (ok(l.advShare) ? +(l.advShare * 100).toFixed(8) : null), { unit: '%', eg: '5', missing: 'Unknown' }), days: numF('Days to exit', 'Risk', (l) => (ok(l.exitDays) ? l.exitDays : null), { eg: '1', defOp: 'ge', missing: 'Unknown' }) };
+        const box = document.createElement('div'); box.className = 'fbar2'; box.id = 'bk-fb'; const tw = $$('.bk .tablewrap').find((t) => t.querySelector('[data-bl]')); if (tw) tw.before(box);
+        const paint = () => { const show = new Set(CF.core.apply(R.lines, F, bkSt.cf).map((l) => l.s + '|' + (l.tf || ''))), n = Object.keys(bkSt.cf).length; $$('[data-bl]').forEach((r) => { r.hidden = !show.has(r.dataset.bl); r.style.display = r.hidden ? 'none' : ''; });
+          box.innerHTML = `<button class="btn sm fb-open" type="button" data-drawer aria-haspopup="dialog">${CF.ICON.funnel} Filters (${n})</button>${CF.chips(cfg)}${n ? `<span class="dim small" id="bk-fn">Showing ${show.size} of ${R.lines.length} setups. The totals above always include all of them.</span>` : ''}`; };
+        const cfg = { fields: F, state: bkSt.cf, sort: null, noun: 'setups', rows: () => R.lines, onSort: () => {}, onChange: () => paint() }; CF.bind(box, cfg); paint(); }
       $$('[data-bk]').forEach((el) => el.addEventListener('change', () => { const B2 = basketLoad(), k = el.dataset.bk; B2.cfg[k] = k === 'order' ? el.value : el.value === '' ? null : Math.max(0, +el.value); store.set('basket', B2); setTimeout(draw, 0); }));
       $$('[data-rm]').forEach((el) => el.addEventListener('click', () => { const B2 = basketLoad(), [s2, tf] = el.dataset.rm.split('|'); B2.items = B2.items.filter((x) => !(x.s === s2 && (x.tf || '') === tf)); store.set('basket', B2); draw(); }));
       $$('[data-rh]').forEach((el) => el.addEventListener('click', () => { const B2 = basketLoad(); B2.holdings.splice(+el.dataset.rh, 1); store.set('basket', B2); draw(); }));
@@ -2457,6 +2658,8 @@
     const CFN = { H: 'High', M: 'Medium', L: 'Low' };
     const pc = (v) => (ok(v) ? +(v * 100).toFixed(8) : null); // percent as a number; 8 decimals removes binary noise so 10% is exactly 10
     const SIGNED = 'Signed by signal direction: after a bearish signal a fall in price is a gain. Enter 10 to mean 10%. A return that is still pending never matches a number.';
+    // The provider's daily candles do not contain this signal's own session, so its price was never followed. A stored 0 there is not a return.
+    const noFollow = (r) => r.n === 0 && r.ld === r.d && r.d < (closeDay() || '');
     const retF = (key, label, sess) => ({ label, type: 'num', unit: '%', group: 'Returns', eg: '10', missing: 'Pending', get: (r) => pc(r[key]), help: (sess ? sess + ' after the signal date. ' : '') + SIGNED });
     const F = {
       s: { label: 'Stock', type: 'text', group: 'Signal', get: (r) => r.s, alt: (r) => (uniMap.get(r.s) || {}).n, eg: 'TCS' },
@@ -2466,8 +2669,8 @@
       tf: { label: 'Driving chart', type: 'cat', group: 'Signal', options: [['D', 'Daily'], ['W', 'Weekly'], ['M', 'Monthly'], ['', 'Not recorded']], get: (r) => r.tf || '' },
       mcs: { label: 'MCap at signal', type: 'num', unit: '₹ Cr', group: 'Size', eg: '5,000', defOp: 'ge', missing: 'Not recorded', get: (r) => (ok(r.mc) ? r.mc : null), help: 'Market cap stored on the signal day, in ₹ crore. Older signals did not store it; they are “Not recorded” and are never filled in from today’s value.', presets: [['5,000 and above', { op: 'ge', a: 5000 }], ['1,000 to under 5,000', { op: 'between', a: 1000, b: 4999.99 }], ['Under 1,000', { op: 'lt', a: 1000 }], ['Not recorded', { op: 'missing' }]] },
       mcn: { label: 'Current MCap', type: 'num', unit: '₹ Cr', group: 'Size', eg: '5,000', defOp: 'ge', missing: 'Unavailable', get: (r) => { const m = (uniMap.get(r.s) || {}).mc; return ok(m) ? m : null; }, help: 'Today’s market cap, not the value on the signal day.' },
-      r1: retF('r1', '1 day return', '1 trading session'), r5: retF('r5', '1 week return', '5 trading sessions'), r21: retF('r21', '1 month return', '21 trading sessions'), rl: retF('rl', 'Since signal', ''),
-      raw: { label: 'Raw price change', type: 'num', unit: '%', group: 'Returns', eg: '-12', missing: 'Pending', get: (r) => (ok(r.rl) ? pc(r.rl * (r.sd || 1)) : null), help: 'Plain change in the share price since the signal, not adjusted for direction. A fall from 100 to 88 is −12 here and +12 in “Since signal” for a bearish signal.' },
+      r1: retF('r1', '1 day return', '1 trading session'), r5: retF('r5', '1 week return', '5 trading sessions'), r21: retF('r21', '1 month return', '21 trading sessions'), rl: { ...retF('rl', 'Since signal', ''), missing: 'Unavailable', get: (r) => (noFollow(r) ? null : pc(r.rl)) },
+      raw: { label: 'Raw price change', type: 'num', unit: '%', group: 'Returns', eg: '-12', missing: 'Pending', get: (r) => (ok(r.rl) && !noFollow(r) ? pc(r.rl * (r.sd || 1)) : null), help: 'Plain change in the share price since the signal, not adjusted for direction. A fall from 100 to 88 is −12 here and +12 in “Since signal” for a bearish signal.' },
       n: { label: 'Sessions elapsed', type: 'num', group: 'Signal', eg: '21', get: (r) => r.n ?? 0 },
       p: { label: 'Entry price', type: 'num', unit: '₹', group: 'Prices', eg: '500', get: (r) => (ok(r.p) ? r.p : null) },
       pn: { label: 'Latest price', type: 'num', unit: '₹', group: 'Prices', eg: '500', missing: 'Unavailable', get: (r) => { const v = (uniMap.get(r.s) || {}).p; return ok(v) ? v : null; } },
@@ -2558,6 +2761,7 @@
       <div class="note" id="pf-acct" style="margin-bottom:12px"></div>
       <div class="pfsum" id="pf-sum"></div>
       <div id="pf-exit"></div>
+      <div id="pf-books"></div>
       <div id="pf-coh"></div>
       <div id="pf-rev"></div></div>
       <div data-pv="log">
@@ -2579,7 +2783,7 @@
         <li><b>Survivorship:</b> the universe is today’s NSE list; a stock that is delisted or suspended drops out of future updates.</li>
         <li><b>Selection:</b> ${nInit.toLocaleString('en-IN')} “start cohort” records were already in a setup when tracking began, so their real start is unknown. Tick “New signals only” to leave them out.</li>
         <li><b>Sample:</b> tracking began ${esc(L.started)}. Any percentage with fewer than ${MINN} observations is hidden as an insufficient sample.</li>
-        <li><b>Not measured yet:</b> results by sector, by market regime and by timeframe, maximum drawdown, time in trade.</li></ul></details>
+        <li><b>Measured elsewhere on this page:</b> portfolio falls valued every day, limits on cash, sector and liquidity, and results by confidence, sector, size, liquidity and market regime are under “Signal analysis”. Sector and regime are stored only with signals logged from 29 Dec 2026, so older ones read “Not recorded”.</li></ul></details>
       <div data-pv="log"><h2 class="cohh" id="pf-log">Signal log</h2>
       <p class="muted small" style="margin:0 0 8px">“Score and confidence at signal” is the 0 to 100 setup score and the wave-count confidence as they stood on the day the signal was logged. They are stored once and never recalculated. Recording began with the 22 Dec 2026 refresh, so earlier signals show “Not recorded”; they are not back-filled, because today’s count may differ from the one that produced the signal. The score parts are explained on the <a href="#/top">Top setups</a> page.</p>
       <div class="tbar cf-bar" id="pf-tbar"><button class="btn sm" id="pf-fbtn" type="button" data-drawer aria-haspopup="dialog"></button>
@@ -2609,7 +2813,7 @@
         <tr><td>New bullish, resolved</td><td class="n">${nn(T + I)}</td><td class="muted">${nn(T)} target first + ${nn(I)} invalidated first${T + I ? `; target first among resolved ${pct(T / (T + I), 1)}` : ''}</td></tr></tbody></table></div>
         <span class="dim small">The ranked Top 10, 25 and 50 lists are a different thing again: they are in the “Ranked portfolios” view and are never mixed into these counts.</span>`; }
     perfCohorts(L);
-    perfForward(); perfExit(); perfReview();
+    perfForward(); perfExit(); perfReview(); perfBooks(L);
     CF.bind($('#pf-tbar'), cfg); CF.bind($('#pf-chips'), cfg); CF.bind($('#pf-wrap'), cfg);
     $('#pf-jump').addEventListener('click', () => { if (perf.view !== 'all' && perf.view !== 'log') setView('log'); const hop = () => { const el = $('#pf-log'); if (el) el.scrollIntoView({ block: 'start', behavior: 'instant' }); }; hop(); setTimeout(hop, 300); const fb = $('#pf-fbtn'); if (fb) fb.focus({ preventScroll: true }); }); // instant: on a phone the log is many screens down and a smooth scroll stopped short of it
     $('#pf-origin').addEventListener('change', (e) => { perf.origin = e.target.value; perf.page = 0; draw(); });
@@ -2664,7 +2868,7 @@
       <li>Short setups, triangle thrusts and wave-3 entries were no better than random, so they are shown as context only.</li>
       <li>Nothing has been tested on mid and small caps or on weekly and monthly charts.</li></ul>
       <h2>Fundamentals ranking</h2>
-      <p>The <a href="#/fundamentals">Fundamentals</a> tab ranks every profitable company against the others on profitability, growth, financial strength, cash generation and valuation, and offers lenses based on published research (quality investing, the Piotroski strength test, Greenblatt's return-and-yield ranking, and studies of past multibaggers). The method, its sources and its limits are set out on that page.</p>
+      <p>The <a href="#/fundamentals">Fundamentals</a> tab ranks companies with a trailing PE of 3 or more against each other on profitability, growth, financial strength, cash generation and valuation, and offers lenses based on published research (quality investing, the Piotroski strength test, Greenblatt's return-and-yield ranking, and studies of past multibaggers). The method, its sources and its limits are set out on that page.</p>
       <h2>Fundamental scorecard</h2>
       <p class="muted">Five dimensions (growth, profitability, balance sheet, cash flow, valuation). Each is the share of simple, visible checks that pass; the total is their plain average. Banks and lenders skip balance-sheet and cash-flow checks. Governance, earnings momentum and sector-relative strength are not scored because no verified source is connected.</p>
     </div>`;
@@ -2740,7 +2944,7 @@
   }
   function liveLoop() {
     clearTimeout(live.timer); if (document.hidden) return;
-    const now = new Date(Date.now() + 19800e3), m = now.getUTCHours() * 60 + now.getUTCMinutes(), wd = now.getUTCDay() >= 1 && now.getUTCDay() <= 5;
+    const now = new Date(Date.now() + 19800e3), m = now.getUTCHours() * 60 + now.getUTCMinutes(), wd = WQ.isSessionDay(WQ.istDay(Date.now()));
     const active = wd && m >= 555 && m <= 935; // 9:15 AM to 3:35 PM IST
     livePoll(); live.timer = setTimeout(liveLoop, active ? 25000 : 600000);
   }
@@ -2785,7 +2989,7 @@
   function tkLoop() {
     clearTimeout(tk.timer);
     if (document.hidden) return;
-    const now = new Date(Date.now() + 19800e3), m = now.getUTCHours() * 60 + now.getUTCMinutes(), wd = now.getUTCDay() >= 1 && now.getUTCDay() <= 5;
+    const now = new Date(Date.now() + 19800e3), m = now.getUTCHours() * 60 + now.getUTCMinutes(), wd = WQ.isSessionDay(WQ.istDay(Date.now()));
     const active = wd && m >= 550 && m <= 950; // 9:10 AM to 3:50 PM IST
     tkPoll(); tk.timer = setTimeout(tkLoop, active ? 20000 : 300000);
   }
@@ -2798,7 +3002,8 @@
   });
 
   // ---------- fundamentals ----------
-  const fnd = keepSt('fund', { lens: 'all', fin: true, txt: '', page: 0, per: 50, rated: null });
+  const fnd = keepSt('fund', { lens: 'all', fin: true, txt: '', page: 0, per: 50, rated: null, kx: ['fin', 'page', 'cols'] });
+  const fndMode = () => fnd.mode || (window.innerWidth > 1280 ? 'table' : 'cards'); // until the reader chooses, the layout each screen size already had
   const g5 = (x) => x.sg5 ?? x.sg, p5 = (x) => x.pg5 ?? x.pg;
   const peg = (x) => (x.pe > 0 && p5(x) > 0 ? x.pe / (p5(x) * 100) : null);
   const invPE = (x) => (x.pe > 0 ? 1 / x.pe : null);
@@ -2882,8 +3087,27 @@
       ret: numF('ROCE (ROE for lenders)', 'Figures', (r) => p8f(r.x.fin ? r.x.roe : r.x.roce), { unit: '%', eg: '15', defOp: 'ge' }), g5: numF('Sales growth', 'Figures', (r) => p8f(g5(r.x)), { unit: '%', eg: '10', defOp: 'ge' }), p5: numF('Profit growth', 'Figures', (r) => p8f(p5(r.x)), { unit: '%', eg: '10', defOp: 'ge' }),
       de: numF('Debt/equity', 'Figures', (r) => (r.x.fin || !ok(r.x.de) ? null : r.x.de), { eg: '0.5', defOp: 'le', missing: 'Not applicable (lender) or unknown' }), fy: numF('FCF yield', 'Figures', (r) => (r.x.fin ? null : p8f(r.x.fy)), { unit: '%', eg: '3', defOp: 'ge', missing: 'Not applicable (lender) or unknown' }),
       pe: numF('PE', 'Figures', (r) => (ok(r.x.pe) ? r.x.pe : null), { eg: '25', defOp: 'le' }), fs: numF('Strength tests passed', 'Figures', (r) => (r.x.fsn ? r.x.fs : null), { eg: '6', defOp: 'ge', missing: 'Not checked' }), tc: numF('Traits met', 'Figures', (r) => (r.tr ? r.tc : null), { eg: '5', defOp: 'ge', missing: 'Not checked' }),
-      mc: numF('Market cap', 'Company', (r) => (ok(r.x.mc) && r.x.mc > 0 ? r.x.mc : null), { unit: '₹ Cr', eg: '5,000', defOp: 'ge' }) };
-    const FDCOLS = [['s', 'Company', 0], ['score', 'Score', 1], ['pil', 'P G S C V', 0], ['ret', 'ROCE', 1], ['g5', 'Sales growth', 1], ['p5', 'Profit growth', 1], ['de', 'Debt/equity', 1], ['fy', 'FCF yield', 1], ['pe', 'PE', 1], ['fs', 'Strength', 1], ['tc', 'Traits', 1], ['mc', 'MCap ₹Cr', 1]];
+      mc: numF('Market cap', 'Company', (r) => (ok(r.x.mc) && r.x.mc > 0 ? r.x.mc : null), { unit: '₹ Cr', eg: '5,000', defOp: 'ge' }),
+      rank: numF('Overall rank', 'Score', (r) => r.rank, { eg: '100', defOp: 'le', help: 'Place by overall score among every rated company. It does not change with filters or lenses.' }),
+      ...Object.fromEntries(PILLARS.map((P) => ['p_' + P.k, numF(P.t + ' score', 'Score', (r) => (r.pil[P.k] == null ? null : +r.pil[P.k].toFixed(4)), { eg: '70', defOp: 'ge', missing: 'Not rated', help: P.d })])),
+      sec: { label: 'Sector', type: 'text', group: 'Company', get: (r) => r.x.sec || '', eg: 'Industrials', help: 'Provider classification, collected from 29 Dec 2026. Empty = not recorded yet.' },
+      pf: { label: 'Company earnings', type: 'cat', group: 'Company', options: PFO(), get: (r) => r.x.pfc || 'NA', help: 'Classified from provider statements, not from exchange filings.' },
+      pqi: numF('Better quarters', 'Company', (r) => (r.x.pqi ? +String(r.x.pqi).split('/')[0] : null), { eg: '3', defOp: 'ge', missing: 'Not measured', help: 'Quarters with a higher profit than the same quarter a year before.' }),
+      adv: numF('Traded value a day', 'Company', (r) => (ok(r.x.adv) ? r.x.adv : null), { unit: '₹ Cr', eg: '5', defOp: 'ge', missing: 'Unknown' }),
+      kind: { label: 'Lender or other company', type: 'cat', group: 'Company', options: [['l', 'Bank or lender'], ['o', 'Other company']], get: (r) => (r.x.fin ? 'l' : 'o') },
+      age: numF('Statement age', 'Figures', (r) => ageM(r.x.pas), { unit: 'months', eg: '6', defOp: 'le', missing: 'Unknown', help: 'Months since the end of the latest period in the provider\'s statements. The filing date itself is not in the feed.' }) };
+    const NO = '<span class="dim">—</span>', LN = '<span class="dim" title="Not applicable to a lender">N/A</span>', ret0 = (x) => (x.fin ? x.roe : x.roce), ptxt = (v) => (ok(v) ? (v * 100).toFixed(2) : '');
+    // key, heading, number?, shown by default?, cell, CSV heading, CSV value
+    const FDALL = [['s', 'Company', 0, 1, (r) => `<span class="sym">${esc(r.x.s)}</span><span class="nm" title="${esc(r.x.n || '')}">${esc(r.x.n || '')}</span>${r.x.fin ? ' <span class="tag tag-fact">Lender</span>' : ''}`, 'Symbol', (r) => r.x.s],
+      ['score', 'Score', 1, 1, (r) => `<span class="qs q${sq(r.score)}">${Math.round(r.score)}</span>`, 'Overall score', (r) => r.score.toFixed(4)], ['pil', 'P G S C V', 0, 1, pbars],
+      ...PILLARS.map((P) => ['p_' + P.k, P.c, 1, 0, (r) => (r.pil[P.k] == null ? (r.x.fin && !P.fin.length ? LN : NO) : Math.round(r.pil[P.k])), P.t + ' score', (r) => (r.pil[P.k] == null ? '' : r.pil[P.k].toFixed(4))]),
+      ['pf', 'Earnings', 0, 1, (r) => (r.x.pfc ? esc(WFProfit.label(r.x.pfc)) : '<span class="dim">Not classified</span>'), 'Earnings category (from provider statements)', (r) => (r.x.pfc ? WFProfit.label(r.x.pfc) : 'Not classified')], ['pqi', 'Better quarters', 1, 0, (r) => (r.x.pqi ? esc(r.x.pqi.replace('/', ' of ')) : NO), 'Better quarters', (r) => r.x.pqi || ''],
+      ['ret', 'ROCE', 1, 1, (r) => pct(ret0(r.x)) + (r.x.fin ? ' <span class="dim small">ROE</span>' : ''), 'ROCE % (ROE for lenders)', (r) => ptxt(ret0(r.x))], ['g5', 'Sales growth', 1, 1, (r) => pct(g5(r.x)), 'Sales growth % a year', (r) => ptxt(g5(r.x))], ['p5', 'Profit growth', 1, 1, (r) => pct(p5(r.x)), 'Profit growth % a year', (r) => ptxt(p5(r.x))],
+      ['de', 'Debt/equity', 1, 1, (r) => (r.x.fin ? LN : num(r.x.de, 2)), 'Debt/equity', (r) => (r.x.fin ? 'N/A' : r.x.de ?? '')], ['fy', 'FCF yield', 1, 1, (r) => (r.x.fin ? LN : pct(r.x.fy)), 'FCF yield %', (r) => (r.x.fin ? 'N/A' : ptxt(r.x.fy))], ['pe', 'PE', 1, 1, (r) => num(r.x.pe), 'PE (trailing)', (r) => r.x.pe ?? ''],
+      ['fs', 'Strength', 1, 1, (r) => (r.x.fsn ? `${r.x.fs}/${r.x.fsn}` : r.x.fin ? LN : NO), 'Strength tests passed', (r) => (r.x.fsn ? `${r.x.fs} of ${r.x.fsn}` : r.x.fin ? 'N/A' : '')], ['tc', 'Traits', 1, 1, (r) => (r.tr ? `<span class="trc" title="${TRAITS.map(([t], i) => (r.tr[i] === true ? '✓ ' : r.tr[i] === false ? '✗ ' : '? ') + t).join('\n')}">${r.tc}/8</span>` : LN), 'Traits met of 8', (r) => (r.tr ? r.tc : 'N/A')],
+      ['mc', 'MCap', 1, 1, (r) => num(r.x.mc, 0), 'Market cap (Rs Cr)', (r) => r.x.mc ?? ''], ['adv', 'Traded value', 1, 0, (r) => (ok(r.x.adv) ? num(r.x.adv, r.x.adv < 10 ? 2 : 0) : NO), 'Traded value (Rs Cr a day)', (r) => r.x.adv ?? ''], ['sec', 'Sector', 0, 0, (r) => wcells.vsec(r.x), 'Sector (provider)', (r) => r.x.sec || ''],
+      ['kind', 'Type', 0, 0, (r) => (r.x.fin ? 'Lender' : 'Other'), 'Type', (r) => (r.x.fin ? 'Lender' : 'Other')], ['rank', 'Overall rank', 1, 0, (r) => r.rank, 'Overall rank', (r) => r.rank], ['age', 'Statement age', 1, 0, (r) => ageM(r.x.pas) ?? NO, 'Latest period end', (r) => r.x.pas || '']];
+    const fdCols = () => { const c = Array.isArray(fnd.cols) ? fnd.cols : FDALL.filter((k) => k[3]).map((k) => k[0]); return FDALL.filter((k) => k[0] === 's' || c.includes(k[0])); };
     let fdFb = null;
     const fdKit = colKit(fnd, FDF, 'companies', () => { fnd.page = 0; if (fdFb) fdFb.paint(); draw(); }, () => rowsNow(true));
     const rowsNow = (noCol) => {
@@ -2900,20 +3124,18 @@
       fnd.page = Math.min(fnd.page, pages - 1);
       const rows = all.slice(fnd.page * fnd.per, (fnd.page + 1) * fnd.per);
       $('#fd-lens-d').textContent = L.d;
-      $('#fd-head').innerHTML = '<th scope="col" class="n">#</th>' + fdKit.head(FDCOLS);
+      const vis = fdCols(), md = fndMode(); $('#fd-head').innerHTML = '<th scope="col" class="n">#</th>' + fdKit.head(vis); fnd._all = all; saveSt(fnd);
+      app.classList.toggle('fd-m-table', md === 'table'); app.classList.toggle('fd-m-cards', md === 'cards'); $$('[data-fm]').forEach((b) => { const on = b.dataset.fm === md; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }); $('#fd-colbox').hidden = md !== 'table';
       $('#fd-count').textContent = `${all.length.toLocaleString('en-IN')} companies`;
+      { const hid = Object.keys(fnd.cf || {}).filter((k) => FDF[k] && !vis.some((c) => c[0] === k)), h = $('#fd-hid'); h.hidden = md !== 'table' || !hid.length; h.textContent = hid.length ? `Filtered by ${hid.map((k) => FDF[k].label.toLowerCase()).join(', ')}, which ${hid.length > 1 ? 'are' : 'is'} not a column shown.` : ''; }
       const ret = (x) => (x.fin ? x.roe : x.roce);
       const fsc = (x) => (x.fsn ? `${x.fs}/${x.fsn}` : '—');
-      const trc = (r) => (r.tr ? `<span class="trc" title="${TRAITS.map(([t], i) => (r.tr[i] === true ? '✓ ' : r.tr[i] === false ? '✗ ' : '? ') + t).join('\n')}">${r.tc}/8</span>` : '—');
-      $('#fd-rows').innerHTML = rows.map((r, i) => { const x = r.x; return `<tr data-s="${esc(x.s)}" tabindex="0">
-        <td class="n dim">${L.sort ? fnd.page * fnd.per + i + 1 : r.rank}</td><td class="fx"><span class="sym">${esc(x.s)}</span><span class="nm" title="${esc(x.n || '')}">${esc((x.n || '').slice(0, 30))}</span>${x.fin ? ' <span class="tag tag-fact">Lender</span>' : ''}</td>
-        <td class="n"><span class="qs q${sq(r.score)}">${Math.round(r.score)}</span></td><td>${pbars(r)}</td>
-        <td class="n">${pct(ret(x))}</td><td class="n">${pct(g5(x))}</td><td class="n">${pct(p5(x))}</td><td class="n">${x.fin ? '—' : num(x.de, 2)}</td><td class="n">${x.fin ? '—' : pct(x.fy)}</td><td class="n">${num(x.pe)}</td><td class="n">${fsc(x)}</td><td class="n">${trc(r)}</td><td class="n">${num(x.mc, 0)}</td></tr>`; }).join('') || '<tr><td colspan="13" class="muted" style="text-align:center;padding:30px">No company matches. Loosen the filters.</td></tr>';
+      $('#fd-rows').innerHTML = rows.map((r, i) => { const x = r.x; return `<tr data-s="${esc(x.s)}" tabindex="0"><td class="n dim">${L.sort || fnd.csort ? fnd.page * fnd.per + i + 1 : r.rank}</td>${vis.map((c) => `<td class="${c[2] ? 'n' : ''} ${c[0] === 's' ? 'fx' : ''}">${c[4](r)}</td>`).join('')}</tr>`; }).join('') || `<tr><td colspan="${vis.length + 1}" class="muted" style="text-align:center;padding:30px">No company matches. Loosen the filters.</td></tr>`;
       const mm = (l, v) => `<div><span>${l}</span><b>${v}</b></div>`;
       $('#fd-cards').innerHTML = rows.map((r, i) => { const x = r.x; return `<div class="fcard" data-s="${esc(x.s)}" tabindex="0" role="link" aria-label="Open ${esc(x.s)}">
         <div class="fc-top"><span class="fc-rk">${L.sort ? fnd.page * fnd.per + i + 1 : r.rank}</span><div class="sc-id"><span class="sym">${esc(x.s)}</span><span class="sc-nm">${esc(x.n || '')}${x.fin ? ' · lender' : ''}</span></div><span class="fc-sc qs q${sq(r.score)}">${Math.round(r.score)}</span></div>
         <div class="fc-pil">${PILLARS.map((P) => `<div title="${P.t}"><span>${P.c}</span><div class="hb"><i class="q${sq(r.pil[P.k])}" style="width:${r.pil[P.k] == null ? 0 : Math.round(r.pil[P.k])}%"></i></div><b>${r.pil[P.k] == null ? '—' : Math.round(r.pil[P.k])}</b></div>`).join('')}</div>
-        <div class="fc-m">${mm(x.fin ? 'ROE' : 'ROCE', pct(ret(x))) + mm('Sales growth', pct(g5(x))) + mm('Profit growth', pct(p5(x))) + mm('Debt/equity', x.fin ? '—' : num(x.de, 2)) + mm('FCF yield', x.fin ? '—' : pct(x.fy)) + mm('PE', num(x.pe)) + mm('Strength', fsc(x)) + mm('Traits', r.tr ? r.tc + '/8' : '—') + mm('MCap ₹Cr', num(x.mc, 0))}</div>
+        <div class="fc-m">${mm(x.fin ? 'ROE' : 'ROCE', pct(ret(x))) + mm('Sales growth', pct(g5(x))) + mm('Profit growth', pct(p5(x))) + mm('Debt/equity', x.fin ? '—' : num(x.de, 2)) + mm('FCF yield', x.fin ? '—' : pct(x.fy)) + mm('PE', num(x.pe)) + mm('Strength', fsc(x)) + mm('Traits', r.tr ? r.tc + '/8' : '—') + mm('MCap', ok(x.mc) ? '₹' + num(x.mc, 0) + ' Cr' : '—')}</div>
         ${fnd.lens === 'multi' && r.tr ? `<ul class="fc-tr">${TRAITS.map(([t], k) => `<li class="${r.tr[k] === true ? 'ok' : r.tr[k] === false ? 'bad' : 'dim'}">${r.tr[k] === true ? '✓' : r.tr[k] === false ? '✗' : '?'} ${t}</li>`).join('')}</ul>` : ''}
       </div>`; }).join('') || '<div class="note">No company matches. Loosen the filters.</div>';
       $('#fd-pg').textContent = `Page ${fnd.page + 1} of ${pages}`;
@@ -2933,7 +3155,10 @@
       <div class="hbar"><h1>Fundamentals</h1>
         <input class="hfind" id="fd-txt" type="search" placeholder="Filter by name" aria-label="Filter by name" value="${esc(fnd.txt)}">
         <label class="hsort show chk"><input type="checkbox" id="fd-fin" ${fnd.fin ? 'checked' : ''}> Banks and lenders</label>
-        <span class="sp"></span><span class="muted small" id="fd-count"></span></div>
+        <div class="seg" role="group" aria-label="Layout"><button type="button" data-fm="cards">Cards</button><button type="button" data-fm="table">Table</button></div>
+        <details class="cf-cols" id="fd-colbox"><summary class="btn sm">Columns</summary><div class="cf-colp">${FDALL.map((c) => `<label><input type="checkbox" value="${c[0]}" ${c[0] === 's' ? 'checked disabled' : fdCols().includes(c) ? 'checked' : ''}> ${esc(c[0] === 'pil' ? 'Component scores as bars' : (FDF[c[0]] || {}).label || c[1])}</label>`).join('')}<button class="btn sm" type="button" id="fd-coldef">Default columns</button></div></details>
+        <span class="sp"></span><span class="muted small" id="fd-count"></span><button class="hbtn" id="fd-csv" type="button" title="Every matching company, all columns, with the filters used">Download CSV</button></div>
+      <p class="dim small" id="fd-hid" hidden></p>
       <div class="lens" role="group" aria-label="Ranking lens">${LENSES.map((l) => `<button class="chip" data-lens="${l.id}">${l.t}</button>`).join('')}</div>
       <p class="muted small" id="fd-lens-d" style="margin:0 0 10px"></p>
       <div class="tablewrap fd-table" id="fd-wrap" data-keep="1" role="region" aria-label="Fundamentals ranking table" tabindex="0"><table class="scr"><thead><tr id="fd-head"></tr></thead><tbody id="fd-rows"></tbody></table></div>
@@ -2941,7 +3166,7 @@
       <div class="tbar foot2"><button class="btn sm" id="fd-prev">Previous</button><span id="fd-pg"></span><button class="btn sm" id="fd-next">Next</button><span class="sp"></span><span class="dim small">${RA.list.length.toLocaleString('en-IN')} of ${RA.pool.toLocaleString('en-IN')} companies rated (price, market cap, PE of 3 or more and positive net worth; <a href="#/sources">why page totals differ</a>)${RA.deep < RA.list.length ? ` · cash-flow and strength figures loaded for ${RA.deep.toLocaleString('en-IN')} so far, the rest fill in at the next 3:45 PM refresh` : ''}</span></div>
       <div class="card fd-how">
         <h3>How the score is built</h3>
-        <p style="margin-top:0">Each company is compared with every other profitable NSE company on five pillars. A pillar score of 80 means the company beats 80% of the others on that pillar. The overall score is the weighted average. Banks and lenders are compared only with each other, on three pillars. Left out of the ranking: loss-making companies, companies with negative net worth, and companies with a PE under 3, where a one-off gain usually inflates the profit.</p>
+        <p style="margin-top:0">Each company is compared with the other rated NSE companies (trailing PE of 3 or more) on five pillars. A pillar score of 80 means the company beats 80% of the others on that pillar. The overall score is the weighted average. Banks and lenders are compared only with each other, on three pillars. Left out of the ranking: loss-making companies, companies with negative net worth, and companies with a PE under 3, where a one-off gain usually inflates the profit.</p>
         <div class="dims">${PILLARS.map((P) => `<div class="dim-card"><div class="dhead"><b>${P.t}</b><span class="qs q0">${P.w}%</span></div><div class="muted small">${P.d}</div></div>`).join('')}</div>
         <h3 style="margin-top:18px">The eight multibagger traits</h3>
         <ol class="ulist">${TRAITS.map(([t]) => `<li>${t}</li>`).join('')}</ol>
@@ -2950,6 +3175,13 @@
         <div class="note warn" style="margin-top:12px"><b>Read this before using the list.</b> A high score describes the last few years of reported numbers. It does not forecast the share price, and it is not a recommendation. The multibagger studies looked back at winners, mostly in the US, and most companies with the same traits did not become multibaggers. Only four to five years of accounts are available from the data feed, so "consistent" here means consistent over that period. Management quality, promoter holding and pledges, and sector outlook are not in the data and are not rated. Figures come from Yahoo Finance and can contain errors: check the annual report before acting.</div>
       </div>`;
     $$('[data-lens]').forEach((b) => b.addEventListener('click', () => { fnd.lens = b.dataset.lens; fnd.page = 0; draw(); }));
+    $$('[data-fm]').forEach((b) => b.addEventListener('click', () => { fnd.mode = b.dataset.fm; draw(); }));
+    const setC = (c) => { fnd.cols = c; $$('#fd-colbox input').forEach((i) => { i.checked = i.value === 's' || fdCols().some((k) => k[0] === i.value); }); draw(); };
+    $('#fd-colbox').addEventListener('change', () => setC($$('#fd-colbox input:checked').map((i) => i.value))); $('#fd-coldef').addEventListener('click', () => { delete fnd.cols; setC(undefined); });
+    $('#fd-csv').addEventListener('click', () => { const a = fnd._all || [], q1 = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`, C = FDALL.filter((c) => c[5]), L = LENSES.find((l) => l.id === fnd.lens), cond = Object.keys(fnd.cf || {}).filter((k) => FDF[k]).map((k) => CF.core.describe(FDF[k], fnd.cf[k])).concat(FDK.filter((k) => fvals(fnd.f && fnd.f[k]).length).map((k) => `${UF[k][0]}: ${fvals(fnd.f[k]).join(' or ')}`)).concat(fnd.txt ? ['Name contains ' + fnd.txt] : [], fnd.fin ? [] : ['Lenders left out']);
+      const meta = [['WaveFolio fundamentals ranking'], ['Close date', closeDay() || ''], ['List built (IST)', universe.built ? dt(universe.built, true) : ''], ['Ranking lens', L.t], ['Filters (all must hold)', cond.join(' AND ') || 'None'], ['Rows', a.length], ['Source', 'Provider statements (Yahoo Finance), not exchange filings; ' + WFProfit.VERSION], ['Growth', 'Five years a year where on record, else three'], ['Blank', 'Unavailable, never zero. N/A = not applicable to a lender'], ['Use', 'Research tool only. Not investment advice.']];
+      const out = meta.map((m) => m.map(q1).join(',')).concat([['Position', 'Company name'].concat(C.map((c) => c[5])).map(q1).join(',')], a.map((r, i) => [i + 1, r.x.n].concat(C.map((c) => c[6](r))).map(q1).join(','))), el = document.createElement('a');
+      el.href = URL.createObjectURL(new Blob(['\ufeff' + out.join('\n')], { type: 'text/csv' })); el.download = `wavefolio-fundamentals-${closeDay() || 'list'}.csv`; el.click(); setTimeout(() => URL.revokeObjectURL(el.href), 2000); });
     $('#fd-txt').addEventListener('input', (e) => { fnd.txt = e.target.value; fnd.page = 0; draw(); });
     $('#fd-fin').addEventListener('change', (e) => { fnd.fin = e.target.checked; fnd.page = 0; draw(); });
     $('#fd-prev').addEventListener('click', () => { if (fnd.page > 0) { fnd.page--; draw(); app.scrollIntoView(); } });

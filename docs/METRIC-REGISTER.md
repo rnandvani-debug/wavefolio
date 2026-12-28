@@ -109,3 +109,19 @@ Source: the data provider's annual and quarterly statements (net income, revenue
 | Years of cash at this burn | Cash and equivalents ÷ burn | 150 ÷ 200 = 0.75 | Unknown when either input is missing |
 | Lender screen | Loss narrowing 20% twice; quarters better year on year; income not falling; net worth positive and not shrinking; NPA, capital adequacy, provision cover, net interest margin | — | The last four need exchange filings and read N/A, so the screen cannot pass |
 | Statement age | Whole months from the period end the earnings category is based on to today | Period ending Sep 2026, today Dec 2026: 3 | Not available |
+
+## Added 28 Dec 2026 (final corrective release)
+
+| Measure | Definition | Code | Independent reference |
+|---|---|---|---|
+| Daily account value (NAV) | Cash + open positions at that day's settled close − charges accrued but not paid. Slippage and charges once per side. A missing candle keeps the last market close, marks the session stale and calls the curve incomplete | `public/exit-books.mjs`, `daily-nav v1` | `tests/exitbooks.test.mjs`, figures worked by hand |
+| Largest fall from a peak | Lowest value of NAV ÷ highest NAV so far − 1; the starting capital is the first peak | same | same |
+| Closed-trade drawdown | The older figure from sold positions only. Kept, labelled secondary | `public/exit-sim.mjs` | unchanged |
+| Constrained account | ₹1 crore, ₹5 lakh reserved, 10 positions, one per stock, ₹10 lakh a name, ₹1 lakh planned risk, sector 30%, total planned loss 5%, 5% of average traded value | `LIMITS` in `public/exit-books.mjs` | same test file |
+| Total-return benchmark | Licensed end-of-day Nifty 500 Total Return Index in INR, matched on session dates. Pending without a licensed file; a price index is refused | `public/benchmark.mjs`, `scripts/tri.mjs` | `tests/benchmark.test.mjs` |
+| Confidence study | Resolved signals by the grade stored at issue, with a 95% Wilson range. Not judged under 30 resolved signals or 20 signal dates | `public/confidence.mjs` | `tests/confidence.test.mjs` |
+| Exchange sessions | NSE circulars for 2026 and 2027. A year without a published calendar falls back to weekdays and says so | `public/calendar.js` | `tests/calendar.test.mjs` |
+
+Data dictionary: new signals only carry `sec` (provider sector on the signal day), `rg` (market regime), `sv` (score version) and `pv` (earnings rule version). Older signals are never filled in; they read "Not recorded". `data/exit-books.json` is recomputed from the saved exit research on every build and never feeds a rank, a score or a wave count.
+
+Three terms that are not interchangeable: "Trailing PE above 0" (one provider ratio), "Provider-reported profitable" (earnings category from provider statements) and "Has a quality score" (enough provider figures, loss-makers included). The Data sources page counts each by company and offers the list.

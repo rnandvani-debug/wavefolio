@@ -35,7 +35,7 @@ export function rankTop(stocks, side, S, EM, earnings = null) {
   }
   rows.sort((a, b) => b.x.t - a.x.t || (b.x.rr || 0) - (a.x.rr || 0) || (b.u.q || 0) - (a.u.q || 0) || (b.u.mc || 0) - (a.u.mc || 0) || a.u.s.localeCompare(b.u.s));
   out.eligible = rows.length;
-  out.ranked = rows.slice(0, 50).map(({ u, x, nt }, i) => ({ rank: i + 1, s: u.s, tf: x.tf, m: x.w.m || null, pn: x.w.pn || null, cf: x.cf, status: u.v.c, score: x.t, parts: x.c, rr: r2(x.rr), nrr: r2(nt.net), close: u.p, d: u.d, inv: r2(x.inv), t1: r2(x.t1), q: u.q ?? null, mc: u.mc ?? null, adv: u.adv ?? null,
+  out.ranked = rows.slice(0, 50).map(({ u, x, nt }, i) => ({ rank: i + 1, s: u.s, tf: x.tf, m: x.w.m || null, pn: x.w.pn || null, cf: x.cf, status: u.v.c, score: x.t, parts: x.c, rr: r2(x.rr), nrr: r2(nt.net), close: u.p, d: u.d, inv: r2(x.inv), t1: r2(x.t1), q: u.q ?? null, ...(u.sec ? { sec: u.sec } : {}), ...(u.pfc ? { pf: u.pfc } : {}), mc: u.mc ?? null, adv: u.adv ?? null,
     tiedWithPrev: i > 0 && rows[i - 1].x.t === x.t })); // a tie on score was broken by the later keys in TOP_RULES.order
   return out;
 }

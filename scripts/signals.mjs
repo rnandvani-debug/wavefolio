@@ -62,6 +62,8 @@ function push(ctx, recs, rec) {
 function snapshot(row) {
   const S = globalThis.WFScore, x = S ? S.setup(row) : null;
   const pf = row.pfc ? { pf: row.pfc } : {}; if (row.tt) pf.s2 = row.tt.a ? 1 : 0; // s2: passed the Stage 2 trend template that day (for pre-registered test D) // company earnings category on the day the signal is logged (never back-filled)
+  // stored from 29 Dec 2026 on, never back-filled: sector, market regime, and the versions of the score and earnings rules used that day
+  if (row.sec) pf.sec = row.sec; if (row.rg) pf.rg = row.rg; if (S) pf.sv = (String(S.VERSION).match(/v([\d.]+)/) || [])[1]; if (row.pfc && globalThis.WFProfit) pf.pv = (String(globalThis.WFProfit.VERSION).match(/v(\d+)/) || [])[1];
   return x ? { cf: x.cf, sc: x.t, scp: x.c, q: row.q ?? null, al: x.n, ...pf } : { q: row.q ?? null, ...pf };
 }
 
