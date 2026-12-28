@@ -2658,6 +2658,8 @@
     const CFN = { H: 'High', M: 'Medium', L: 'Low' };
     const pc = (v) => (ok(v) ? +(v * 100).toFixed(8) : null); // percent as a number; 8 decimals removes binary noise so 10% is exactly 10
     const SIGNED = 'Signed by signal direction: after a bearish signal a fall in price is a gain. Enter 10 to mean 10%. A return that is still pending never matches a number.';
+    // The provider's daily candles do not contain this signal's own session, so its price was never followed. A stored 0 there is not a return.
+    const noFollow = (r) => r.n === 0 && r.ld === r.d && r.d < (closeDay() || '');
     const retF = (key, label, sess) => ({ label, type: 'num', unit: '%', group: 'Returns', eg: '10', missing: 'Pending', get: (r) => pc(r[key]), help: (sess ? sess + ' after the signal date. ' : '') + SIGNED });
     const F = {
       s: { label: 'Stock', type: 'text', group: 'Signal', get: (r) => r.s, alt: (r) => (uniMap.get(r.s) || {}).n, eg: 'TCS' },
@@ -2667,8 +2669,8 @@
       tf: { label: 'Driving chart', type: 'cat', group: 'Signal', options: [['D', 'Daily'], ['W', 'Weekly'], ['M', 'Monthly'], ['', 'Not recorded']], get: (r) => r.tf || '' },
       mcs: { label: 'MCap at signal', type: 'num', unit: '₹ Cr', group: 'Size', eg: '5,000', defOp: 'ge', missing: 'Not recorded', get: (r) => (ok(r.mc) ? r.mc : null), help: 'Market cap stored on the signal day, in ₹ crore. Older signals did not store it; they are “Not recorded” and are never filled in from today’s value.', presets: [['5,000 and above', { op: 'ge', a: 5000 }], ['1,000 to under 5,000', { op: 'between', a: 1000, b: 4999.99 }], ['Under 1,000', { op: 'lt', a: 1000 }], ['Not recorded', { op: 'missing' }]] },
       mcn: { label: 'Current MCap', type: 'num', unit: '₹ Cr', group: 'Size', eg: '5,000', defOp: 'ge', missing: 'Unavailable', get: (r) => { const m = (uniMap.get(r.s) || {}).mc; return ok(m) ? m : null; }, help: 'Today’s market cap, not the value on the signal day.' },
-      r1: retF('r1', '1 day return', '1 trading session'), r5: retF('r5', '1 week return', '5 trading sessions'), r21: retF('r21', '1 month return', '21 trading sessions'), rl: retF('rl', 'Since signal', ''),
-      raw: { label: 'Raw price change', type: 'num', unit: '%', group: 'Returns', eg: '-12', missing: 'Pending', get: (r) => (ok(r.rl) ? pc(r.rl * (r.sd || 1)) : null), help: 'Plain change in the share price since the signal, not adjusted for direction. A fall from 100 to 88 is −12 here and +12 in “Since signal” for a bearish signal.' },
+      r1: retF('r1', '1 day return', '1 trading session'), r5: retF('r5', '1 week return', '5 trading sessions'), r21: retF('r21', '1 month return', '21 trading sessions'), rl: { ...retF('rl', 'Since signal', ''), missing: 'Unavailable', get: (r) => (noFollow(r) ? null : pc(r.rl)) },
+      raw: { label: 'Raw price change', type: 'num', unit: '%', group: 'Returns', eg: '-12', missing: 'Pending', get: (r) => (ok(r.rl) && !noFollow(r) ? pc(r.rl * (r.sd || 1)) : null), help: 'Plain change in the share price since the signal, not adjusted for direction. A fall from 100 to 88 is −12 here and +12 in “Since signal” for a bearish signal.' },
       n: { label: 'Sessions elapsed', type: 'num', group: 'Signal', eg: '21', get: (r) => r.n ?? 0 },
       p: { label: 'Entry price', type: 'num', unit: '₹', group: 'Prices', eg: '500', get: (r) => (ok(r.p) ? r.p : null) },
       pn: { label: 'Latest price', type: 'num', unit: '₹', group: 'Prices', eg: '500', missing: 'Unavailable', get: (r) => { const v = (uniMap.get(r.s) || {}).p; return ok(v) ? v : null; } },
