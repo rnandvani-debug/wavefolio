@@ -18,7 +18,7 @@ const sh = (cmd, args, opt = {}) => spawnSync(cmd, args, { cwd: ROOT, encoding: 
   if (f > 0) console.log(r.stdout.split('\n').filter((l) => /^not ok/.test(l)).join('\n')); }
 
 // 2. syntax of every shipped script
-{ const bad = []; for (const d of ['public', 'scripts', 'netlify/shared', 'netlify/functions']) { const dir = path.join(ROOT, d); if (!fs.existsSync(dir)) continue;
+{ const bad = []; for (const d of ['public', 'public/v3', 'public/structure', 'scripts', 'netlify/shared', 'netlify/functions']) { const dir = path.join(ROOT, d); if (!fs.existsSync(dir)) continue;
     for (const f of fs.readdirSync(dir)) if (/\.(js|mjs)$/.test(f)) { const r = sh(process.execPath, ['--check', path.join(d, f)]); if (r.status !== 0) bad.push(d + '/' + f); } }
   add('script-syntax', bad.length ? 'FAIL' : 'PASS', bad.length ? bad.join(', ') : 'all shipped scripts parse'); }
 
@@ -46,16 +46,20 @@ if (process.env.VERIFY_URL) { const base = process.env.VERIFY_URL.replace(/\/$/,
 else add('published-data-gate@deployed', 'BLOCKED', 'no VERIFY_URL given');
 
 // 5. browser suites on the local rig (synthetic stocks; real provider data is NOT exercised here)
-const SUITES = ['qb', 'sc', 'pf', 'pfo', 'fw', 'ex', 'pl', 'tm', 'rc', 'lk', 'tp2', 'bk', 'wc', 'em', 'fb', 'nv', 'geo', 'wfont', 'wa', 'icons', 'z2', 'pb', 'fr', 'up', 'ct', 'st'];
-if (QUICK) for (const s of SUITES) add('browser:' + s, 'BLOCKED', 'skipped by --quick');
+// Three groups, one server each: the site as it ships; the same with a reader who keeps Performance on one page (the detailed older tables are checked
+// there); and the site with the V3 presentation switched off, which must still be the earlier site. VERIFY_JOBS=3 runs three suites of a group side by side.
+const GROUPS = [['', {}, ['qb', 'sc', 'pl', 'tm', 'rc', 'lk', 'tp2', 'bk', 'wc', 'em', 'fb', 'nv', 'geo', 'wfont', 'wa', 'icons', 'z2', 'pb', 'fr', 'up', 'ct']], ['@one-page', { SEED: '{"wf.pfView":"all","wf.pfCols":["s","dir","d","mcs","r21","rl","out"]}' }, ['pf', 'pfo', 'fw', 'ex']], ['@v3-off', { SWITCH_OFF: 'clarity' }, ['st', 'pf', 'pfo', 'fw', 'ex', 'nv', 'z2']]], ONLY = process.env.VERIFY_ONLY ? process.env.VERIFY_ONLY.split(',') : null; // VERIFY_ONLY=pl,st@v3-off re-runs named suites; the rest are reported as BLOCKED
+const each = (f) => { for (const [g, , L] of GROUPS) for (const s of L) f('browser:' + s + g); };
+if (QUICK) each((s) => add(s, 'BLOCKED', 'skipped by --quick'));
 else { let pw = null; try { const g = sh('npm', ['root', '-g']).stdout.trim(); for (const d of [path.join(ROOT, 'node_modules'), g]) if (fs.existsSync(path.join(d, 'playwright'))) { pw = d; break; } } catch { pw = null; }
-  if (!pw) for (const s of SUITES) add('browser:' + s, 'BLOCKED', 'Playwright is not installed on this machine');
-  else { const port = 8766, srv = spawn(process.execPath, [path.join(ROOT, 'tools/e2e/srv.mjs')], { env: { ...process.env, PORT: String(port) }, stdio: 'ignore' }); await new Promise((r) => setTimeout(r, 3000));
-    try { for (const s of SUITES) { const r = sh(process.execPath, [path.join(ROOT, 'tools/e2e', s + '.cjs')], { env: { ...process.env, NODE_PATH: pw, SHOTS: fs.mkdtempSync(path.join(os.tmpdir(), 'wf-')) }, timeout: 600000 });
-        const txt = (r.stdout || '') + (r.stderr || ''), last = txt.trim().split('\n').filter((l) => /(checks|pass|icons) \d+ (failed|bad|findings) \d+/.test(l)).pop(), m = last && last.match(/(?:checks|pass|icons) (\d+) (?:failed|bad|findings) (\d+)/);
-        if (!m) add('browser:' + s, r.error && r.error.code === 'ETIMEDOUT' ? 'BLOCKED' : 'FAIL', r.error ? 'did not finish: ' + r.error.code : 'no totals line; last output: ' + txt.trim().split('\n').pop().slice(0, 160));
-        else { add('browser:' + s, +m[2] === 0 && +m[1] > 0 ? 'PASS' : 'FAIL', `${m[1]} checks, ${m[2]} failed`); if (+m[2]) console.log(txt.split('\n').filter((l) => /^(FAIL|ERR)/.test(l)).slice(0, 8).join('\n')); } } }
-    finally { srv.kill(); } } }
+  if (!pw) each((s) => add(s, 'BLOCKED', 'Playwright is not installed on this machine'));
+  else for (const [g, extra, list] of GROUPS) { const srv = spawn(process.execPath, [path.join(ROOT, 'tools/e2e/srv.mjs')], { env: { ...process.env, PORT: '8766', ...extra }, stdio: 'ignore' }); let gone = false; srv.on('exit', () => (gone = true)); await new Promise((r) => setTimeout(r, 3000));
+    const one = (s) => new Promise((done) => { if (ONLY && !ONLY.includes(s + g)) { add('browser:' + s + g, 'BLOCKED', 'not asked for in this run'); return done(); } if (gone) { add('browser:' + s + g, 'BLOCKED', 'the test server did not start: port 8766 is in use'); return done(); }
+      const p = spawn(process.execPath, [path.join(ROOT, 'tools/e2e', s + '.cjs')], { cwd: ROOT, env: { ...process.env, NODE_PATH: pw, SHOTS: fs.mkdtempSync(path.join(os.tmpdir(), 'wf-')) } }); let txt = '', late = false; const k = setTimeout(() => { late = true; p.kill(); }, 600000); p.stdout.on('data', (d) => (txt += d)); p.stderr.on('data', (d) => (txt += d));
+      p.on('close', () => { clearTimeout(k); const last = txt.trim().split('\n').filter((l) => /(checks|pass|icons) \d+ (failed|bad|findings) \d+/.test(l)).pop(), m = last && last.match(/(?:checks|pass|icons) (\d+) (?:failed|bad|findings) (\d+)/);
+        if (!m) add('browser:' + s + g, late ? 'BLOCKED' : 'FAIL', late ? 'did not finish in ten minutes' : 'no totals line; last output: ' + txt.trim().split('\n').pop().slice(0, 160));
+        else { add('browser:' + s + g, +m[2] === 0 && +m[1] > 0 ? 'PASS' : 'FAIL', `${m[1]} checks, ${m[2]} failed`); if (+m[2]) console.log(txt.split('\n').filter((l) => /^(FAIL|ERR)/.test(l)).slice(0, 8).join('\n')); } done(); }); });
+    try { const q = list.slice(); await Promise.all(Array.from({ length: Math.max(1, +process.env.VERIFY_JOBS || 1) }, async () => { while (q.length) await one(q.shift()); })); } finally { srv.kill(); await new Promise((r) => setTimeout(r, 400)); } } }
 
 const c = (k) => out.filter((x) => x.status === k).length, rep = { at: new Date().toISOString(), commit: sh('git', ['rev-parse', '--short', 'HEAD']).stdout.trim() || null, node: process.version, environment: 'local test rig with synthetic stocks' + (process.env.VERIFY_URL ? ' + published scan of ' + process.env.VERIFY_URL : ''), totals: { PASS: c('PASS'), FAIL: c('FAIL'), BLOCKED: c('BLOCKED') }, checks: out };
 fs.writeFileSync(path.join(ROOT, 'verification-report.json'), JSON.stringify(rep, null, 1));

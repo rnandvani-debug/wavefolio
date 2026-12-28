@@ -2681,10 +2681,11 @@
 
   async function perfPage() {
     app.innerHTML = '<div class="loading">Loading signal log…</div>'; const mine = pageNo;
-    let L = null;
-    try { const r = await fetch('data/signals.json', { cache: 'no-cache' }); if (r.ok) L = fixLedger(await r.json()); } catch { /* none yet */ }
+    let L = null, lost = false;
+    try { const r = await fetch('data/signals.json', { cache: 'no-cache' }); if (r.ok) L = fixLedger(await r.json()); else lost = r.status !== 404; } catch { lost = true; }
     await uniReady;
     if (mine !== pageNo) return; // the reader moved to another page while the log was loading: do not draw over it
+    if (lost && clearOn()) { app.innerHTML = '<div class="about"><h1>Performance</h1><div class="note warn"><b>Unavailable right now.</b> The signal log could not be read, so no figure is shown. Nothing has been lost: the log is stored with the site. Reload the page to try again.</div></div>'; return; }
     if (!L || !Array.isArray(L.sig) || !L.sig.length) {
       app.innerHTML = `<div class="about"><h1>Signal performance record</h1><div class="note warn"><b>No signals logged yet.</b> Tracking starts at the next 3:45 PM IST refresh. From then on every bullish and bearish setup is recorded with its date and closing price, and its returns after 1 day, 1 week and 1 month are filled in as the days pass.</div></div>`;
       return;

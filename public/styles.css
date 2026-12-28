@@ -1053,3 +1053,4 @@ main:has(.tp-table), main:has(.vc-table), main:has(.em-table), main:has(.idx-tab
 .p3-n{min-width:24px;min-height:24px}.p3-t td:first-child .p3-n{text-align:left}
 @media(max-width:640px){.p3-t{table-layout:fixed}.p3-t td,.p3-t th{overflow-wrap:anywhere}.p3-t .n,.p3-t small{white-space:normal}#p3-acc .p3-t th:first-child{width:33%}#p3-acc .p3-t th:nth-child(3){width:20%}#p3-acc .p3-t th:nth-child(5){width:19%}.p3-pt th:first-child{width:21%}.p3-pt td{overflow-wrap:normal}.p3-pt td+td{padding-left:3px}}
 @media(max-width:374px){.p3-pt{font-size:11.5px}.p3-t th{font-size:11px}}
+@media(max-width:374px){#ws:has(.v3c) #wc-min{max-width:100%;min-width:0}#ws:has(.v3c) label:has(>#wc-min){display:block;max-width:100%}}
