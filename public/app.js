@@ -204,12 +204,13 @@
   }
   let restoring = false, yT = 0;
   window.addEventListener('scroll', () => { if (restoring) return; clearTimeout(yT); const v = visit; yT = setTimeout(() => { if (v === visit) try { sessionStorage.setItem('wf.y.' + v, String(Math.round(window.scrollY))); } catch { /* private mode */ } }, 120); }, { passive: true });
+  document.addEventListener('click', () => { if (!clearOn() || restoring || !visit) return; clearTimeout(yT); try { sessionStorage.setItem('wf.y.' + visit, String(Math.round(window.scrollY))); } catch { /* private mode */ } }, true); // a tap straight after a scroll leaves before the timer above has run
   // Chart structure (public/structure/): an optional, separately versioned layer. With the switch off none of the lines below fetches, calculates or draws anything.
   const structOn = () => !!(window.WFStructureOn && window.WFStructureOn());
   const structSt = store.get('structure', null) || { preset: 'waves' }; let structNo = 0, structTemp = false, structFail = false;
   // Second presentation of the chart, Pattern Radar and Performance (public/v3/), one switch: WFSwitch.clarity. Off = the pages below work exactly as before it.
   const clearOn = () => !!(window.WFClearOn && window.WFClearOn()); let V3 = null, tempOv = null, keepShape = null; // tempOv: overlays of a visit from a Radar link, never saved
-  const clearChart = () => clearOn() && structOn() && !!V3; const clearLoad = async () => { if (clearOn() && !V3) try { V3 = await import('./v3/chart.mjs'); } catch (e) { console.warn('chart view:', e); } return V3; };
+  const clearChart = () => clearOn() && structOn() && !!V3; const clearLoad = async () => { if (clearOn() && structOn() && !V3) try { V3 = await import('./v3/chart.mjs'); } catch (e) { console.warn('chart view:', e); } return V3; };
   const ovNow = () => (!clearChart() || structSt.preset === 'waves' ? view.ov : (tempOv && tempOv.p === structSt.preset ? tempOv.o : V3.overlaysOf(store, structSt.preset, view.ov)));
   if (!structOn()) { const a = $('.nav a[href="#/patterns"]'); if (a) a.remove(); } // it stands in the page itself, so the header does not move when this file loads
   async function radarPage() { const mine = pageNo; app.innerHTML = '<div class="loading">Loading Pattern Radar…</div>'; document.title = 'Pattern Radar · WaveFolio';
