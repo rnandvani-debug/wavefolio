@@ -246,7 +246,7 @@
     const h = location.hash.replace(/^#\/?/, '');
     backTo();
     app.classList.remove('enter'); void app.offsetWidth; app.classList.add('enter');
-    $$('.nav a').forEach((a) => a.classList.toggle('on', a.getAttribute('href') === '#/' + h.split('/')[0] || (h === '' && a.getAttribute('href') === '#/')));
+    $$('.nav a').forEach((a) => a.classList.toggle('on', a.getAttribute('href') === '#/' + h.split(/[/?]/)[0] || (h === '' && a.getAttribute('href') === '#/')));
     { const on = $('.nav a.on'), nc = $('#navcur'); if (nc) nc.textContent = on ? on.textContent : ''; $$('.nav a').forEach((x) => { if (x.classList.contains('on')) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current'); }); navOpen(false); }
     if (h.startsWith('s/')) return stockPage(hashSym());
     document.title = 'WaveFolio: NEoWave + fundamentals for NSE stocks';
@@ -2730,8 +2730,12 @@
       mq: { label: 'Data flag', type: 'cat', group: 'Signal', options: [['1', 'Monthly input was weekly candles'], ['0', 'No known issue']], get: (r) => (r.mq ? '1' : '0'), help: 'Signals logged before the 22 Dec 2026 fix for stocks whose monthly chart was really weekly candles. They are kept, only marked.' },
       life: { label: 'Lifecycle', type: 'cat', group: 'Result', options: [['a', 'Setup still active'], ['e', 'Setup ended']], get: (r) => (r.x ? 'e' : 'a') },
     };
+    const P3 = clearOn() ? await import('./v3/perf.mjs').catch((e) => { console.warn('performance view:', e); return null; }) : null; if (mine !== pageNo) return; if (P3) await emaSigLoad(); if (mine !== pageNo) return;
     const COLS = [['s', 'Stock'], ['dir', 'Direction'], ['k', 'Setup'], ['d', 'Signal date'], ['mcs', 'MCap at signal', 1], ['mcn', 'Current MCap', 1], ['p', 'Entry price', 1], ['pn', 'Latest price', 1], ['r1', '1 day', 1], ['r5', '1 week', 1], ['r21', '1 month', 1], ['rl', 'Since signal', 1], ['raw', 'Raw change', 1], ['n', 'Sessions', 1], ['tf', 'Chart'], ['sc', 'Score', 1], ['cf', 'Confidence'], ['out', 'Outcome'], ['life', 'Lifecycle'], ['mq', 'Data flag']];
-    const DEF_COLS = ['s', 'dir', 'd', 'mcs', 'r21', 'rl', 'out'];
+    let DEF_COLS = ['s', 'dir', 'd', 'mcs', 'r21', 'rl', 'out'];
+    if (P3) { // Signal history in the second presentation: levels, and one return column whose period the reader chooses
+      perf.retK = perf.retK || 'rl'; const lev = (key, label) => ({ label, type: 'num', unit: '₹', group: 'Prices', eg: '500', missing: 'No usable level', get: (r) => (ok(r[key]) ? r[key] : null) }); Object.assign(F, { t1: lev('t1', 'Target'), inv: lev('inv', 'Wave invalidation'), ret: { ...F.rl, label: 'Return shown', get: (r) => F[perf.retK].get(r) } });
+      F.p.label = 'Reference price'; F.pn.label = 'Last price'; const T = Object.fromEntries(COLS.map((x) => [x[0], x])); T.p[1] = 'Reference'; T.pn[1] = 'Last price'; COLS.splice(0, COLS.length, ...['s', 'd', 'k', 'dir', 'p', '+t1', '+inv', 'pn', 'out', '+ret', 'mcs', 'mcn', 'r1', 'r5', 'r21', 'rl', 'raw', 'n', 'tf', 'sc', 'cf', 'life', 'mq'].map((k) => ({ '+t1': ['t1', 'Target', 1], '+inv': ['inv', 'Invalidation', 1], '+ret': ['ret', 'Return', 1] }[k] || T[k]))); DEF_COLS = ['s', 'd', 'k', 'dir', 'p', 't1', 'inv', 'pn', 'out', 'ret']; }
     if (!perf.cf) { perf.cf = {}; perf.csort = null; perf.cols = (store.get('pfCols') || DEF_COLS).filter((k) => F[k]); if (!perf.cols.includes('s')) perf.cols.unshift('s'); }
     const cfg = { fields: F, state: perf.cf, sort: perf.csort, noun: 'signals', rows: () => base(), onChange: () => { perf.page = 0; draw(); }, onSort: () => { perf.csort = cfg.sort; draw(); } };
     const rcell = (v) => (v == null ? '<span class="dim">pending</span>' : `<span class="${v > 0 ? 'pos' : v < 0 ? 'neg' : ''}">${(v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(Math.abs(Math.abs(v) - Math.round(Math.abs(v))) < 0.05 && Math.abs(v) !== Math.round(Math.abs(v)) ? 2 : 1)}%</span>`);
@@ -2751,8 +2755,9 @@
       life: (r) => `<span class="muted small">${r.x ? 'Ended ' + esc(r.x) : 'Still active'}</span>`,
       mq: (r) => (r.mq ? '<span class="t-watch" title="Logged before the 22 Dec 2026 fix, when this stock’s monthly chart was really weekly candles">⚑ Monthly input was weekly</span>' : '<span class="dim">None</span>'),
     };
-    const draw = () => {
-      const all = base();
+    const NL = '<span class="dim">None</span>'; if (P3) Object.assign(CELL, { t1: (r) => (ok(r.t1) ? fmt(r.t1) : NL), inv: (r) => (ok(r.inv) ? fmt(r.inv) : NL), ret: (r) => `${rcell(F.ret.get(r))}<small class="dim" style="display:block">${perf.retK === 'rl' ? (F.rl.get(r) == null ? '' : 'to ' + esc(r.ld || L.asOf || '')) : 'after ' + HZ.find(([k]) => k === perf.retK)[1]}</small>` });
+    let v3 = null; const draw = () => {
+      const all = base(); if (v3) v3.changed();
       { // accounting: the parts must add up to the whole, in full view
         const by = (f) => all.filter(f).length, kinds = Object.entries(PK).map(([k, [name]]) => [name, by((r) => r.k === k)]), T = by((r) => r.o === 'T'), I = by((r) => r.o === 'I'), O = by((r) => !r.o && r.t1 != null), Z = by((r) => !r.o && r.t1 == null);
         const ksum = kinds.reduce((m, x) => m + x[1], 0), okk = ksum === all.length && T + I + O + Z === all.length, nn = (v) => v.toLocaleString('en-IN');
@@ -2782,11 +2787,11 @@
       $$('#pf-rows tr[data-s]').forEach((tr) => { tr.addEventListener('click', () => go(tr.dataset.s)); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(tr.dataset.s); }); });
       $('#pf-chips').innerHTML = CF.chips(cfg) + (hid.length ? `<span class="dim small">${hid.length} filter${hid.length > 1 ? 's are' : ' is'} on a hidden column: ${hid.map((k) => esc(F[k].label)).join(', ')}</span>` : '');
       $('#pf-fbtn').innerHTML = `${CF.ICON.funnel} Filters (${active.length})`;
-      const sel = active.some((k) => ['out', 'r1', 'r5', 'r21', 'rl', 'raw'].includes(k));
+      const sel = active.some((k) => ['out', 'r1', 'r5', 'r21', 'rl', 'raw', 'ret'].includes(k));
       { let n = $('#pf-lq'); if (!n) { n = document.createElement('div'); n.id = 'pf-lq'; n.className = 'note'; $('#pf-sum').after(n); } const b = L.levelFix || { n: 0 }; n.hidden = !b.n;
         n.innerHTML = `<b>Correction, 23 Dec 2026.</b> ${b.n.toLocaleString('en-IN')} logged signals carried a first target that is not a possible price (zero or negative). Their records are kept as published, but they are now counted with the signals that have no levels: before the correction ${b.I} of them were counted as invalidation first, ${b.T} as target first and ${b.open} as still open. Returns after 1 day, 1 week and 1 month are unaffected.`; }
       $('#pf-count').innerHTML = `<b>${rows.length.toLocaleString('en-IN')}</b> matching signals on <b>${new Set(rows.map((r) => r.s)).size.toLocaleString('en-IN')}</b> stocks${Object.keys(perf.cf).length ? `, ${rows.filter((r) => r.mq).length.toLocaleString('en-IN')} of them flagged, ${(all.length - rows.length).toLocaleString('en-IN')} left out by the filters` : ''}${rows.length ? `, showing ${(from + 1).toLocaleString('en-IN')} to ${(from + shown.length).toLocaleString('en-IN')}` : ''} · ${all.length.toLocaleString('en-IN')} in the log${perf.origin || perf.side ? ' in this view' : ''}${perf.noFlag ? ' (flagged signals left out)' : ''}`;
-      { const RET = ['r1', 'r5', 'r21', 'rl', 'raw'].filter((k) => perf.cf[k]), parts = RET.map((k) => { const rest = Object.assign({}, perf.cf); delete rest[k]; const pool = CF.core.apply(all, F, rest), pend = pool.filter((r) => F[k].get(r) == null).length, hit = CF.core.apply(pool, { [k]: F[k] }, { [k]: perf.cf[k] }).length; return `${esc(F[k].label)}: <b>${hit.toLocaleString('en-IN')} measured</b> match${hit === 1 ? 'es' : ''}, ${(pool.length - pend - hit).toLocaleString('en-IN')} measured do not, <b>${pend.toLocaleString('en-IN')} pending</b> (too young to have this figure; never counted as zero)`; });
+      { const RET = ['r1', 'r5', 'r21', 'rl', 'raw', 'ret'].filter((k) => perf.cf[k]), parts = RET.map((k) => { const rest = Object.assign({}, perf.cf); delete rest[k]; const pool = CF.core.apply(all, F, rest), pend = pool.filter((r) => F[k].get(r) == null).length, hit = CF.core.apply(pool, { [k]: F[k] }, { [k]: perf.cf[k] }).length; return `${esc(F[k].label)}: <b>${hit.toLocaleString('en-IN')} measured</b> match${hit === 1 ? 'es' : ''}, ${(pool.length - pend - hit).toLocaleString('en-IN')} measured do not, <b>${pend.toLocaleString('en-IN')} pending</b> (too young to have this figure; never counted as zero)`; });
         const el = $('#pf-pend'); if (el) { el.hidden = !parts.length; el.innerHTML = parts.length ? 'Of the signals matching your other filters — ' + parts.join(' · ') + '.' : ''; } }
       $('#pf-bias').hidden = !sel;
       $('#pf-pg').textContent = `Page ${perf.page + 1} of ${pages}`; $('#pf-prev').disabled = perf.page === 0; $('#pf-next').disabled = perf.page >= pages - 1;
@@ -2849,7 +2854,7 @@
       $$('[data-pv]').forEach((d) => { d.hidden = perf.view !== 'all' && d.dataset.pv !== perf.view; });
       $('#pf-view-d').textContent = (PFV.find(([k]) => k === perf.view) || [])[2] || ''; try { fitTables(); } catch { /* layout helper */ } };
     $('#pf-view').addEventListener('click', (e) => { const b = e.target.closest('[data-pfv]'); if (b) setView(b.dataset.pfv); });
-    setView(perf.view, true);
+    if (!P3) setView(perf.view, true);
     { // one bridge from every record in the log down to the headline group, so two panels can never look like they disagree
       const nn = (v) => v.toLocaleString('en-IN'), A = L.sig, by = (f) => A.filter(f).length, lev = (r) => r.t1 != null && r.inv != null;
       const nw = by((r) => originOf(r) === 'new'), st0 = by((r) => originOf(r) === 'start'), rc = by((r) => originOf(r) === 'recount'), nb = A.filter((r) => originOf(r) === 'new' && r.sd === 1), nbl = nb.filter(lev), T = nb.filter((r) => r.o === 'T').length, I = nb.filter((r) => r.o === 'I').length;
@@ -2861,10 +2866,10 @@
         <tr><td>New bullish signals that have levels</td><td class="n">${nn(nbl.length)}</td><td class="muted">${nn(nb.length - nbl.length)} have no usable levels and cannot be resolved</td></tr>
         <tr><td>New bullish, resolved</td><td class="n">${nn(T + I)}</td><td class="muted">${nn(T)} target first + ${nn(I)} invalidated first${T + I ? `; target first among resolved ${pct(T / (T + I), 1)}` : ''}</td></tr></tbody></table></div>
         <span class="dim small">The ranked Top 10, 25 and 50 lists are a different thing again: they are in the “Ranked portfolios” view and are never mixed into these counts.</span>`; }
-    perfCohorts(L);
-    perfForward(); perfExit(); perfReview(); perfBooks(L);
+    if (!P3) { perfCohorts(L); perfForward(); perfExit(); perfReview(); perfBooks(L); }
+    else v3 = P3.mount({ app, L, E: emaSig.sig || [], perf, uniMap, universe, store, CF, EM, PK, esc, fmt, tag: toneBadge, getJson, fit: () => { try { fitTables(); } catch { /* layout helper */ } }, hash: () => hashParts().q, isCurrent: () => mine === pageNo, redraw: () => draw(), sessions: (a, b) => (window.WFCal && a && b ? window.WFCal.between(a, b).length : null), lazy: { paper: () => perfForward(), coh: () => perfCohorts(L), exit: () => perfExit(), books: () => perfBooks(L), rev: () => perfReview() } });
     CF.bind($('#pf-tbar'), cfg); CF.bind($('#pf-chips'), cfg); CF.bind($('#pf-wrap'), cfg);
-    $('#pf-jump').addEventListener('click', () => { if (perf.view !== 'all' && perf.view !== 'log') setView('log'); const hop = () => { const el = $('#pf-log'); if (el) el.scrollIntoView({ block: 'start', behavior: 'instant' }); }; hop(); setTimeout(hop, 300); const fb = $('#pf-fbtn'); if (fb) fb.focus({ preventScroll: true }); }); // instant: on a phone the log is many screens down and a smooth scroll stopped short of it
+    $('#pf-jump').addEventListener('click', () => { if (v3) return v3.toLog(); if (perf.view !== 'all' && perf.view !== 'log') setView('log'); const hop = () => { const el = $('#pf-log'); if (el) el.scrollIntoView({ block: 'start', behavior: 'instant' }); }; hop(); setTimeout(hop, 300); const fb = $('#pf-fbtn'); if (fb) fb.focus({ preventScroll: true }); }); // instant: on a phone the log is many screens down and a smooth scroll stopped short of it
     $('#pf-origin').addEventListener('change', (e) => { perf.origin = e.target.value; perf.page = 0; draw(); });
     $('#pf-side').addEventListener('change', (e) => { perf.side = e.target.value; perf.page = 0; draw(); });
     $('#pf-all').addEventListener('click', () => { perf.origin = ''; perf.side = ''; perf.noFlag = false; $('#pf-origin').value = ''; $('#pf-side').value = ''; if ($('#pf-noflag')) $('#pf-noflag').checked = false; perf.page = 0; draw(); });
