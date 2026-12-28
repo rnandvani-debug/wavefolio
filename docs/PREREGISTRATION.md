@@ -92,6 +92,7 @@ Rules `review-pack v1 (25 Dec 2026)`, in `scripts/review-pack.mjs`.
 
 - 200 windows: 160 from the signal ledger (one per stock and chart; flagged records left out) and 40 control windows where the engine tracked no setup.
 - Groups are chart × research status. Each group gives at least five windows when it has five; the rest are shared so that every group gives about the same share of itself. Order inside a group is a fixed hash of the record id. No randomness, no hand selection.
+- The pack is frozen once 200 windows exist (from 28 Dec 2026). It was rebuilt on 27 and 28 Dec before this rule; a sheet downloaded on those days pairs only with the answer key of the same date.
 - The reviewer sheet holds only stock, chart and window dates. The engine's reading is in a separate answer key.
 - Scoring fixed in advance: agreement on direction, agreement on pattern family, invalidation within 2% of the engine's, and for controls whether the reviewer also sees no setup.
 - Nothing is called validation until a named human reviewer has labelled all 200. Labels from an AI model are never presented as expert validation.
