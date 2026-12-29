@@ -61,3 +61,4 @@ test('V08 trading days: an unlisted full Saturday session counts when the index 
   assert.deepEqual(sessionsOf(mk(...w), new Map([['A', mk(...w, '2025-02-01')], ['B', mk(...w, '2025-02-01')]])), w);
   assert.deepEqual(sessionsOf(mk('2026-11-06', '2026-11-08'), new Map([['A', mk('2026-11-06', '2026-11-08')], ['B', mk('2026-11-06', '2026-11-08')]])), ['2026-11-06']);
 });
+test('G02 the VCP results load nothing of the chart structure layer, so that layer can be off on its own', () => { for (const f of fs.readdirSync(new URL('../public/v4/', import.meta.url)).filter((x) => x.endsWith('.mjs'))) assert.doesNotMatch(fs.readFileSync(new URL('../public/v4/' + f, import.meta.url), 'utf8'), /from '\.\.\/structure\//, f); });

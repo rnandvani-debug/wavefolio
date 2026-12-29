@@ -18,3 +18,4 @@ W-16 | L03 | small red and amber text on cards was under 4.5 to 1 in two themes 
 W-17 | L06 | changing the horizon by keyboard lost the focus | focus returns to the button | V4 build, keyboard check
 W-18 | G06 | a damaged column setting stopped Performance from opening | default columns are used | release 0fd6ea9
 W-19 | V08,V15 | a full trading day that the calendar does not list (Saturday 1 Feb 2025) was left out of the session count, so some results were one session late | such a day counts when the index and at least half of the stocks traded | V4 build, separate check on real candles
+W-20 | G04 | the VCP results took a date helper from the chart structure code, so with chart structure switched off its files were still loaded (nothing was shown) | the helper is kept with the VCP results, unit test added | V4 release, full check with the switches on

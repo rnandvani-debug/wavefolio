@@ -2,7 +2,8 @@
    Reads data/vcp/record.json (written once a day by scripts/vcp-worker.mjs) and writes nothing. */
 import { HZ, GROUPS, CUTS, VOL_NEED, MIN, group, at, ret, tally, byVolume, conversion, convOf, lowOf, lows, cut, toGo } from './vcp-stats.mjs';
 import { GROUPING } from '../v3/population.mjs';
-import { day } from '../structure/view.mjs';
+// Kept here on purpose: importing it from structure/ would load the chart structure layer even when that layer is switched off.
+const day = (d) => (/^\d{4}-\d\d-\d\d$/.test(d || '') ? +d.slice(8) + ' ' + 'JanFebMarAprMayJunJulAugSepOctNovDec'.substr((+d.slice(5, 7) - 1) * 3, 3) + ' ' + d.slice(0, 4) : d || 'unavailable');
 const ok = (v) => typeof v === 'number' && isFinite(v), nn = (v) => (ok(v) ? v.toLocaleString('en-IN') : '—'), pc = (v, d = 1) => (v * 100).toFixed(d) + '%', plural = (n, w) => `${nn(n)} ${w}${n === 1 ? '' : 's'}`;
 /* a tiny gain must not read as nothing: more decimals until the text and the value agree */
 export const sp = (v) => { if (!ok(v)) return '—'; let d = 2; while (d < 5 && v !== 0 && +(v * 100).toFixed(d) === 0) d++; return (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v * 100).toFixed(d) + '%'; };
