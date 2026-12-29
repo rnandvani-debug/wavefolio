@@ -19,3 +19,4 @@ D-16 | J-05 | 4fd44c5 | naming the line under the pointer moved the chart | the 
 D-17 | J-06 | 4fd44c5 | a "Trigger" tag lay over the newest candles | price on the axis only | 4fd44c5
 D-18 | J-06 | 4fd44c5 | short shapes were squeezed into the last tenth of the chart | opens closer | 4fd44c5
 D-19 | R-08 | 4fd44c5 | every visit to Performance or Radar stayed in memory | listeners end with their page | 4fd44c5
+D-20 | V-05 | e17bf81 | on a 320 px phone with wider letters the three paper books pushed the page 6 px sideways, and with any letters the amounts ran into each other; GitHub's check found the first, looking at the picture the second | on such phones each measure has its own line above the three amounts | e17bf81

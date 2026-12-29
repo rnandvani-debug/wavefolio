@@ -1052,7 +1052,8 @@ main:has(.tp-table), main:has(.vc-table), main:has(.em-table), main:has(.idx-tab
 .p3.all .p3-ctl{display:flex}.p3.all .p3-sc{display:none}
 .p3-n{min-width:24px;min-height:24px}.p3-t td:first-child .p3-n{text-align:left}
 @media(max-width:640px){.p3-t{table-layout:fixed}.p3-t td,.p3-t th{overflow-wrap:anywhere}.p3-t .n,.p3-t small{white-space:normal}#p3-acc .p3-t th:first-child{width:33%}#p3-acc .p3-t th:nth-child(3){width:20%}#p3-acc .p3-t th:nth-child(5){width:19%}.p3-pt th:first-child{width:21%}.p3-pt td{overflow-wrap:normal}.p3-pt td+td{padding-left:3px}}
-@media(max-width:374px){.p3-pt{font-size:11.5px}.p3-t th{font-size:11px}}
+@media(max-width:400px){.p3-pt{font-size:12px}}
+@media(max-width:374px){.p3-pt{table-layout:auto}.p3-pt tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.p3-pt tr>:first-child{grid-column:1/-1;width:auto;border-bottom:0;padding-bottom:0}.p3-pt thead tr>:first-child{display:none}#p3-pp{overflow-x:auto}.p3-t th{font-size:11px}}
 @media(max-width:374px){#ws:has(.v3c) #wc-min{max-width:100%;min-width:0}#ws:has(.v3c) label:has(>#wc-min){display:block;max-width:100%}}
 /* the name of a line under the pointer takes the place of the day's values, and the list of overlapping shapes lies over the chart: neither may move the chart, or the pointer would no longer be on the line it named */
 .v3c{position:relative}.v3c #hover:has(+ #sx-tip:not([hidden])){visibility:hidden}.v3c #sx-tip{position:absolute;z-index:6;margin:-21px 0 0;min-height:21px;padding-right:12px;background:var(--panel);pointer-events:none;width:calc(100% - 27px);overflow:hidden}.v3c #sx-pick{position:absolute;z-index:14;margin:22px 0 0;max-width:min(420px,calc(100% - 40px));padding:8px 10px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 30px var(--shadow)}
