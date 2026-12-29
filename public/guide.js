@@ -3,7 +3,7 @@
 (function (root) {
   const li = (a) => '<ul class="pg-l">' + a.map((x) => '<li>' + x + '</li>').join('') + '</ul>';
   const P = {
-    screener: [(v) => `Every NSE stock with the latest reading of its price waves. The list starts with the <b>${v.pe}</b> of <b>${v.n}</b> companies that have a positive PE (price divided by the last 12 months’ earnings).`, 'How to read a card', () => li([
+    screener: [(v) => `Every NSE stock with the latest reading of its price waves. The list starts with the <b>${v.pe}</b> of <b>${v.n}</b> companies that have a positive PE (price divided by the last 12 months’ earnings).</p><p class="pg-k small"><b>D W M</b> daily, weekly, monthly chart · <b>▲ C✓</b> pointing up, correction confirmed · <b>NW</b> NEoWave rules · <b>EW</b> Elliott rules`, 'How to read a card', () => li([
       '<b>D, W, M</b> are the daily, weekly and monthly charts. The symbol gives the direction: ▲ up, ▼ down, ◇ changing, ◆ sideways.',
       '<b>2, 3, 4, 5</b> is the wave running now. <b>2→3</b>: wave 2 looks ready to end and wave 3 would follow. <b>C</b>: an A-B-C correction looks complete but is not confirmed. <b>C✓</b>: confirmed, price broke the line drawn from the start through B. <b>5✓</b>: five waves complete. <b>Tri</b>: a triangle. <b>Dia</b>: a diametric, seven overlapping legs. <b>done</b>: the pattern has run its course.',
       '<b>NW</b>: counted with NEoWave rules. <b>EW</b>: no clean NEoWave count, so classic Elliott rules were used.',

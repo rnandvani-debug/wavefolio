@@ -47,7 +47,7 @@ export function updateEma(ctx, E, s, row, em, bars, ctx2) {
     let idx = -1;
     for (let i = bars.length - 1; i >= 0; i--) { const d = istDay(bars[i].t); if (d === rec.d) { idx = i; break; } if (d < rec.d) break; }
     if (idx < 0) continue;
-    const p0 = bars[idx].c; rec.p = r2(p0);
+    const p0 = bars[idx].c; if (rec.p != null && rec.p !== r2(p0) && rec.p1 == null) rec.p1 = rec.p; rec.p = r2(p0); // p1 = the close first recorded, kept when the source later corrects or adjusts it
     for (const h of E_HORIZONS) if (bars[idx + h]) rec['r' + h] = r4(rec.sd * (bars[idx + h].c / p0 - 1));
     rec.nb = bars.length - 1 - idx; rec.rl = r4(rec.sd * (bars.at(-1).c / p0 - 1));
     // worst move against the setup so far (drawdown), from daily lows / highs

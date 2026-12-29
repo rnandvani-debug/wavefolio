@@ -100,10 +100,14 @@ export function merge(ev, now, at) {
   ev.out = now; return k;
 }
 
+/* The provider may restate the close of the record day itself. The first close stays in ev.c and decides; the later one is written beside it, with a mark when it would no longer be a breakout. */
+export function restated(ev, bars, at) { const x = (bars || []).find((q) => dayOf(q.t) === ev.d); if (!x || !(x.c > 0) || !(ev.c > 0)) return 0; const f = x.c / ev.c, was = ev.rc ? ev.rc.c : ev.c; if (Math.abs(f - 1) > ADJ || Math.abs(x.c / was - 1) <= SAME) return 0;
+  (ev.fix = ev.fix || []).push({ at, what: 'close of the record day', from: was, to: x.c }); ev.rc = { c: x.c, at, ...(ev.y === 'B' && x.c <= ev.pv ? { under: 1 } : {}) }; return 1; }
+
 /* One run. rec: the last published record or a blank one. stocks: Map symbol -> candles (oldest first). sessions: settled exchange sessions, ascending, ending with the newest.
    rowOf(symbol): facts of that day from the published list, or null. Pure: the caller decides what to do with the result. */
 export function run(VC, prevRec, { stocks, sessions, index, bench, rowOf, rankOf, isinOf = null, at, maxBack = 40 }) {
-  const rec = prevRec && prevRec.rules ? structuredClone(prevRec) : blank(), last = sessions[sessions.length - 1], first = !rec.started, have = new Set(rec.events.map((e) => e.id)), log = { at, session: last, kind: first ? 'start' : 'daily', added: 0, late: 0, fixed: 0, observed: 0, notObserved: 0 };
+  const rec = prevRec && prevRec.rules ? structuredClone(prevRec) : blank(), last = sessions[sessions.length - 1], first = !rec.started, have = new Set(rec.events.map((e) => e.id)), log = { at, session: last, kind: first ? 'start' : 'daily', added: 0, late: 0, fixed: 0, observed: 0, notObserved: 0, bases: 0, eligible: 0 };
   if (!last || (rec.asOf && last < rec.asOf)) return { rec: prevRec, log: { ...log, kind: 'waiting', why: 'the newest settled session is older than the record' } };
   const lastSix = sessions.indexOf(last), pos = new Map(sessions.map((d, i) => [d, i])), ranks = new Map();
   const rankAt = (d) => { if (!ranks.has(d)) { const a = []; for (const [s, b] of stocks) { let e = b.length; while (e && dayOf(b[e - 1].t) > d) e--; const r = VC.rsScore(e === b.length ? b : b.slice(0, e)); if (r != null) a.push([s, Math.round(r * 1e4) / 1e4]); } a.sort((x, y) => x[1] - y[1]); ranks.set(d, new Map(a.map(([s], i) => [s, Math.max(1, Math.min(99, Math.round(((i + 0.5) / a.length) * 100)))]))); } return ranks.get(d); };
@@ -116,8 +120,11 @@ export function run(VC, prevRec, { stocks, sessions, index, bench, rowOf, rankOf
       const ix = indexTo(d); for (const ev of step(VC, rec.state, s, b, { d, prevSession: sessions[i - 1] || null, origin: first ? 'start' : late ? 'late' : 'live', at, rank, row, ix })) { if (have.has(ev.id)) continue; have.add(ev.id); rec.events.push(ev); log.added++; if (ev.o === 'late') log.late++; } if (d === last) seen = true; }
     if (rec.state[s] && isinOf && isinOf(s)) rec.state[s].i = isinOf(s); if (seen) log.observed++; else log.notObserved++;
   }
-  for (const ev of rec.events) { if (ev.fin) continue; const sched = sessions.filter((d) => d > ev.d), b = stocks.get(nowSym(ev.s)); log.fixed += merge(ev, keepKnown(ev.out, follow(ev, b, sched, bench)), at);
+  for (const ev of rec.events) { if (ev.fin) continue; const sched = sessions.filter((d) => d > ev.d), b = stocks.get(nowSym(ev.s)); log.fixed += merge(ev, keepKnown(ev.out, follow(ev, b, sched, bench)), at) + restated(ev, b, at);
     if (ev.y === 'A') { const x = rec.state[nowSym(ev.s)], p = x && x.ep; if (p && !(ev.now && ev.now.to)) { const w = p.id !== ev.base ? { to: p.id, d: x.d } : p.ok ? (p.rev !== ev.rev ? { rev: p.rev } : null) : { lost: p.lost }; if (w) ev.now = w; else delete ev.now; } } if (sched.length >= KEEP_CHECKING) ev.fin = 1; }
+  // what the run had to look at: valid bases of the day, and how many of them are Stage 2. A day with no new record can be explained from these two.
+  for (const x of Object.values(rec.state)) if (x.d === last && x.ep && x.ep.ok) { log.bases++; if (x.sc) log.eligible++; }
+  log.records = rec.events.length;
   if (first) rec.started = last; rec.asOf = last; rec.updated = at; rec.rules = RULES; const same = rec.runs.length && rec.runs[rec.runs.length - 1]; if (same && same.session === last) { same.again = (same.again || 0) + 1; same.lastAt = at; same.added += log.added; same.fixed += log.fixed; } else rec.runs = [...rec.runs, log].slice(-400);
   return { rec, log };
 }
