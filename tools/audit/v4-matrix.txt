@@ -1,0 +1,82 @@
+# V4 brief of 29 Dec 2026, one row per requirement. id | requirement | environment | expected | where the checks come from
+# Sources: an id = checks carrying it in the V4 suites or unit tests; v3:ID = that row of the V3 audit, run again on the same final files; verify = npm run verify.
+# Environments: unit = Node on made-up series; frozen = the files published on 28 Dec 2026 in Chromium; demo = made-up record with known answers; replay = record worked out from dated real candles.
+## 0 Protect
+G00 | 0 Work on a branch from the real release, with a recorded start | git | branch starts at 0fd6ea9; protected files untouched | G00
+G01 | 0 Same data gives the same outputs, VCP off and on | frozen, old and new copy | every export byte for byte equal | G01
+G02 | 0 Writer and pages have separate switches, off in production | unit, git | all V4 switches false; each works alone | G02,G04
+G03 | 0 VCP history is not loaded elsewhere | frozen | no request on other pages; none at all when off | G03
+G04 | 4C Rollback on a throwaway copy, then restore | disposable clone | off = old behaviour; taken back = old tree; restored = same tree; records untouched | G04
+G05 | 0 No VCP path into scores, ranks, waves, EMA or portfolios | unit, git | no import and no write path | G05,G00
+G06 | 0 Saved settings, old formats and unknown keys survive | frozen | store equal to what the old copy leaves; damaged values do not stop a page | E04,v3:H-02,v3:RA-06,v3:P-16
+## 1 Corrections
+F01 | 1.1 One time basis for each fact | frozen | Indices: closes of 28 Dec, price-only rows counted apart | F01,F10
+F02 | 1.1 A quote never changes stored research | frozen | shapes, ranks, records equal after a new quote | v3:G-05,F10
+F12 | 1.2 Size and turnover: recorded, reconstructed, today's figure, unknown stay apart | frozen, unit | 587 and 589 of 1,676 recorded; the four add up; no overlap | F12,v3:P-05
+F21 | 1.2 Past gaps recovered only from dated candles, dry run first | unit, dry run on real candles | a gap in candles stays unknown; recorded values are repeated by the method | F12
+A05 | 1.2, 4A Group edges | unit, demo | 500, 1,000 crore and 1 crore a day belong to the group that starts there | A05,v3:P-06
+F13 | 1.3 Every group row adds up and opens its own signals | frozen | with levels + without = total; ids equal in table, link and file | F13,v3:P-04,v3:P-07
+F15 | 1.3 EMA is never described with wave words | frozen | 12 of 95 = 12.6%, setup rule in words | F13
+F14 | 1.3 Paper return and book line reconciled | frozen, unit | Top 50 -0.475% stored, -0.474% whole shares, each step shown | F14,v3:P-12
+F16 | 1.4 Radar coverage of missing closes by timeframe, never a borrowed close | frozen, unit | counts and reason for each chart; two scans in a row | F16,v3:G-04
+F17 | 1.4 Line + buffer, price step and trigger as a true sum | frozen | 320.95 + 1.71 = 322.66, raised to 322.70 by the step | F17,v3:M-05
+F18 | 1.4 Contacts, landmarks and the selected chart | frozen | cup: rim contacts and trough named apart; button brings the chart into view | F18,v3:H-12,v3:C-14,v3:C-07
+A08 | 1.4, 4A Trigger cases | unit | +2.00%, attempt, equality, 0.98% above, 1.02% below, zero in the band, bad input stays empty | A08,v3:M-02,v3:M-03
+A07 | 4A SBIN 0.14%, ADVENTHTL 0.51%, AEGISVOPAK 0.46% | frozen | chart, Radar and file agree with a separate calculation | v3:M-05,v3:M-06,v3:M-09
+## 2 VCP record
+V01 | Nothing exists before the first run; a carry-over is never a live event | unit, demo | kept in its own group however often replayed | V01
+V02 | Near, touch, equality, one break, no repeats, gap, later base | unit | one event each | V02
+V03 | 5% edge, 10 sessions, 221 and 222 candles, 7 of 8, symbol change, late correction | unit | as the scanner's own code decides; later filters never change membership | V03
+V04 | Volume 139, 140, 141 on 100; 1.3999; missing; dry-up apart | unit, demo | below, on, above; unknown is not low | V04
+V05 | +2.94%, -2.94%, failure then +7.84%, wick apart | unit, demo | both facts kept | V05
+V06 | 12, 3, 5, 8, 2 gives 60.0% of 20 | unit, demo | not 17 and not 30; fewer than 20 is not quoted; day 19 waits | V06
+V07 | 8, 5, 7 gives 40%; an early break does not lift it | unit, demo | 40.0% | V07
+V08 | Corrections, splits, halted job, missed sessions, reruns | unit, demo | corrections are added, nothing rewritten; unreadable file is said as such | V08,E01
+V09 | Day by day equals one go; wild future changes nothing | unit | same first-written facts | V09
+V10 | The whole path to a stock, its record, the chart and Back; direct links; a stock without a record | demo, desktop and phone | symbol, group, date and frozen levels hold | V10
+V11 | Scanner totals explained | frozen | 2,666 - 418 = 2,248; 279 = 17+3+6+1+252; 207 with a base, 208 in the old wider list | F03
+V12 | Same pullback figure everywhere; quality shown check by check | frozen | one decimal on card, code and page; count equals the ticks | F04,F05
+V13 | Filters in the headings, strict >10%, chips, export of the same rows | demo, unit | exact ids | F20,A06,E07
+V14 | Hidden mistakes are noticed | broken copies | every deliberately broken rule fails a test | M01
+V15 | The record on real candles, checked by separate code | replay | same breakouts, prices and volume ratios | R01
+## 3 Pages
+P01 | Screener | demo, both sizes | purpose, date and group, reason, no cut words, first screen | P01
+P02 | Top setups | same | same | P02
+P03 | EMA Radar | same | same | P03
+P04 | VCP | same | same | P04
+P05 | Pattern Radar | same | same | P05,v3:RA-01
+P06 | F&O | same | same | P06
+P07 | Indices | same | same | P07
+P08 | Commodities and ETFs | same | same | P08
+P09 | Fundamentals | same | same | P09
+P10 | Performance | same | same | P10,v3:P-01
+P11 | Watchlist | same | same | P11
+P12 | Alerts | same | same | P12
+P13 | Paper basket | same | same | P13
+P14 | Learn | same | same | P14
+P15 | Methodology | same | same | P15
+P16 | Data sources | same | same | P16
+P17 | All eight stock tabs | demo, both sizes | one line for each method, "mixed" explained, no broken value | L02,v3:H-15
+## 4 Audit
+A01 | 157 + 457 = 614 of 1,676 on 1,275 stocks, 25.6%; 446 of 1,131 of 3,947, 39.4% | frozen, separate code | equal in headline, table, list and file | v3:P-01,v3:P-02,v3:P-03
+A02 | 1,376 studied and 1,349 filled kept apart | frozen, separate code | not in the headline | v3:P-17
+A03 | 19 against 20, nothing resolved, no mature month | unit, frozen | not quoted, never 0% | v3:P-10,V06
+A04 | Signal, chart, layers, exports, links and Back of the earlier release | frozen | every row of the V3 audit still holds | v3:*
+L01 | 320, 390, 768, 1280, 1920 px, phone sideways, 200% zoom | demo | no page scrolls sideways | L01
+L02 | Wide fonts at 320 px | demo | no page scrolls sideways | E05
+L03 | Contrast in every theme | demo | text 4.5 to 1; chart strokes 3 to 1 | L03,v3:C-03,v3:C-04
+L04 | Theme change on an open page; System follows the device | demo | no reload, choice kept | E06,v3:C-02
+L05 | First screen positions | demo | result, fraction, waiting and caution in view at 390 x 844; tables no lower than before | L04,v3:V-03
+L06 | Keyboard, focus, touch | demo | usable, visible, focus kept | L05,v3:V-04,v3:V-09
+E01 | Missing, broken, half, slow source; no internet; quick repeats | demo | said in words, nothing claimed, no mix-up | E01,E02,E03,E08,v3:R-05,v3:G-03
+S01 | Speed, requests and memory in three runs | frozen, old and new | not slower, no added requests when off | S01,v3:R-04,v3:R-09
+T01 | All tests the project already had | unit, browser | pass | verify
+T02 | Pictures before and after, same data, theme and size | frozen | both exist and were read | T02
+T03 | Clean change list: no secret, private file, debug switch or test data in public files | git | clean | T03
+## Not possible here
+X01 | 1.2 Past market cap from dated share counts | none | BLOCKED: no licensed source of past shares outstanding is connected; today's count is never used for it |
+X02 | 2.4 Historical replay as a published backtest | none | BLOCKED: no list of the stocks that were eligible, failed or delisted then; the page says so |
+X03 | 2.4 First live daily run and first real 20-session result | live site | NOT RUN: the switches are off in production until you say so |
+X04 | 1.4 Radar closes filled by a real scan | live site | NOT RUN: judged after the scheduled scan; proven here on two scans in a row in replay |
+X05 | 4C Other browser engines and real phones | none | N/A: asked for where supported; only Chromium is installed, sizes were emulated |
+X06 | 2.3 Total return, benchmark-relative change | none | N/A: optional in the brief; no permitted total-return data, so it is not shown |

@@ -17,6 +17,9 @@ on; serve; A=$(probe); stop; ck "switched on: results row, VCP choice and 25.6% 
 # 2 switched off again: no request, no row, no choice, and the daily job does nothing
 off; serve; B=$(probe); stop; ck "switched off: no VCP request, row or choice, the wave figure unchanged" "[ '$B' = 'false 0 0 true' ]"
 node scripts/vcp-worker.mjs >"$T/w.log" 2>&1; ck "switched off: the daily job ends at once and writes no file" "[ $? = 0 ] && [ ! -e public/data/vcp ] && [ ! -e public/data/signal-facts ]"
+# on hold: the published record goes into the next version unchanged (the "site" here is the local ledger folder)
+sed -i -E "s/(vcpRecord|signalFacts): false/\1: 'hold'/g" public/switches.js; (cd "$T/ledger" && mkdir -p ../site && ln -sfn ../ledger ../site/data); node -e "require('http').createServer((q,s)=>{const f='$T/site'+q.url.split('?')[0];require('fs').readFile(f,(e,d)=>{s.writeHead(e?404:200);s.end(d||'')})}).listen(8898)" & H=$!; sleep 0.7; mkdir -p public/data; for f in universe signals ema-signals; do cp "$FZ/data/$f.json" public/data/; done; URL=http://localhost:8898 node scripts/vcp-worker.mjs --out "$T/hold" >"$T/h.log" 2>&1; kill $H; wait $H 2>/dev/null
+ck "on hold: the published record goes on unchanged and nothing is added" "grep -q 'on hold' $T/h.log && for f in record state journal; do cmp $T/ledger/vcp/\$f.json $T/hold/vcp/\$f.json || exit 1; done && cmp $T/ledger/signal-facts/index.json $T/hold/signal-facts/index.json"; git clean -fdq public/data; off
 ck "switched off: records and signal logs are byte for byte as before" "[ \"\$(sum)\" = '$L0' ]"
 # 3 the whole release taken back
 git -c user.name=t -c user.email=t@example.invalid rm -rq --cached . ; git read-tree -u --reset "$BASE"; git clean -fdq

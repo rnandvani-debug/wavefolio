@@ -1081,3 +1081,7 @@ main:has(.tp-table), main:has(.vc-table), main:has(.em-table), main:has(.idx-tab
 .p3-t td small{line-height:1.45}.p3-t td small .p3-n{display:inline;min-height:0;min-width:0;padding:0 1px;line-height:1.45}
 @media (min-width:1200px) and (max-width:1799px){.statusbar #mkt{min-height:18px}}
 .qs.q4{color:color-mix(in srgb,var(--buy) 68%,var(--text))}.qs.q2,.cf.cf-Medium,.vgrid .cf-Medium{color:color-mix(in srgb,var(--watch) 78%,var(--text))}
+.p3-rest .p3-n{min-width:0;padding:0 9px;margin:0 -9px}
+#ws .levels td,.ws-2 .levels td,.p3 .p3-t th{overflow-wrap:break-word}
+@media(max-width:360px){#mt td:first-child{white-space:normal;width:32%}#ws .levels td,.ws-2 .levels td{overflow-wrap:anywhere}#ws .levels td:first-child,.ws-2 .levels td:first-child{min-width:78px}.levels .badge{white-space:normal;height:auto;max-width:100%}}
+.note:empty{display:none}.ema-t td .ld:empty::after{content:"No newer quote";color:var(--muted);font-weight:400}

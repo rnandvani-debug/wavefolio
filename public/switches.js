@@ -10,6 +10,7 @@
     clarity: true,
     // VCP results (29 Dec 2026). Two separate switches, both off until the owner approves a release.
     // vcpRecord: the daily job writes down what the VCP scanner showed and what the price did next (scripts/vcp-worker.mjs). It changes no other file.
+    // 'hold' instead of true: nothing new is added and the published record is carried forward unchanged. false: the job does nothing, so the record would be missing from the next version of the site.
     // vcpResults: the pages show that record. Off: nothing of it is loaded, and the VCP scanner stays as it is.
     vcpRecord: false, vcpResults: false,
     // signalFacts: company size and traded value of new wave and EMA signals are also kept in a file of their own, with source and date. signalFactsRecover: also fills older
