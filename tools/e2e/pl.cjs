@@ -77,7 +77,7 @@ const CORE = new Set(['GR', 'DE', 'TA']);                                 // the
     ok(!/NaN|undefined|Infinity/.test(et), T + 'stock page: no broken numbers in the earnings card', (et.match(/.{30}(NaN|undefined|Infinity).{30}/) || [''])[0]);
 
     // ---- Performance: three views
-    await p.goto('http://localhost:8766/#/performance'); await p.waitForSelector('#pf-view', { timeout: 15000 }); await p.waitForTimeout(600);
+    await p.goto('http://localhost:8766/?clarity=0#/performance'); await p.waitForSelector('#pf-view', { timeout: 15000 }); /* the earlier four-way switch; the four tabs that replace it are checked in v3-perf.cjs */ await p.waitForTimeout(600);
     const vis = async (sel) => p.locator(sel).isVisible();
     ok((await p.locator('#pf-view [data-pfv]').count()) === 4 && (await p.getAttribute('#pf-view [data-pfv="sig"]', 'aria-pressed')) === 'true', T + 'Performance opens on Signal analysis with the view switch');
     ok((await vis('#pf-sum')) && (await vis('#pf-recon')) && !(await vis('#pf-wrap')) && !(await vis('#pf-fwd')), T + 'Signal analysis shows the summary and hides the log and the ranked lists');

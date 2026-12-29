@@ -17,17 +17,18 @@ const path = require('path'), fs = require('fs');
       if (withLv.length >= 2) { lossSym = withLv[0].s; coreSym = withLv[1].s; withLv[0].pfc = 'LI'; withLv[1].pfc = 'GR'; info = { [lossSym]: withLv[0], [coreSym]: withLv[1] }; } await r.fulfill({ response: res, json: u }); });
 
     // ---- Review pack on the Performance page
-    await p.goto(U + '#/performance'); await p.waitForSelector('#rv-none', { state: 'attached', timeout: 20000 });
+    const rev = async (sel) => { await p.waitForSelector('#p3-t-adv, ' + sel, { state: 'attached', timeout: 20000 }); if (await p.$('#p3-t-adv')) { await p.click('#p3-t-adv'); if (!(await p.evaluate(() => document.querySelector('#p3-s-rev').open))) await p.click('#p3-s-rev > summary'); } await p.waitForSelector(sel, { state: 'attached', timeout: 20000 }); }; // on the four-tab page the pack is a section of Advanced research
+    await p.goto(U + '#/performance'); await rev('#rv-none');
     ok(/Not prepared yet/.test(await p.textContent('#pf-rev')), T + 'Review pack: with no file the page says it is not prepared yet');
     await p.route('**/data/review-pack.json', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(PACK) }));
-    await p.reload(); await p.waitForSelector('#rv-status', { state: 'attached', timeout: 20000 });
+    await p.reload(); await rev('#rv-status');
     const rv = (await p.textContent('#pf-rev')).replace(/\s+/g, ' ');
     ok(/Prepared, not reviewed/.test(rv) && /200 of 200 windows are ready/.test(rv) && /160 from the signal ledger and 40 control/.test(rv) && /0 have been labelled by an independent reviewer/.test(rv), T + 'Review pack: 200 windows (160 + 40), none labelled, and it says so', rv.slice(60, 260));
     ok(/label produced by an AI model is not one/.test(rv) && /no expert validation/.test(rv), T + 'Review pack: no claim of expert validation, and AI labels are ruled out as one');
     const rt = (await p.locator('#rv-t tbody tr').allTextContents()).map((x) => x.replace(/\s+/g, ' ').trim());
     // by hand: monthly 4 (all it has); the other 156 are shared so both groups give the same share of themselves: 156 / 190 = 82.1%, so 123 of 150 daily and 33 of 40 weekly
     ok(rt.some((x) => /Monthly\s*Bearish structure\s*4$/.test(x)) && rt.some((x) => /Daily\s*Bullish setup developing\s*123$/.test(x)) && rt.some((x) => /Weekly\s*Confirmed bullish structure\s*33$/.test(x)) && /200$/.test(rt[rt.length - 1]), T + 'Review pack: the small monthly group is taken whole (4), the rest in proportion (123 and 33), and the rows add to 200', rt.join(' / '));
-    if (w === 1440) { await p.evaluate(() => { localStorage.setItem('wf.pfView', JSON.stringify('sig')); }); await p.reload(); await p.waitForSelector('#rv-sheet', { timeout: 20000 });
+    if (w === 1440) { await p.evaluate(() => { localStorage.setItem('wf.pfView', JSON.stringify('sig')); }); await p.reload(); await rev('#rv-sheet');
       const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#rv-sheet')]); const csv = fs.readFileSync(await dl.path(), 'utf8').trim().split('\n');
       ok(csv.length === 202 && csv[1].startsWith('window,stock,chart,window_start,window_end,pattern') && /^W001,[^,]+,(Daily|Weekly|Monthly),20\d\d-12-24,2026-12-24,,,,,,,,,,$/.test(csv[2]), T + 'Review pack: the reviewer sheet has 200 rows with only stock, chart and dates filled in', csv[2]);
       ok(csv.slice(2).every((ln) => /^W\d{3},[^,]+,(Daily|Weekly|Monthly),\d{4}-\d\d-\d\d,\d{4}-\d\d-\d\d,,,,,,,,,,$/.test(ln)), T + 'Review pack: every row of the reviewer sheet has empty answer columns, so no engine level, pattern or status leaks into it');
