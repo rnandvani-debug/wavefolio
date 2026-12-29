@@ -940,7 +940,7 @@
   const EM = window.EMAR;
   let emaData = null, emaSig = null;
   const emaLoad = () => emaData ? Promise.resolve(emaData) : fetch('data/ema.json').then((r) => (r.ok ? r.json() : null)).catch(() => null).then((j) => (emaData = j && j.rows && Object.keys(j.rows).length ? j : { rows: {}, missing: true }));
-  const emaSigLoad = () => emaSig ? Promise.resolve(emaSig) : fetch('data/ema-signals.json').then((r) => (r.ok ? r.json() : null)).catch(() => null).then((j) => (emaSig = j && Array.isArray(j.sig) ? j : { sig: [], started: null }));
+  const emaSigLoad = () => emaSig ? Promise.resolve(emaSig) : fetch('data/ema-signals.json').then((r) => (r.ok ? r.json() : null)).catch(() => null).then((j) => (emaSig = j && Array.isArray(j.sig) ? j : { sig: [], started: null, lost: !j }));
   const emaOf = (s) => { const a = emaData && emaData.rows[s]; if (!a) return null; const o = {}; EM.TFS.forEach((tf, i) => { o[tf] = EM.PERIODS.map((n, k) => EM.unpack(a[i][k], n, tf)); }); return o; };
   const EMA_DEF = { tfs: ['1wk'], ns: [100], pct: EM.DEF.pct, atr: EM.DEF.atr, nearOnly: true, sort: 'comp', top: 10, txt: '', scan: '' };
   // Settings and scans saved before the shared filter drawer used one key per filter. They are converted here, so nothing saved is lost.
@@ -2787,7 +2787,7 @@
       mq: { label: 'Data flag', type: 'cat', group: 'Signal', options: [['1', 'Monthly input was weekly candles'], ['0', 'No known issue']], get: (r) => (r.mq ? '1' : '0'), help: 'Signals logged before the 22 Dec 2026 fix for stocks whose monthly chart was really weekly candles. They are kept, only marked.' },
       life: { label: 'Lifecycle', type: 'cat', group: 'Result', options: [['a', 'Setup still active'], ['e', 'Setup ended']], get: (r) => (r.x ? 'e' : 'a') },
     };
-    const P3 = clearOn() ? await import('./v3/perf.mjs').catch((e) => { console.warn('performance view:', e); return null; }) : null; if (mine !== pageNo) return; if (P3) await emaSigLoad(); if (mine !== pageNo) return;
+    const P3 = clearOn() ? await import('./v3/perf.mjs').catch((e) => { console.warn('performance view:', e); return null; }) : null; if (mine !== pageNo) return; if (P3) { await emaSigLoad(); if (mine !== pageNo) return; P3.adopt(hashParts().q, perf); }
     const vcpM = P3 && vcpOn() ? await vcpResults() : null, facts = P3 && ((window.WFSwitch || {}).signalFacts || vcpM) ? await sigFacts() : null; if (mine !== pageNo) return;
     const COLS = [['s', 'Stock'], ['dir', 'Direction'], ['k', 'Setup'], ['d', 'Signal date'], ['mcs', 'MCap at signal', 1], ['mcn', 'Current MCap', 1], ['p', 'Entry price', 1], ['pn', 'Latest price', 1], ['r1', '1 day', 1], ['r5', '1 week', 1], ['r21', '1 month', 1], ['rl', 'Since signal', 1], ['raw', 'Raw change', 1], ['n', 'Sessions', 1], ['tf', 'Chart'], ['sc', 'Score', 1], ['cf', 'Confidence'], ['out', 'Outcome'], ['life', 'Lifecycle'], ['mq', 'Data flag']];
     let DEF_COLS = ['s', 'dir', 'd', 'mcs', 'r21', 'rl', 'out'];
@@ -2925,7 +2925,7 @@
         <tr><td>New bullish, resolved</td><td class="n">${nn(T + I)}</td><td class="muted">${nn(T)} target first + ${nn(I)} invalidated first${T + I ? `; target first among resolved ${pct(T / (T + I), 1)}` : ''}</td></tr></tbody></table></div>
         <span class="dim small">The ranked Top 10, 25 and 50 lists are a different thing again: they are in the “Ranked portfolios” view and are never mixed into these counts.</span>`; }
     if (!P3) { perfCohorts(L); perfForward(); perfExit(); perfReview(); perfBooks(L); }
-    else v3 = P3.mount({ app, L, E: emaSig.sig || [], perf, uniMap, universe, store, CF, EM, PK, esc, fmt, tag: toneBadge, getJson, fit: () => { try { fitTables(); } catch { /* layout helper */ } }, hash: () => hashParts().q, isCurrent: () => mine === pageNo, redraw: () => draw(), sessions: (a, b) => (window.WFCal && a && b ? window.WFCal.between(a, b).length : null), vcp: vcpM, facts, lazy: { paper: () => perfForward(), coh: () => perfCohorts(L), exit: () => perfExit(), books: () => perfBooks(L), rev: () => perfReview() } });
+    else v3 = P3.mount({ app, L, E: emaSig.sig || [], perf, uniMap, universe, store, CF, EM, PK, esc, fmt, tag: toneBadge, getJson, fit: () => { try { fitTables(); } catch { /* layout helper */ } }, hash: () => hashParts().q, isCurrent: () => mine === pageNo, redraw: () => draw(), sessions: (a, b) => (window.WFCal && a && b ? window.WFCal.between(a, b).length : null), vcp: vcpM, vcpOn: vcpOn(), emaOk: !emaSig.lost, facts, lazy: { paper: () => perfForward(), coh: () => perfCohorts(L), exit: () => perfExit(), books: () => perfBooks(L), rev: () => perfReview() } });
     CF.bind($('#pf-tbar'), cfg); CF.bind($('#pf-chips'), cfg); CF.bind($('#pf-wrap'), cfg);
     $('#pf-jump').addEventListener('click', () => { if (v3) return v3.toLog(); if (perf.view !== 'all' && perf.view !== 'log') setView('log'); const hop = () => { const el = $('#pf-log'); if (el) el.scrollIntoView({ block: 'start', behavior: 'instant' }); }; hop(); setTimeout(hop, 300); const fb = $('#pf-fbtn'); if (fb) fb.focus({ preventScroll: true }); }); // instant: on a phone the log is many screens down and a smooth scroll stopped short of it
     $('#pf-origin').addEventListener('change', (e) => { perf.origin = e.target.value; perf.page = 0; draw(); });
@@ -2940,14 +2940,14 @@
     $('#pf-csv').addEventListener('click', () => {
       const qv = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`, num = (v) => (v == null ? '' : v);
       const active = Object.keys(perf.cf).map((k) => CF.core.describe(F[k], perf.cf[k]));
-      const meta = [['WaveFolio signal log'], ['Prices to the close of', L.asOf || ''], ['Scope', ((ORG.find(([v]) => v === perf.origin) || [0, 'All origins'])[1] + ', ' + (SIDE.find(([v]) => v === perf.side) || [0, 'Both directions'])[1]) + (perf.noFlag ? ', flagged signals left out' : '')], ['Filters (all must hold)', active.length ? active.join(' AND ') : 'None'], ['Rows', (perf._rows || []).length],
+      const meta = [['WaveFolio signal log'], ['Strategy', 'NeoWave signals'], ['Prices to the close of', L.asOf || ''], ['Scope', ((ORG.find(([v]) => v === perf.origin) || [0, 'All origins'])[1] + ', ' + (SIDE.find(([v]) => v === perf.side) || [0, 'Both directions'])[1]) + (perf.noFlag ? ', flagged signals left out' : '')], ['Filters (all must hold)', active.length ? active.join(' AND ') : 'None'], ['Rows', (perf._rows || []).length],
         ['Units', 'Returns in percent, signed by signal direction (a fall after a bearish signal is positive). Raw change is the plain price change. Market cap in INR crore. Blank = pending, not recorded or unavailable; never zero.'], []];
       const head = ['Symbol', 'Direction', 'Setup', 'Signal date', 'Driving chart', 'MCap at signal (INR Cr)', 'Current MCap (INR Cr)', 'Entry price', 'Latest price', 'Return 1 day % (1 session)', 'Return 1 week % (5 sessions)', 'Return 1 month % (21 sessions)', 'Since signal %', 'Raw price change %', 'Sessions elapsed', 'Invalidation', 'Target 1', 'Outcome', 'Outcome date', 'Setup ended', 'Start cohort', 'Score at signal', 'Confidence at signal', 'Data flag', 'Company earnings at signal'];
       const lines = (perf._rows || []).map((r) => [r.s, r.sd === 1 ? 'Bullish' : 'Bearish', PK[r.k][0], r.d, { D: 'Daily', W: 'Weekly', M: 'Monthly' }[r.tf] || '', num(F.mcs.get(r)), num(F.mcn.get(r)), r.p, num(F.pn.get(r)), num(F.r1.get(r)), num(F.r5.get(r)), num(F.r21.get(r)), num(F.rl.get(r)), num(F.raw.get(r)), r.n ?? 0, r.inv, r.t1, r.o === 'T' ? 'Target 1 hit' : r.o === 'I' ? 'Invalidated' : r.t1 == null ? 'No levels' : 'Open', r.od, r.x, r.i ? 'yes' : '', r.sc, CFN[r.cf] || '', r.mq ? 'Monthly input was weekly candles' : '', r.pf ? WFProfit.label(r.pf) : 'Not recorded'].map(qv).join(','));
       const csv = meta.map((m) => m.map(qv).join(',')).join('\n') + '\n' + head.map(qv).join(',') + '\n' + lines.join('\n');
       perf._csv = csv;
       const blob = new Blob(['\ufeff' + csv], { type: 'text/csv' }), a = document.createElement('a');
-      a.href = URL.createObjectURL(blob); a.download = `wavefolio-signals-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      a.href = URL.createObjectURL(blob); a.download = `wavefolio-neowave-signals-${L.asOf || new Date().toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     });
     draw();
   }
