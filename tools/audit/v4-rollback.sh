@@ -24,7 +24,7 @@ ck "switched off: records and signal logs are byte for byte as before" "[ \"\$(s
 # 3 the whole release taken back
 git -c user.name=t -c user.email=t@example.invalid rm -rq --cached . ; git read-tree -u --reset "$BASE"; git clean -fdq
 ck "taken back: every file equals the release before V4" "git diff --quiet $BASE -- . && [ -z \"\$(git ls-files -o --exclude-standard)\" ]"
-node --test tests/*.test.mjs >"$T/t.log" 2>&1; ck "taken back: the older unit tests pass" "grep -q '^# fail 0' $T/t.log"; serve; C=$(probe 2>/dev/null); stop; ck "taken back: the older pages open with 25.6% and no VCP results" "[ '$C' = 'false 0 0 true' ]"
+node --test tests/*.test.mjs >"$T/t.log" 2>&1; ck "taken back: the older unit tests pass" "grep -q '^# fail 0' $T/t.log"; serve; C=$(probe 2>/dev/null); stop; ck "taken back: the older pages open with 25.6% and no VCP results" "[ '$C' = '${BASE_SAYS:-false 0 0 true}' ]"
 ck "taken back: the VCP record and the older logs still exist unchanged" "[ \"\$(sum)\" = '$L0' ]"
 # 4 the candidate put back and tried once more
 git read-tree -u --reset "$CAND"; ck "put back: the candidate is the same tree" "[ \"\$(git write-tree)\" = '$CAND' ]"; node --test tests/*.test.mjs >"$T/t2.log" 2>&1; ck "put back: all unit tests pass" "grep -q '^# fail 0' $T/t2.log"

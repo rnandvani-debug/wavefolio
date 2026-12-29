@@ -1,0 +1,17 @@
+# Faults found while working on V5. id | rows | cause | repair | seen in
+D-01 | A1,A2,A3 | the chosen signal type, the list and the CSV were kept in separate places, so a VCP link could show 1,676 NeoWave signals and their CSV under a VCP heading | one selection (public/v3/select.mjs) gives the address, heading, list, count and file; late answers are dropped | release 13b277b, phone and desktop
+D-02 | B2,B4 | a VCP job that missed or failed its 3:45 PM run had no second chance until the next day | the existing 4:30 and 5:15 PM looks ask once for a full refresh when that day is missing | release 13b277b, read of the schedule
+D-03 | B4 | a quick build that started before a full refresh ended could publish the older record over the newer one | the last build step compares with the live record and stops the build | release 13b277b, two builds at once on a copy
+D-04 | B4 | the record, its state and its journal could come from two versions without being noticed | the status carries a fingerprint of all three; a mismatch stops the run | release 13b277b, mixed files on a copy
+D-05 | V08 | a close corrected later by the source changed the recorded result without trace | the first close stays, the correction is written beside it with its date | release 13b277b, restated candle on a copy
+D-06 | B5 | "Tracking has not started" was the same text for off, waiting, failed and late | health summary built from the published files, job and sample apart | release 13b277b
+D-07 | C1 | 44 monthly setups had no distance and no reason: the falling line less its buffer is at or below zero, which no price can reach | own reason, shown with count and list; nothing is left unexplained | release 13b277b, separate count
+D-08 | V11 | TIMETECHNO showed 196.15 in the list and 196.1 on the stock page | one price format | release 13b277b
+D-09 | P06 | the F&O page was about 50,000 px long on a phone | 30 contracts a page; search, sort and CSV cover all | release 13b277b
+D-10 | P10 | the symbol ran into the company name in phone history cards | the name stands on its own line | release 13b277b
+D-11 | P17 | "target 1 at —" when a count has no target | "No active target" | release 13b277b, ADVENTHTL
+D-12 | P17 | the note "No newer quote" of V4 was in the style file but never visible, because empty quote fields are hidden | the field is shown; the test now measures it | release 13b277b, reading the picture
+D-13 | P08 | commodity cards had no unit, and levels had no currency | US$ per troy ounce, pound, barrel and so on; rupees for ETFs; points for indices | release 13b277b
+D-14 | P01 | V5 draft: the plain line under a Screener card said "monthly down" where the symbol says "not settled" | same source as the symbol | V5 build, reading the picture of SBIN
+D-15 | P17 | V5 draft: the VCP takeaway said "too little history" until a tab was pressed | written again when the VCP result is ready; the test reloads each page | V5 build
+D-16 | V08 | EMA setups took over a corrected close without keeping the first one | the first close is kept in an extra field from now on | release 13b277b

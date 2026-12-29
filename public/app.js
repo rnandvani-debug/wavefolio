@@ -946,7 +946,7 @@
         <div><h4>Contraction base</h4>${base}</div></div>
       <p class="dim small" style="margin:10px 0 0">${VCP_NOTE} Volume figures depend on Yahoo Finance’s NSE volume, which leaves out BSE trades. <a href="#/vcp">All stocks on the VCP page</a></p>
       ${['ALIGN', 'LATE', 'CONF', 'VCP', 'TREND', 'EARLY'].includes(fit.code) ? `<p class="dim small vc-side"><b>Separate note, wave count:</b> ${esc(fit.text)} This comparison is WaveFolio’s own and does not change either result.</p>` : ''}`;
-    renderVCP.last = { b, v, tt, vv, sym }; if (view.tab === 'vcp') drawVcpChart();
+    renderVCP.last = { b, v, tt, vv, sym }; if (view.tab === 'vcp') { drawVcpChart(); if (view.A) wsSay('vcp', sym, view.A); }
     if (!renderVCP.ix && !renderVCP.tried) { renderVCP.tried = 1; fetch('/api/chart?s=' + encodeURIComponent('^NSEI') + '&i=1d').then((r) => r.json()).then((j) => { if (j && j.bars && j.bars.length > 200) { renderVCP.ix = j.bars; if ($('#vcpc') && cleanSym(decodeURIComponent(location.hash.replace(/^#\/?s\//, ''))) === sym) { const keep = vcpNow; renderVCP(sym, A, u); vcpNow = vcpNow || keep; } } }).catch(() => {}); }
   }
 
@@ -1519,10 +1519,10 @@
   function wsSay(t, sym, A) {
     const el = $('#ws-say'); if (!el) return; const o = A.overall, NM = { bullish: 'up', bearish: 'down', sideways: 'sideways', transitional: 'not settled' };
     const S = { ov: () => `${o.label}. ${alignSay(o)}.`,
-      tech: () => TFS.map((tf) => { const x = A.res[tf], p = x && x.primary; return `${NW.TF[tf].name}: ${p ? p.name || p.pattern || p.structure : x && x.error ? 'insufficient history' : 'no active count'}`; }).join('. ') + '.',
-      vcp: () => 'Is the stock in a long-term uptrend and tightening below a price where it could break out? This is separate from the wave count.',
+      tech: () => TFS.map((tf) => { const x = A.res[tf], p = x && x.primary; return `${NW.TF[tf].name}: ${p ? `${NM[p.direction] || 'not settled'} (${p.name || p.structure})` : x && x.error ? 'insufficient history' : 'no active count'}`; }).join('. ') + '.',
+      vcp: () => { const c = renderVCP.last; return c && c.sym === sym ? `${c.vv[0].replace(/\.$/, '')}. ${c.tt.pass} of ${c.tt.of} long-term uptrend checks pass. This is separate from the wave count.` : 'Too little daily history to look for a tightening base. This is separate from the wave count.'; },
       fund: () => (wsFund && wsFund.s === sym ? wsFund.x : 'Reported company figures. They do not say when a price will move.'),
-      ema: () => 'How far the last close is from its 21, 50, 100 and 200 averages on each chart. Being near one is not a signal.',
+      ema: () => { const n = stockEma(A)['1d'].filter((x) => x.ok).sort((p, q) => p.atrd - q.atrd)[0]; return n ? `The close is ${num(Math.abs(n.dist), 2)}% ${n.dist >= 0 ? 'above' : 'below'} its nearest daily average, the ${n.n}-day. Being near an average is not a signal.` : 'Insufficient history for a daily average.'; },
       news: () => 'Headlines only. WaveFolio does not judge them, and they do not change the verdict.',
       perf: () => (wsPerf && wsPerf.s === sym ? wsPerf.x : 'What happened after each signal recorded for this stock.'),
       audit: () => 'How the count was made, from which candles, and what is missing. An automated rule engine made it; no analyst has reviewed it.' };
@@ -1553,7 +1553,7 @@
       <div class="ws-facts ws-of">${facts}</div>
       <div class="ws-2">
         <div><h4>Verdict in one place</h4><table class="levels">
-          <tr><td>Research verdict</td><td>${toneBadge(o.label, o.tone)}</td></tr><tr><td>Timeframes</td><td>${alignSay(o)}${/^Mixed/.test(o.align.label) ? `<br><span class="dim small">${MIXSAY}</span>` : ''}</td></tr>
+          <tr><td>Research verdict</td><td>${toneBadge(o.label, o.tone)}</td></tr><tr><td>Timeframes</td><td>${alignSay(o)}</td></tr>
           <tr><td>Primary trigger</td><td>${ok(lv.trigger) && p && !p.stage1 ? fmt(lv.trigger) + ` <span class="dim small">${esc(src.name || '')}</span>` : p && p.stage1 && !p.done ? 'Already confirmed' : noLevel(p)}</td></tr>
           <tr><td>Wave fails at</td><td>${ok(lv.invalidation) ? fmt(lv.invalidation) + ` <span class="dim small">${esc(src.name || '')}</span>` : noLevel(p)}</td></tr></table>
           <div id="mt-box"></div><h4 style="margin-top:14px">What to monitor next</h4>${mon.length ? `<ul class="vc-n">${mon.map((m) => `<li>${esc(m)}</li>`).join('')}</ul>` : `<div class="na">Nothing specific: no active count with levels.</div>`}</div>
@@ -1565,7 +1565,7 @@
     // EMA Radar section for this stock
     const ec = $('#emac'); if (ec) {
       const row = (x) => (!x.ok ? `<tr><td>EMA ${x.n || ''}</td><td colspan="7" class="dim">Insufficient data${x.need ? ` (needs ${x.need} candles, has ${x.have})` : ''}</td></tr>`
-        : `<tr><td><b>EMA ${x.n}</b></td><td class="n">${fmt(x.ema)}</td><td class="n ${x.dist >= 0 ? 'pos' : 'neg'}">${x.dist >= 0 ? '+' : ''}${num(x.dist, 2)}%</td><td class="n">${LD(sym, x.ema, 'pl')}</td><td class="n">${num(x.atrd, 2)}</td><td>${slopeW(x)}</td><td>${toneBadge(EM.STATES[x.st][0], EM.STATES[x.st][1])}</td><td>${x.touches ? `${x.touches}: held ${x.held}, gave way ${x.gave}` : 'none'}${x.since != null ? ` <span class="dim small">last ${x.since === 0 ? 'now' : x.since + ' ago'}</span>` : ''}</td></tr>`);
+        : `<tr><td><b>EMA ${x.n}</b></td><td class="n">${fmt(x.ema)}</td><td class="n ${x.dist >= 0 ? 'pos' : 'neg'}">${x.dist >= 0 ? '+' : ''}${num(x.dist, 2)}%</td><td class="n">${LD(sym, x.ema, 'pl')}</td><td class="n">${num(x.atrd, 2)}</td><td>${slopeW(x)}</td><td>${toneBadge(EM.STATES[x.st][0], EM.STATES[x.st][1])}</td><td>${x.touches ? `${x.touches}: held ${x.held}, gave way ${x.gave}` : 'none'}${x.since != null ? ` <span class="dim small">${x.since === 0 ? 'touching now' : `last ${x.since} candle${x.since > 1 ? 's' : ''} ago`}</span>` : ''}</td></tr>`);
       const nearS = conf.near.slice().sort((p2, q2) => p2.atrd - q2.atrd).slice(0, 3);
       ec.innerHTML = `<h3>EMA Radar · ${esc(sym)}</h3>
         <p class="small" style="margin:0 0 8px">${conf.label ? `<span class="tag tag-inf">${esc(conf.label)}</span> ` : ''}${nearS.length ? nearS.map((x) => esc(EM.sentence(x))).join(' ') + ' An average is a potential support or resistance zone, subject to confirmation.' : 'Price is not near any of the twelve averages (default zone: 1.5% or 0.75 ATR).'}</p>
@@ -1776,7 +1776,7 @@
     $('#c-reset').addEventListener('click', () => renderTF(sym, view.A || A));
     $('#c-full').addEventListener('click', () => { const el = $('#chartcard'); if (document.fullscreenElement) document.exitFullscreen(); else if (el.requestFullscreen) el.requestFullscreen(); });
     $('#c-png').addEventListener('click', () => { if (!activeChart) return; const cv = activeChart.takeScreenshot(), a = document.createElement('a'); a.href = cv.toDataURL('image/png'); a.download = `${sym}-${view.tf}-wavefolio.png`; a.click(); });
-    view.A = null; view.replay = null; const WS = renderWorkspace(sym, A, u, daily, isIdx, kind); vcpFrozen = null; renderVCP(sym, A, u); vcpStock(sym); { const m = $('#mt-box'); if (m) { m.innerHTML = methodTable(sym, A, u); $$('[data-mt]', m).forEach((a) => { a.onclick = (e) => { e.preventDefault(); const t = $(`#wsnav [data-t="${a.dataset.mt}"]`); if (t) t.click(); }; }); structLine(); } } renderTFSummary(sym, A); renderTF(sym, A); renderVerdict(A, null, daily); renderAudit(sym, A, changes);
+    view.A = null; view.replay = null; const WS = renderWorkspace(sym, A, u, daily, isIdx, kind); vcpFrozen = null; renderVCP(sym, A, u); wsSay(view.tab, sym, A); vcpStock(sym); { const m = $('#mt-box'); if (m) { m.innerHTML = methodTable(sym, A, u); $$('[data-mt]', m).forEach((a) => { a.onclick = (e) => { e.preventDefault(); const t = $(`#wsnav [data-t="${a.dataset.mt}"]`); if (t) t.click(); }; }); structLine(); } } renderTFSummary(sym, A); renderTF(sym, A); renderVerdict(A, null, daily); renderAudit(sym, A, changes);
     $('#wsnav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) wsTab(b.dataset.t, sym, A); });
     { const want = wsWant, prev = store.get('wsTab', 'ov'); wsWant = null; wsTab(want || prev, sym, A, true); if (want) store.set('wsTab', prev); if (structTemp && clearChart() && !restoring) toChart(); } // a jump from the VCP tab does not change the remembered section
     if (kind) {
@@ -1844,7 +1844,7 @@
   // the engine's own word for the timeframes, followed by which chart says what
   // a level the count does not give is said in words, never as a dash
   const nextSay = (p) => String(p.next || '').replace(/Next: target \d at —;/, 'No active target;').replace(/(target \d) at —/g, 'no active $1').replace(/\(— now;/, '(no level now;');
-  const MIXSAY = 'Mixed means the charts do not agree, or one of them has no settled direction yet. No single direction is claimed; read each chart on its own.';
+  const MIXSAY = 'Mixed means the charts do not all point the same way, or one has no settled direction yet. The verdict rests on the chart it names and does not have all three behind it.';
   const alignSay = (o) => { const w = { bullish: 'up', bearish: 'down', sideways: 'sideways', transitional: 'not settled' }, m = {}; String(o.align.text || '').replace(/(Monthly|Weekly|Daily) (\w+)/g, (x, n, d) => { m[n] = w[d] || d; }); const k = ['Daily', 'Weekly', 'Monthly'].filter((n) => m[n]); return `${/^Mixed/.test(o.align.label) ? 'Mixed' : esc(o.align.label)}${k.length ? `: ${k.map((n) => `${n.toLowerCase()} ${m[n]}`).join(', ')}` : ''}`; };
   const noLevel = (p) => (!p ? 'None: no reliable count' : p.done ? 'None: this pattern has finished' : /expired/.test(p.confirm || '') ? 'None: the confirmation window has closed' : 'None: this count gives no level');
   // four methods, four questions: they can disagree without one of them being wrong

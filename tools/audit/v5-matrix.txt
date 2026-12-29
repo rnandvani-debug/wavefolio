@@ -1,0 +1,67 @@
+# V5 brief of 29 Dec 2026. id | requirement | environment | expected | where the checks come from
+# old:ID = the same check run on the release before V5 must fail there. v4:ID, v3:* = rows of those audits, run again on the final files.
+## Pass 1: baseline, and faults shown on the old release first
+S1 | 0 Branch from the real release; trading logic untouched | git | starts at 13b277b; engine, scores, ranks, scans and thresholds not in the change | G00
+S2 | 1, 3.3 The faults are real: the new checks fail on the old release | old copy | at least one failure for each | old:S1,old:W02,old:W03,old:W05,old:W06
+S3 | 4 No secret, private file, test data or debug print in the public files | git | clean | T03
+## 1 One strategy at a time
+A1 | Every ordered pair of NeoWave, EMA, VCP breakouts and VCP near the pivot, on Accuracy and history, phone and desktop | made-up record | address, control, heading, rows and file name the same group; file ids equal the raw ids | S0,S1
+A2 | Old links, saved choices, wrong links, switch off, no record, reload | made-up and empty record | never another strategy under the heading | S2
+A3 | Back and Forward, slow answers, scanner, stock and EMA links, filters, nothing found | made-up record | state restored; late answers dropped; no file while empty | S3,S4,S5,S6
+## 2 Daily VCP recording
+B1 | First run, next session, repeat after a restart, a missed day | real worker, isolated store over HTTP | one new event, no double | U:run A
+B2 | Late input, full disk, mixed files, site error, killed run | same | the published mark never moves on incomplete work | U:go wrong,U:instead of starting,U:killed
+B3 | A new reader after a new deploy; a quick build carries the record | same | same bytes | U:fresh reader
+B4 | Two writers, older copy against newer, wrong mark, doubled record | same | one writes; the older build is stopped; the fault is named | U:two runs,U:older copy,U:wrong mark,M05
+B5 | Health: off, paused, waiting, failed, partial, late, healthy, unreadable; first run, nothing new, collecting, waiting, small, ready | unit, browser | from evidence, not the switch; the same on VCP, Performance and Data sources | U:state of the job,U:sample,U:dates,W10
+B6 | 3:45 PM IST start and the looks at 4:30 and 5:15 PM; schedule itself unchanged | unit | times equal the pages; one build per look | U:daily calls,U:second full refresh,U:same call
+B7 | Hidden mistakes in these rules are noticed | broken copies | every broken rule fails a test | M05,v4:V14
+V01 | No record before the first run; above the pivot at first sight is a carry-over | unit | no fresh signal | v4:V01
+V02 | Near, touch, equality, first close above, no doubles, gap, later base | unit | one event for each base | v4:V02
+V03 | 5% edge, ten sessions, 221 and 222 candles, 7 and 8 checks, dropped and renamed stocks, corrections | unit | membership never depends on later facts | v4:V03
+V04 | Volume 139, 140, 141 on 100; 1.3999; missing | unit | below, on, above; unknown apart | v4:V04
+V05 | +2.94%, -2.94%, failure kept beside +7.84%, wick apart | unit | both facts kept | v4:V05
+V06 | 12, 3, 5, 8, 2 | unit, browser | 60.0% of 20 | v4:V06
+V07 | 8, 5, 7 | unit, browser | 40.0% | v4:V07
+V08 | Late corrections, splits, halted job, concurrent writers, retry | unit, real worker | first values stay | v4:V08,U:restates,U:first recorded
+V09 | Day by day equals one go; an extreme future changes nothing | unit | same first-written facts | v4:V09
+V10 | The whole path to a stock, its record, the chart and Back | browser | symbol, group, date and frozen levels hold | v4:V10
+V11 | Scanner totals and TIMETECHNO | frozen; live file of 29 Dec by separate code | adds up; one price everywhere | v4:V11,v4:V12
+## 3 Pages and figures
+C1 | Radar: reasons add up to the setups not measured | frozen | nothing unexplained | W09
+C2 | Performance: fractions, groups, coverage, export | frozen, separate code | every group opens its own signals | v4:A01,v4:A03,v4:F13,v4:F12
+C3 | Paper portfolios: start, closed, open, holdings, cash | frozen | adds up for each book | W08,v4:F14
+P00 | All 16 pages say what, when and why at seven sizes | frozen | no sideways scroll | W01
+P01 | Screener decoded beside the cards | frozen | one plain line for each card | W01,W11,v4:P01
+P02 | Top setups: matches and exclusions first, second controls folded on a phone | frozen | shown + left out = all | W07,v4:P02
+P03 | EMA Radar: forming week or month on every row | frozen | Monday 28 Dec: both forming | W04,v4:P03
+P04 | VCP: first result soon, results row, health | frozen | as V4 or better | W10,v4:P04
+P05 | Pattern Radar | frozen | reasons in the same view | W09,v4:P05
+P06 | F&O pages | frozen | all 224 once; search, sort and CSV over all | W02,v4:P06
+P07 | Indices | frozen | points, date, latest-only on the card | W05,v4:P07
+P08 | Commodities and ETFs | frozen | unit, currency, contract or fund, date on the card | W05,v4:P08
+P09 | Fundamentals | frozen | as V4 | v4:P09
+P10 | Performance | frozen, made-up | symbol and name apart, 20MICRONS and long names | W03,W08,v4:P10
+P11 | Watchlist | frozen | as V4 | v4:P11
+P12 | Alerts | frozen | as V4 | v4:P12
+P13 | Paper basket | frozen | as V4 | v4:P13
+P14 | Learn | frozen | as V4 | v4:P14
+P15 | Methodology | frozen | links to the daily job | W10,v4:P15
+P16 | Data sources | frozen | the daily job | W10,v4:P16
+P17 | Eight stock tabs, ten stocks | frozen | one takeaway each; no level as a dash; "Mixed" explained | W06,v4:P17
+## Passes 4 and 5
+L1 | Contrast of new text in System light and dark, Midnight, Daylight, Research Paper | frozen | 4.5 to 1 | W11,v4:L03
+L2 | Phone, 320, tablet, wide, 200% zoom, sideways, wide fonts, keyboard | frozen | usable, no sideways scroll | W01,W02,v4:L01,v4:L02,v4:L06
+L3 | Pictures before and after | frozen | both exist and were read | T02
+R1 | Exports, scanner groups, verdicts and levels, VCP off and on | old and new copy | byte for byte equal to the release before V5 | G01
+R2 | Speed, requests, memory: three runs | old and new copy | not slower | S01
+R3 | Rollback on a throwaway copy, then back | throwaway copy | old files, records untouched, new files again | G04
+R4 | Everything the project already tested | unit, browser | pass | verify
+R5 | Earlier releases still hold | frozen | every row of the V3 and V4 audits | v3:*,v4:*
+## Not possible here
+X01 | Two real sessions recorded on the live site | live | NOT RUN: the first run is the refresh of 30 Dec 2026, 3:45 PM IST; `npm run vcp:check` answers this read-only |
+X02 | A mature 10- or 20-session result | live | NOT RUN: needs ten and twenty sessions after a first real breakout |
+X03 | Past market cap and turnover for the older signals | none | BLOCKED: no licensed source of past share counts |
+X04 | Published VCP backtest | none | BLOCKED: no list of the stocks that existed and failed then |
+X05 | A running market session | live | NOT RUN: the work was done after the close; quote states were tested with a set clock |
+X06 | A second browser engine and real phones | none | NOT RUN: only Chromium is installed; sizes and touch were emulated |
