@@ -14,9 +14,9 @@ const R = {}, runs = [], put = (id, ok, what, src) => (R[id] = R[id] || []).push
 const e2e = (pass, s, part, e = {}) => job(pass, `${s}-${part.split(',')[0]}`, process.execPath, [`tools/e2e/${s}.cjs`], { PART: part, LANES: '2', ...e }), before = (part, s = 'v5-pages') => job(1, 'old-' + part, process.execPath, [`tools/e2e/${s}.cjs`], { PART: part, LANES: '2', RESULTS: OUT + '/old', BASE: U(9090), DEMO: U(9094) }, [0, 1]), pool = async (n, L) => { await Promise.all(Array.from({ length: n }, async () => { while (L.length) await L.shift()(); })); };
 try {
   if (want(5)) await e2e(5, 'v4-pages', 'S01', { LANES: '1' }); // speed first and alone
-  if (want(1)) await pool(3, [() => before('S1', 'v5-select'), () => before('W02'), () => before('W03'), () => before('W05'), () => before('W06')]);
+  if (want(1)) await pool(3, [() => before('B01', 'v5-select'), () => before('W02'), () => before('W03'), () => before('W05'), () => before('W06')]);
   if (want(2)) { const tap = await job(2, 'unit', process.execPath, ['--test', '--test-reporter=tap', 'tests/v5.test.mjs', 'tests/vcp-run.test.mjs', 'tests/vcp-record.test.mjs', 'tests/vcp-stats.test.mjs', 'tests/structure-worker.test.mjs', 'tests/v4.test.mjs']); for (const m of tap.matchAll(/^(not )?ok \d+ - (.*)$/gm)) put('U:' + m[2], !m[1], m[2], 'unit tests'); await job(2, 'mutants', process.execPath, ['tools/audit/v5-mutants.mjs', RES + '/mutants.json']); }
-  if (want(3)) await pool(3, ['S1', 'S2', 'S3,S4,S5,S6'].map((p) => () => e2e(3, 'v5-select', p)));
+  if (want(3)) await pool(3, ['S1', 'S2', 'B01,S3,S4,S5,S6'].map((p) => () => e2e(3, 'v5-select', p)));
   if (want(4)) await pool(3, ['W01', 'W06', 'W11', 'W02,W03,W04,W07', 'W05,W08,W09,W10'].map((p) => () => e2e(4, 'v5-pages', p)));
   if (want(5)) { await e2e(5, 'v4-pages', 'G01'); if (BARS) await job(5, 'rollback', 'bash', ['tools/audit/v4-rollback.sh', FZ, DEMO_DIR, BARS, RES + '/rollback.json'], { BASE_COMMIT: BASE, BASE_SAYS: 'true 1 1 true' }); }
 } finally { srv.forEach((s) => s.kill()); }

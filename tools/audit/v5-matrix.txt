@@ -2,10 +2,10 @@
 # old:ID = the same check run on the release before V5 must fail there. v4:ID, v3:* = rows of those audits, run again on the final files.
 ## Pass 1: baseline, and faults shown on the old release first
 S1 | 0 Branch from the real release; trading logic untouched | git | starts at 13b277b; engine, scores, ranks, scans and thresholds not in the change | G00
-S2 | 1, 3.3 The faults are real: the new checks fail on the old release | old copy | at least one failure for each | old:S1,old:W02,old:W03,old:W05,old:W06
+S2 | 1, 3.3 The faults are real: the new checks fail on the old release | old copy | at least one failure for each | old:B01,old:W02,old:W03,old:W05,old:W06
 S3 | 4 No secret, private file, test data or debug print in the public files | git | clean | T03
 ## 1 One strategy at a time
-A1 | Every ordered pair of NeoWave, EMA, VCP breakouts and VCP near the pivot, on Accuracy and history, phone and desktop | made-up record | address, control, heading, rows and file name the same group; file ids equal the raw ids | S0,S1
+A1 | Every ordered pair of NeoWave, EMA, VCP breakouts and VCP near the pivot, on Accuracy and history, phone and desktop | made-up record | address, control, heading, rows and file name the same group; file ids equal the raw ids | B01,S0,S1
 A2 | Old links, saved choices, wrong links, switch off, no record, reload | made-up and empty record | never another strategy under the heading | S2
 A3 | Back and Forward, slow answers, scanner, stock and EMA links, filters, nothing found | made-up record | state restored; late answers dropped; no file while empty | S3,S4,S5,S6
 ## 2 Daily VCP recording
