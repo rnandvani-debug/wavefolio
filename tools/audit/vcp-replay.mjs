@@ -1,0 +1,11 @@
+/* Mechanics check on real dated candles: runs the VCP record day by day over a folder of candle files (private, not in the repo) and writes the resulting files to a folder.
+   The stocks are a hand-picked set, so what comes out is a test of the bookkeeping, never a result. It is not published and not shown on the site.
+   node tools/audit/vcp-replay.mjs CANDLES OUT [from] [to] */
+import fs from 'node:fs'; import path from 'node:path'; import '../../public/vcp.js'; import '../../public/calendar.js';
+import { run, guard, dayOf } from '../../scripts/vcp-record.mjs'; import { journal, chainOk, sessionsOf } from '../../scripts/vcp-worker.mjs';
+const [, , dir, out, from = '2025-01-01', to = '2025-12-24'] = process.argv, S = new Map(); let index = null;
+for (const f of fs.readdirSync(dir)) { const b = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))['1d']; if (f.startsWith('IDX_')) index = b; else S.set(f.slice(0, -5), b); }
+const cut = (b, d) => b.filter((x) => dayOf(x.t) <= d).slice(-620), days = index.map((x) => dayOf(x.t)).filter((d) => d >= from && d <= to), bench = Object.fromEntries(index.map((x) => [dayOf(x.t), x.c])); let rec = null, J = null; const t0 = Date.now();
+for (const d of days) { const stocks = new Map([...S].map(([s, b]) => [s, cut(b, d)]).filter(([, b]) => b.length)), ix = cut(index, d), se = sessionsOf(ix, stocks), at = d + 'T10:25:00.000Z', r = run(globalThis.VCP, rec, { stocks, sessions: se, index: ix, bench, rowOf: () => null, rankOf: null, at }); if (r.log.kind === 'waiting') continue; const bad = guard(rec, r.rec); if (bad.length) { console.error(d, bad); process.exit(1); } J = journal(J, rec, r.rec, at); rec = r.rec; }
+fs.mkdirSync(path.join(out, 'vcp'), { recursive: true }); fs.writeFileSync(path.join(out, 'vcp/record.json'), JSON.stringify(rec)); fs.writeFileSync(path.join(out, 'vcp/journal.json'), JSON.stringify(J));
+const n = {}; for (const e of rec.events) { const k = e.y + ' ' + e.o + (e.s2 ? '' : ' not Stage 2'); n[k] = (n[k] || 0) + 1; } console.log(JSON.stringify({ sessions: days.length, stocks: S.size, seconds: ((Date.now() - t0) / 1000).toFixed(1), events: n, corrections: rec.events.reduce((m, e) => m + (e.fix || []).length, 0), journal: J.lines.length, chain: chainOk(J), kb: Math.round(JSON.stringify(rec).length / 1024) }));

@@ -354,7 +354,8 @@
     if (i < 0) {
       document.title = 'Learn NEoWave · WaveFolio';
       app.innerHTML = `<div class="learn">
-        <div class="lhero"><h1>Learn NEoWave</h1><p>Everything behind the wave counts on this site, in plain language, with animated diagrams you can play and step through, a voice that explains each step, and optional soft background music. Start at lesson 1, or jump to any topic.</p></div>
+        <div class="lhero"><h1>Learn NEoWave</h1><p>What the words and wave labels on this site mean, in plain language. Pick a task, look up a word, or take the lessons in order: they have diagrams you can step through and a voice that explains each step.</p></div>
+        ${window.WFGuide ? window.WFGuide.tasks() + window.WFGuide.glossary() + '<h2>Wave lessons</h2>' : ''}
         <div class="lmap">${L.map((x, k) => `<a class="lmc" href="#/learn/${x.id}"><span class="ln">${k + 1}</span><span><b>${x.t}</b>${x.d ? '<em>▶ animated diagram</em>' : ''}</span></a>`).join('')}</div>
         <div class="card lcheat"><h3>Cheat sheet</h3><div class="lgrid">
           <div><b>Impulse 1-5</b><br>2 ≤ 61.8% of 1 · 3 never shortest · 4 no overlap with 1 · one wave extended</div>
@@ -364,6 +365,7 @@
           <div><b>Diametric 7 legs</b><br>all legs similar time · no Fibonacci</div>
           <div><b>Quick B?</b><br>B faster than A rules out zigzag and flat</div></div></div>
         <p class="dim small">Based on Glenn Neely's NEoWave method (<i>Mastering Elliott Wave</i>) and the course method used by this site's rule engine. Educational only, not investment advice.</p></div>`;
+      if (window.WFGuide) window.WFGuide.bind(app);
       return;
     }
     const x = L[i], prev = L[i - 1], next = L[i + 1];

@@ -7,7 +7,19 @@
     structure: true,
     // Second presentation of the stock chart, Pattern Radar and Performance (public/v3/). It changes what is shown, not what is calculated or stored.
     // Set it to false to bring back the previous pages exactly as they were; saved settings of both are kept apart and survive the change.
-    clarity: true };
+    clarity: true,
+    // VCP results (29 Dec 2026). Two separate switches, both off until the owner approves a release.
+    // vcpRecord: the daily job writes down what the VCP scanner showed and what the price did next (scripts/vcp-worker.mjs). It changes no other file.
+    // vcpResults: the pages show that record. Off: nothing of it is loaded, and the VCP scanner stays as it is.
+    vcpRecord: false, vcpResults: false,
+    // signalFacts: company size and traded value of new wave and EMA signals are also kept in a file of their own, with source and date. signalFactsRecover: also fills older
+    // gaps in traded value from dated candles, marked as reconstructed. The signal logs themselves are never changed.
+    signalFacts: false, signalFactsRecover: false };
+  // For review only, on a local copy or a deploy preview: ?vcp=1 shows the VCP results in that tab, ?vcp=0 hides them. The public site ignores it.
+  root.WFVcpOn = function () {
+    var on = root.WFSwitch.vcpResults === true, l = root.location; if (!l || !/^(localhost|127\.0\.0\.1|deploy-preview-\d+--[a-z0-9-]+\.netlify\.app)$/.test(l.hostname)) return on;
+    try { var q = /[?&]vcp=([01])/.exec(l.search); if (q) root.sessionStorage.setItem('wf.vcp.review', q[1]); var v = root.sessionStorage.getItem('wf.vcp.review'); return v === null ? on : v === '1'; } catch (e) { return on; }
+  };
   // For review only, on a local copy or a deploy preview: ?clarity=0 shows the previous pages in that tab, ?clarity=1 the new ones. The public site ignores it.
   root.WFClearOn = function () {
     var on = root.WFSwitch.clarity === true, l = root.location; if (!l || !/^(localhost|127\.0\.0\.1|deploy-preview-\d+--[a-z0-9-]+\.netlify\.app)$/.test(l.hostname)) return on;

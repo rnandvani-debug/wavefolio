@@ -1,0 +1,10 @@
+/* Two valid ways to measure the same paper list, reconciled to the last rupee.
+   Canonical: a ₹1 crore account that buys whole shares and holds them (public/exit-books.mjs, rankedNav).
+   Alternative: the stored record, which treats each position as an equal slice of the book, resets the slices every day and splits shares freely. */
+const pos = (v) => typeof v === 'number' && isFinite(v) && v > 0;
+/* the account again, but shares may be split: the one step between the two */
+export function divisible(book, size, days, capital = 1e7) { const P = ((book && book.pos) || []).filter((p) => p.ed && pos(p.ep) && (p.dr || []).length).slice().sort((a, b) => (a.ed < b.ed ? -1 : a.ed > b.ed ? 1 : 0) || a.rk - b.rk), slot = capital / size, act = []; let cash = capital, nav = capital; for (const d of days) { for (const p of P) if (p.ed === d) { const c = Math.min(slot, cash); if (c <= 0) continue; cash -= c; act.push({ p, v: c, open: true, m: new Map(p.dr) }); } let held = 0; for (const a of act) { if (!a.open) continue; if (a.m.has(d)) a.v *= 1 + a.m.get(d); if (a.p.xd && a.p.xd <= d && a.p.st !== 'open') { cash += a.v; a.open = false; } else held += a.v; } nav = cash + held; } return nav; }
+/* the stored method at full precision, before the record rounded it */
+export function sliced(book, size, days) { const by = new Map(); for (const p of (book && book.pos) || []) if (p.st !== 'CA') for (const [d, r] of p.dr || []) by.set(d, (by.get(d) || 0) + r / size); let e = 1; for (const d of days) e *= 1 + (by.get(d) || 0); return e - 1; }
+export function bridge(book, size, days, stored, nav, capital = 1e7) { if (!days.length || !pos(nav)) return null; const st = sliced(book, size, days), dv = divisible(book, size, days, capital) / capital - 1, wh = nav / capital - 1;
+  return { stored: st, published: stored, held: dv - st, whole: wh - dv, account: wh, rupees: { stored: st * capital, held: (dv - st) * capital, whole: (wh - dv) * capital, account: nav - capital }, agrees: typeof stored !== 'number' || Math.abs(st - stored) < 5.1e-7 }; }
