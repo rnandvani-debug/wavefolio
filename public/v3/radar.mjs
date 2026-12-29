@@ -1,5 +1,6 @@
 /* Pattern Radar, second presentation: one row for a stock and chart, quick questions first, the full list one tap away. It reads the same
    stored list as before and changes nothing in it; distances are worked out to the trigger in facts.mjs. */
+import { whileOpen } from './page.mjs';
 import { fields as base, unpack, linkOf, sorted, WEEKLY_BASE_DAILY_BREAK } from '../structure/radar.mjs';
 import { UNIT, day } from '../structure/view.mjs';
 import { NOISE } from '../structure/core.mjs';
@@ -59,6 +60,6 @@ export async function page({ app, CF, store, universe, esc, isCurrent, viewsBox,
   $('#pr-wk').onclick = () => { for (const k of Object.keys(st.cf)) delete st.cf[k]; Object.assign(st.cf, JSON.parse(JSON.stringify(WEEKLY_BASE_DAILY_BREAK))); st.qv = 'all'; st.csort = cfg.sort = { key: 'evd', asc: false }; cfg.onChange(); };
   $('#pr-csv').onclick = () => { const q = (v) => { let s = String(v ?? ''); if (/^[=+@\t]/.test(s) || /^-[^\d.]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; }, H = ['Stock', 'Company', 'Pattern', 'Chart', 'Direction', 'Status', 'Latest event', 'Event date', 'Last completed close', 'Trigger', 'To trigger (%)', 'Beyond trigger (%)', 'Distance to the line, older measure (%)', 'Volume on the break (x)', 'Contacts', 'Bars watched', 'Since break (%)', 'Bars since break', 'Market cap (Cr)', 'Sector', 'Last candle', 'Setup id'], v = (x) => (x == null ? '' : x), L = sorted(shown, F, st.csort).map((r) => [r.s, r.co, r.name, TF[r.tf], dirW(r), words(r), v(r.evt), v(r.evd), v(r.C), v(r.trig), v(P(r.lf.to)), v(P(r.lf.past)), v(P(r.dist)), v(r.rv), r.touch, r.age, v(P(r.res)), v(r.resn), v(r.mc), r.sec || NC, r.last, r.id].map(q).join(','));
     const a = document.createElement('a'), csv = [['WaveFolio Pattern Radar, candles to ' + J.asOf], ['Quick view', QUICK.find(([k]) => k === st.qv)[1]], ['Filters', ...Object.keys(st.cf).map((k) => CF.core.describe(F[k], st.cf[k]))], ['Setups in this file', shown.length], ['Rules', J.rules, LEVELS], ['Blank = not applicable or not stored, never zero. Descriptions of past candles. Not investment advice.']].map((x) => x.map(q).join(',')).join('\n') + '\n' + H.map(q).join(',') + '\n' + L.join('\n'); window.WFRadar.csv = csv; a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' })); a.download = `wavefolio-patterns-${st.qv}-${J.asOf}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
-  let was = phone(); const rs = () => { if (!isCurrent()) return window.removeEventListener('resize', rs); if (phone() !== was) { was = phone(); draw(); } }; window.addEventListener('resize', rs);
+  let was = phone(); const rs = () => { if (phone() !== was) { was = phone(); draw(); } }; whileOpen(isCurrent)('resize', rs);
   viewsBox($('#pr-v'), st); window.WFRadar = { rows, F, st, get shown() { return shown; }, get lines() { return lines; } }; draw();
 }

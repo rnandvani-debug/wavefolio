@@ -1,0 +1,21 @@
+# Every fault found while building and checking V3. The first failure stays here after the repair.
+# id | matrix rows | first seen on | what went wrong | repair | shown to fail before
+D-01 | M-01, M-05, M-06, M-09 | release 9d6f4ba | the distance to the plain line was shown as the distance to the trigger: ADVENTHTL +1.06% for +0.51%, SBIN -0.48% for -0.14% | trigger, line and clearance are separate fields | old copy
+D-02 | M-07 | release 9d6f4ba | price inside a band was shown as +0.97% away | "Inside band", distance 0, both edges | old copy
+D-03 | H-05, H-09 | release 9d6f4ba | a Radar link left the chart far below the screen and drew another shape's break | scrolls below the sticky bars; only the linked shape and its events | old copy
+D-04 | C-01, C-05 | release 9d6f4ba | shape rails looked like EMA 200 | one token blue for each theme, distinct width | before pictures
+D-05 | V-03, P-01 | release 9d6f4ba | the phone's first Performance screen held no result | four tabs, answer first | old copy
+D-06 | P-05, P-06, P-08 | release 9d6f4ba | tables of all records stood under a control for new bullish signals; today's size filled in silently | named populations, Unknown row, estimate only when asked for | read on the old page
+D-07 | H-14 | release 9d6f4ba | "1 contacts" and repeated labels for one event | collapsed by event id | old copy
+D-08 | R-06 | V3 build | chart code was fetched, and old Radar columns widened, although the new view was off | loads only when on; styles scoped | first V3 audit run
+D-09 | V-04 | V3 build | some phone targets were smaller than 44 px | raised | first V3 audit run
+D-10 | H-08 | V3 build | Back lost the Radar position when a row was tapped right after scrolling | position saved at the tap | first V3 audit run
+D-11 | V-02 | V3 build | the chart caption was cut off on a phone and lay over a contact | two lines, room kept above | first V3 audit run
+D-12 | V-05 | V3 build | the chart page ran past the edge at 320 px | selector may shrink | first V3 audit run
+D-13 | R-05 | release 9d6f4ba | a failed signal file read "No signals logged yet" | "Unavailable right now" | old copy
+D-14 | J-01, G-01 | release 9d6f4ba | menu links lay over the search list, so a click on SBIN opened EMA Radar; on phones the page covered the list. Row G-01 had passed because its click hit a gap | the list lies above the menu | old copy and 4fd44c5
+D-15 | J-02 | 4fd44c5 | the Layers menu opened past the left edge at 1280 px, so its switches could not be reached | opens to the right | 4fd44c5
+D-16 | J-05 | 4fd44c5 | naming the line under the pointer moved the chart | the name takes the place of the day's values | 4fd44c5
+D-17 | J-06 | 4fd44c5 | a "Trigger" tag lay over the newest candles | price on the axis only | 4fd44c5
+D-18 | J-06 | 4fd44c5 | short shapes were squeezed into the last tenth of the chart | opens closer | 4fd44c5
+D-19 | R-08 | 4fd44c5 | every visit to Performance or Radar stayed in memory | listeners end with their page | 4fd44c5

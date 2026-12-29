@@ -1,4 +1,5 @@
 /* Performance page, second presentation: four tabs over the same stored records. The older sections are moved, not copied or recalculated. */
+import { whileOpen } from './page.mjs';
 import { GROUPING, MIN_DECIDED, MIN_RETURNS, HORIZONS, normal, scope, tally, grouped, returns, oldest, sizeOf } from './population.mjs';
 import { day } from '../structure/view.mjs';
 const TABS = [['acc', 'Accuracy'], ['paper', 'Paper portfolios'], ['log', 'Signal history'], ['adv', 'Advanced research']], OLD = { sig: 'adv', rank: 'paper', log: 'log', all: 'all' };
@@ -81,7 +82,8 @@ export function mount(c) {
   let y0 = 0, from = null; const toTop = () => { const el = $('.p3-tabs'), h = document.querySelector('header'), bar = h && getComputedStyle(h).position === 'sticky' ? h.offsetHeight : 0; if (el && el.getBoundingClientRect().top < bar) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - bar - 4, behavior: 'instant' }); };
   function open(k, btn) { y0 = window.scrollY; from = btn ? btn.dataset.list : null; A.y0 = y0; A.list = k; for (const f of Object.keys(A.lf)) delete A.lf[f]; A.ls = lcfg.sort = { key: 'd', asc: false }; A.ln = 50; try { history.pushState({ ...(history.state || {}), p3: 1 }, ''); } catch { /* the button still works */ } accuracy(); toTop(); const h = $('#p3-lt'); if (h) h.focus({ preventScroll: true }); }
   const close = () => { A.list = null; accuracy(); window.scrollTo({ top: A.y0 || 0, behavior: 'instant' }); const b = from && $(`[data-list="${CSS.escape(from)}"]`); if (b) b.focus({ preventScroll: true }); }, back = () => { if (history.state && history.state.p3) history.back(); else close(); };
-  const pop = () => { if (!isCurrent() || !root.isConnected) return window.removeEventListener('popstate', pop); if (!/^#\/?performance/.test(location.hash)) return; if (A.list && !(history.state && history.state.p3)) close(); }; window.addEventListener('popstate', pop); if (A.list && !(history.state && history.state.p3)) A.list = null; // a fresh visit starts at the answer; Back from a stock returns to its list
+  const on = whileOpen(() => isCurrent() && root.isConnected);
+  const pop = () => { if (!isCurrent() || !root.isConnected) return; if (!/^#\/?performance/.test(location.hash)) return; if (A.list && !(history.state && history.state.p3)) close(); }; on('popstate', pop); if (A.list && !(history.state && history.state.p3)) A.list = null; // a fresh visit starts at the answer; Back from a stock returns to its list
   $('#p3-acc').addEventListener('click', (e) => { const b = e.target.closest('[data-list]'); if (b) return open(JSON.parse(b.dataset.list), b); const y = e.target.closest('[data-by]'); if (y) { A.by = y.dataset.by; accuracy(); const z = $(`[data-by="${A.by}"]`); if (z) z.focus({ preventScroll: true }); } }); CF.bind($('#p3-acc'), lcfg);
   $('#p3-eng').onclick = (e) => { const b = e.target.closest('[data-eng]'); if (b && b.dataset.eng !== A.eng) { A.eng = b.dataset.eng; if (A.list && A.list.by === 'setup') A.list = null; say(); accuracy(); } };
   $('#p3-ret').onchange = (e) => { perf.retK = e.target.value; perf.page = 0; redraw(); };
@@ -98,7 +100,7 @@ export function mount(c) {
       ${bk.length ? bk.map((k) => row(esc(k), (x) => (ok(x.s.benchmarks[k]) ? sp(x.s.benchmarks[k]) : na))).join('') : `<tr><td>Nifty over the same days</td><td class="n" colspan="${V.length}"><span class="dim">Needs a second day</span></td></tr>`}</tbody></table></div>
       <p class="dim small">Paper only. Each list starts with its own ₹1 crore on ${days[0] ? esc(day(days[0])) : 'its first day'}, split into equal parts and whole shares, entered at the open after the list was published, after assumed costs${dn ? `, valued at the close of ${esc(day(days[dn - 1]))}` : ''}. The full record below keeps its own unrounded measure, so its return can differ slightly.</p>`; window.WFPerf.paper = V.map((x) => ({ n: x.n, nav: x.nav, fall: x.v.stats.maxDrawdown, open: x.open, closed: x.s.closed })); c.fit(); }
   const lazyFwd = lazy.paper; lazy.paper = () => { paper(); lazyFwd(); };
-  window.WFPerf = { A, rowsNow, pick, show, listRows, get tab() { return all && tab === 'adv' ? 'all' : tab; } }; let ph = window.innerWidth <= 640; const rz = () => { if (!root.isConnected) return window.removeEventListener('resize', rz); if ((window.innerWidth <= 640) !== ph) { ph = !ph; accuracy(); } }; window.addEventListener('resize', rz);
+  window.WFPerf = { A, rowsNow, pick, show, listRows, get tab() { return all && tab === 'adv' ? 'all' : tab; } }; let ph = window.innerWidth <= 640; const rz = () => { if ((window.innerWidth <= 640) !== ph) { ph = !ph; accuracy(); } }; on('resize', rz);
   show(all ? 'all' : tab); void tag;
   return { changed: () => { say(); accuracy(); }, toLog: () => show('log', { save: true }) };
 }

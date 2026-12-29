@@ -83,6 +83,20 @@ R-04 | Are speed and requests no worse? | three runs each | medians reported; no
 R-05 | Does missing data stay honest? | blocked quotes, failed files, no history, no shape | words, no stuck loader, no invented value, no page error | server faults | several
 R-06 | Can it be switched off? | clarity off | old chart, Radar and Performance return with settings and data intact; then on again | old copy | switch
 R-07 | Is the diff clean? | candidate | no secrets, private data, test code in public or unrelated edits | git diff | repository
-B-01 | Is there a second browser? | Firefox or WebKit installed | same key journeys | installed browsers | container
-B-02 | Has a person outside this work reviewed it? | independent reviewer | review record | none | none
-B-03 | Is provider data live here? | network access from the test machine | live candles | network policy | none
+J-01 | Does a click on a search result ever fall through to the menu? | Screener, Pattern Radar, EMA Radar; pointer and Enter; quotes still arriving | SBIN in address, heading, candles and selected shape; nothing of the page lies over the list at 1280, 1024, 768 and 390 px | hit test over the whole list | #/, #/patterns, #/ema
+J-02 | Can every layer be switched and put back? | Combined | the Layers menu opens fully on screen; each overlay and layer changes the picture; Reset overlays touches nothing else; saved chart and view return after a Radar link | pixels and localStorage | SBIN, AEGISVOPAK, TITAN
+J-03 | Do daily, weekly, monthly, daily and linear, log, linear stay in step? | two stocks | address, buttons, candles, shape, dates and evidence belong to the same chart each time | raw candles | SBIN, TITAN
+J-04 | Is each kind of shape right when picked on the chart and in the list? | two rails, curve, line, band, break up, break down, wick, failed, none, short history | same id, dates, contacts within the stated tolerance | stored equation and raw candles | several stocks
+J-05 | What if two shapes lie under the pointer? | Show more shapes | a list to pick from; pointing names the line and the chart does not move | measured bounds | AEGISVOPAK
+J-06 | Is a short shape readable at once, and is the newest candle free? | first opening, both sizes | the shape takes 30 percent of the width, or the window is about 100 candles; no named tag lies over the newest candles | drawn coordinates | SBIN, ADVENTHTL, TITAN, AEGISVOPAK
+RA-08 | Do filter combinations, chips, reload and a saved view hold? | pattern, state, direction, chart, size, volume, distance, date | counts equal separate code; one chip removed; Clear all; same after reload; view restored; keyboard works | separate code on raw rows | #/patterns
+RA-09 | Do channel, Back, cup and Forward keep the right shape? | same stock | ids and directions equal the links, both ways | stored ids | AEGISVOPAK
+V-08 | Can the drawn line be told from what is next to it? | each theme, on the finished picture | at least 3:1 against neighbouring pixels away from contacts | rendered pixels | SBIN, ADVENTHTL
+V-09 | Does focus return and is it visible? | keyboard only | Escape closes and returns focus; a visible ring; shape, status, trigger and event in the accessibility tree | tree only, no screen reader | chart, Radar, Performance
+V-10 | Were the other listed screens captured? | spot screens | Advanced, stock history, evidence, a Radar filter, paper books, triple density: pictures without page overflow | pictures | five pages
+R-08 | Does repeated use stay clean? | six rounds of five pages, then offline | listeners and page elements do not pile up; no console error; no missing file; offline is said in words | browser counters | five pages
+R-09 | Are redraw, filter and tab switch no slower? | five runs each, old and new | medians reported; none more than 1.4 times plus 60 ms slower | timings | chart, Radar, Performance
+N-01 | How common is each kind of shape against shuffled candles? | 25 stocks, 20 shuffles each, newest fifth left sealed | a table for each family; nothing in the rules changed | same candles in random order | tools/audit/families.mjs
+N-02 | Have people outside this work labelled the noisy shapes? | two named readers | their labels | review pack | none
+B-01 | Was a second browser tried where one is available? | Firefox or WebKit installed | same key journeys | installed browsers | container
+B-03 | Did this version read the live provider? | network access from the test machine | live candles and quotes | network policy | none
