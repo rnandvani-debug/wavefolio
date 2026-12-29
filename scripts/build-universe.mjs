@@ -13,6 +13,7 @@ await import('../public/score.js'); // attaches globalThis.WFScore (setup score 
 await import('../public/calendar.js'); await import('../public/basket.js'); await import('../public/switches.js'); // exchange calendar, paper-basket arithmetic, switches
 await import('../public/ema.js'); // attaches globalThis.EMAR (EMA radar)
 import { openEmaLedger, updateEma, closeEmaLedger } from './ema-signals.mjs';
+import { barsOut } from './bars-out.mjs';
 const EM = globalThis.EMAR, EMROWS = {};
 let REGIME = null; // Nifty 50 against its 200-day EMA on the data date: U = above a rising average, D = below a falling one, M = mixed
 let IXB = null; // Nifty 50 daily candles, to compare each base's depth with the market's fall
@@ -50,8 +51,8 @@ async function nseList() {
   if (!r.ok) throw new Error('NSE list HTTP ' + r.status);
   const lines = (await r.text()).trim().split(/\r?\n/);
   const head = lines.shift().split(',').map((x) => x.trim());
-  const iS = head.indexOf('SYMBOL'), iN = head.indexOf('NAME OF COMPANY'), iR = head.indexOf('SERIES');
-  return lines.map((l) => l.split(',')).filter((c) => ['EQ', 'BE', 'BZ'].includes((c[iR] || '').trim())).map((c) => ({ s: c[iS].trim(), n: c[iN].trim() }));
+  const iS = head.indexOf('SYMBOL'), iN = head.indexOf('NAME OF COMPANY'), iR = head.indexOf('SERIES'), iI = head.indexOf('ISIN NUMBER');
+  return lines.map((l) => l.split(',')).filter((c) => ['EQ', 'BE', 'BZ'].includes((c[iR] || '').trim())).map((c) => ({ s: c[iS].trim(), n: c[iN].trim(), i: (c[iI] || '').trim() || null }));
 }
 
 // F&O lot sizes: NSE's own market-lot file, read at every build so lot revisions and new contract months appear by themselves.
@@ -137,13 +138,15 @@ if (LIMIT) list = list.slice(0, LIMIT);
 
 const out = new Map(prev);
 if (!FAST) { try { IXB = (await getChart('^NSEI', '1d')).bars; const x = EM.analyze(IXB, 200, '1d'); if (x.ok) REGIME = x.dist > 0 && x.sl >= 0 ? 'U' : x.dist < 0 && x.sl <= 0 ? 'D' : 'M'; } catch { IXB = null; } }
+const handOver = barsOut(!FAST && !!(globalThis.WFSwitch && (globalThis.WFSwitch.vcpRecord || globalThis.WFSwitch.signalFacts))); // settled candles for scripts/vcp-worker.mjs; does nothing while both are off
 const FWDBARS = new Map(), BENCH = {}, dayOfBar = (t) => new Date(t + 19800e3).toISOString().slice(0, 10);
 const BENCH_NAMES = { '^CRSLDX': 'Nifty 500 (price index)', '^CNX100': 'Nifty 100 (price index)', 'NIFTYMIDCAP150.NS': 'Nifty Midcap 150 (price index)', 'NIFTYSMLCAP250.NS': 'Nifty Smallcap 250 (price index)' };
 let done = 0, kept = 0, failed = 0;
-async function one({ s, n }) {
+async function one({ s, n, i }) {
   try {
     const ch = await getChart(s, '1d');
     FWDBARS.set(s, ch.bars.slice(-130).map((x) => ({ d: dayOfBar(x.t), o: x.o, h: x.h, l: x.l, c: x.c }))); // candles for the forward record of the ranked lists
+    handOver.add(s, ch.bars, i);
     const f = await getFundamentals(s, ch.price);
     const row = { s, n, p: r2(ch.price), pe: r2(f.pe), mc: f.marketCap ? Math.round(f.marketCap / 1e7) : null, roe: r4(f.roe), roce: r4(f.roce),
       de: r2(f.debtToEquity), pb: r2(f.pb), sg: r4(f.salesCagr3), pg: r4(f.profitCagr3), h52: r2(ch.high52), l52: r2(ch.low52), fin: f.isFinancial ? 1 : 0 };
@@ -205,6 +208,8 @@ await Promise.all(Array.from({ length: CONC }, async () => {
   }
 }));
 
+handOver.add('^NSEI', IXB); handOver.meta({ listed: list.length, done, failed, kept }); handOver.close();
+
 // ---------- indices (price and wave counts only; an index has no company fundamentals) ----------
 // Yahoo Finance tickers. A ticker Yahoo does not serve is skipped and reported, never invented.
 const INDICES = [
@@ -235,7 +240,7 @@ for (const [ys, n, g, k] of INDICES) {
       // The feed has a quote for this index but no price history: show the value, and say the wave count is unavailable.
       const qp = ch.quote && ch.quote.p; if (!(qp > 0)) throw new Error('no quote');
       const pc = ch.bars.length > 1 ? ch.bars.at(-2).c : (ch.quote && ch.quote.pc) || ch.prevClose;
-      indices.push({ s, n, g, ...(k ? { k, yn: ch.name } : {}), idx: 1, po: 1, p: r2(qp), chg: pc ? r4(qp / pc - 1) : null, d: new Date((ch.providerTime || ch.lastBar || Date.now()) + 19800e3).toISOString().slice(0, 10), u: Date.now() });
+      indices.push({ s, n, g, ...(k ? { k, yn: ch.name } : {}), idx: 1, po: 1, p: r2(qp), chg: pc ? r4(qp / pc - 1) : null, d: new Date((ch.providerTime || ch.lastBar || Date.now()) + 19800e3).toISOString().slice(0, 10), qt: ch.providerTime || null, u: Date.now() });
       idxPriceOnly.push(n); continue;
     }
     const row = { s, n, g, ...(k ? { k, yn: ch.name } : {}), idx: 1, p: r2(ch.bars.at(-1).c), h52: r2(ch.high52), l52: r2(ch.low52), u: Date.now() };

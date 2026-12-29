@@ -44,7 +44,7 @@ const SIZES = [[1280, 800, 'midnight', 'table'], [390, 844, 'daylight', 'cards']
     ck(T + 'pending quote shows nothing (not zero)', (await lqTxt(A)) === '', JSON.stringify(await lqTxt(A)));
     // ---- quote 2,644 beside a close of 2,671.70
     plan = quoteAll(2644, NOW - 20000); await poll();
-    ck(T + 'quote appears beside the close', /recent\s*2,644\.00\s*-1\.04%/.test(await lqTxt(A)), await lqTxt(A));
+    ck(T + 'quote appears beside the close', /latest quote\s*2,644\.00\s*-1\.04%/.test(await lqTxt(A)), await lqTxt(A));
     if (desk) ck(T + 'a quote folded under the close carries its own feed label', await p.$eval(sel(A) + ' td:nth-child(2)', (td) => { const q = td.querySelector('.lq-in'); return !q || getComputedStyle(q).display === 'none' || !q.textContent.trim() || !!q.querySelector('.lq-k'); }));
     ck(T + 'close cell unchanged by the quote', /2,671\.70/.test(await closeTxt(A)) && !/2,644/.test(await closeTxt(A)));
     const st1 = await p.textContent('.statusbar');
@@ -106,7 +106,7 @@ const SIZES = [[1280, 800, 'midnight', 'table'], [390, 844, 'daylight', 'cards']
     // ---- stale and delayed labels come from the quote's own time
     plan = (syms) => { const q = {}; syms.forEach((s) => { q[s] = { p: 50, pc: 49, t: NOW - 30 * 60e3 }; }); q[A] = { p: 2646, pc: 2671.7, t: NOW + 1 - 10 * 60e3 }; return { q, fetchedAt: NOW }; };
     await p.reload(); await p.waitForSelector(desk ? '#rows tr[data-s]' : '.scard'); await p.waitForTimeout(900); await poll(); await p.waitForSelector(sel(A));
-    ck(T + 'ten-minute-old trade is labelled delayed with its time', /delayed\s*2,646\.00.*10:46/.test(await lqTxt(A)), await lqTxt(A));
+    ck(T + 'ten-minute-old trade is labelled delayed with its time', /delayed quote\s*2,646\.00.*10:46/.test(await lqTxt(A)), await lqTxt(A));
     // ---- Close-only mode: quotes disappear, no more requests, choice survives a reload
     await p.click('#pxm [data-pxm="close"]'); await p.waitForTimeout(150);
     ck(T + 'close-only mode hides quotes', (await lqTxt(A)) === '' && /closes only/.test(await p.textContent('.statusbar')));

@@ -1,0 +1,21 @@
+# Faults in the release before V4 and in this build. id | rows | cause | repair | where it was seen
+W-01 | F01 | the Indices heading used the newest date of any row; 11 rows carry only a latest price, dated 29 Dec, and no candles | closes and price-only rows are counted apart | release 0fd6ea9
+W-02 | F01 | the status line counted quote rows on pages that hold none | said only when a quote is held | release 0fd6ea9
+W-03 | F12,F21 | size and turnover were stored with a signal only since late December | new signals keep both with source and date in a separate file; old turnover can be worked out from dated candles after a dry run | release 0fd6ea9
+W-04 | F13 | group rows showed only signals with levels while the link opened all | "without levels" is named in the row and each count opens its own list | release 0fd6ea9
+W-05 | F15 | wave words were fixed in the shared text | wording comes from the method | release 0fd6ea9
+W-06 | F14 | not rounding alone: the book buys fractions of a share, the account buys whole shares and keeps cash | both named, with the steps between them | release 0fd6ea9
+W-07 | F16 | the list of 28 Dec was written before closes were stored for weekly and monthly charts | coverage and reason by chart; nothing borrowed | release 0fd6ea9
+W-08 | F17 | the sum was printed as if it gave the trigger, leaving out the price step | sum, step and trigger shown | release 0fd6ea9
+W-09 | V12 | TIMETECHNO: 3.47% was written as 4% in one place and 3% in another | one decimal everywhere | release 0fd6ea9
+W-10 | V12 | KRISHANA: 4 of 5 stood beside a list of all five checks | each check with pass, fail or unknown | release 0fd6ea9
+W-11 | V11 | the 208 came from a list of 2,676 stocks, the groups from 2,666; 10 more have a base but too little history for the trend checks | one list, steps shown | release 0fd6ea9
+W-12 | P15 | a link with a question mark to Methodology opened the Screener | the question part is cut before the page is chosen | V4 build
+W-13 | V08,E01 | a record that failed to load was reported as "tracking has not started" | no file, failed and unreadable are told apart | V4 build, second review
+W-14 | P17,P05 | on a phone short words were cut in the middle ("Timefram es") | table cells wrap at words | V4 build, reading the pictures
+W-15 | L02 | with wide fonts the new table made the stock page 25 px too wide at 320 px | the badge may wrap | V4 build, wide-font check
+W-16 | L03 | small red and amber text on cards was under 4.5 to 1 in two themes | theme colours used | V4 build, contrast check
+W-17 | L06 | changing the horizon by keyboard lost the focus | focus returns to the button | V4 build, keyboard check
+W-18 | G06 | a damaged column setting stopped Performance from opening | default columns are used | release 0fd6ea9
+W-19 | V08,V15 | a full trading day that the calendar does not list (Saturday 1 Feb 2025) was left out of the session count, so some results were one session late | such a day counts when the index and at least half of the stocks traded | V4 build, separate check on real candles
+W-20 | G04 | the VCP results took a date helper from the chart structure code, so with chart structure switched off its files were still loaded (nothing was shown) | the helper is kept with the VCP results, unit test added | V4 release, full check with the switches on

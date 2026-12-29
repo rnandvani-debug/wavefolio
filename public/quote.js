@@ -19,6 +19,7 @@
   const CAL = () => root.WFCal || null;
   const isSessionDay = (iso) => { const C = CAL(); if (C) return C.isSession(iso); const d = new Date(iso + 'T00:00:00Z').getUTCDay(); return d >= 1 && d <= 5; };
   const clockOpen = (now) => { const m = istMin(now); return m >= 555 && m < 930 && isSessionDay(istDay(now)); };
+  const dm = (t) => { const d = istDay(t); return +d.slice(8) + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+d.slice(5, 7) - 1]; };
   const RECENT = 3 * 60e3, DELAYED = 20 * 60e3;
   // Feed mode of one quote, from ITS OWN last-trade time (the provider's time, not the time we asked).
   // "Real-time" is never claimed: the site has no entitlement that would allow it.
@@ -31,8 +32,8 @@
       if (age <= DELAYED) return { k: 'delayed', label: 'Delayed quote', short: 'delayed', age };
       return { k: 'stale', label: 'Stale quote (last trade over 20 minutes ago)', short: 'stale', age };
     }
-    if (clockOpen(now)) return { k: 'stale', label: 'No trade today yet (last trade ' + istDay(q.t) + ')', short: 'no trade today', age };
-    return { k: 'closed', label: 'Last trade of ' + istDay(q.t) + ' (market closed)', short: 'closed', age };
+    if (clockOpen(now)) return { k: 'stale', label: 'No trade today yet (last trade ' + dm(q.t) + ')', short: 'no trade today', age };
+    return { k: 'closed', label: 'Last trade of ' + dm(q.t) + ' (market closed)', short: 'closed', age };
   }
   // Is a session really running? The clock says when one is scheduled; trades dated today are the evidence.
   function session(quotes, now) {

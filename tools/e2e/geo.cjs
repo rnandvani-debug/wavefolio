@@ -39,9 +39,9 @@ const ck = (ok, name, extra) => { if (ok) { pass++; console.log('PASS', name); }
     ck(/Est\. notional/.test(f.t) && /margin/i.test(f.t) && /premium/i.test(f.t), `${T}: F&O says estimated notional and separates margin and premium`);
     ck(f.sx <= 1, `${T}: F&O does not scroll sideways`, f.sx);
     await pg.goto(B + '#/vcp'); await pg.waitForSelector('.vc-c'); await pg.waitForTimeout(400);
-    const v = await pg.evaluate(() => ({ leg: (document.querySelector('#vc-leg') || {}).innerText || '', card: document.querySelector('.vc-c').innerText, sx: document.documentElement.scrollWidth - document.documentElement.clientWidth }));
+    const v = await pg.evaluate(() => ({ leg: (document.querySelector('#vc-leg') || {}).textContent || '', card: document.querySelector('.vc-c').innerText + ' ' + document.querySelector('.vc-c').textContent, sx: document.documentElement.scrollWidth - document.documentElement.clientWidth }));
     ck(/14W 22\/4 3T/.test(v.leg) && /from the pivot/i.test(v.leg.replace(/\s+/g, ' ')) , `${T}: VCP legend explains the base code and what risk is measured from`, v.leg.slice(0, 80));
-    ck(/pivot to low/i.test(v.card) && /Close to last low/i.test(v.card), `${T}: VCP card labels both distances`, v.card.slice(0, 200));
+    ck(/pivot to last low [\d.]+%/i.test(v.card) && /last low\s*₹[\d,.]+\s*(close [\d.]+% above|closed below it)/i.test(v.card), `${T}: VCP card labels both distances`, v.card.slice(0, 200));
     ck(v.sx <= 1, `${T}: VCP does not scroll sideways`, v.sx);
     await pg.goto(B + '#/fundamentals'); await pg.waitForSelector('#fd-count'); await pg.waitForTimeout(400);
     ck(await pg.evaluate(() => !document.querySelector('#fd-mc')), `${T}: Fundamentals has a single market-cap filter`);
