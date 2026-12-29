@@ -68,7 +68,8 @@ const path = require('path'), fs = require('fs');
     ok(fb1 === fb0 && JSON.stringify(back) === JSON.stringify(cards), T + 'Top setups: “Restore defaults” brings back the published default filters and the original list', fb1.slice(0, 90));
 
     // ---- VCP
-    await p.goto(U + '#/vcp'); await p.waitForSelector('#vc-lens .chip', { timeout: 15000 }); await p.click('#vc-lens .chip[data-l="ALL"]'); await p.waitForTimeout(300);
+    await p.goto(U + '#/vcp'); await p.waitForSelector('#vc-lens .chip', { timeout: 15000, state: 'attached' }); if (await p.isVisible('#vc-ls')) await p.selectOption('#vc-ls', 'ALL'); else await p.click('#vc-lens .chip[data-l="ALL"]'); // a phone shows one list instead of seven chips
+    await p.waitForTimeout(300);
     const vcards = await p.locator('#vc-cards .vc-c').count();
     await p.click('[data-vm="table"]'); await p.waitForTimeout(300);
     if (vcards) { ok((await p.locator('.vc-table tbody tr').count()) === vcards, T + 'VCP: Table mode has one row per card', vcards);
@@ -76,7 +77,7 @@ const path = require('path'), fs = require('fs');
       if (w === 1440) { await p.click('#vc-wrap button[data-fun="n_tt"]'); await p.waitForSelector('.cf-pop [data-a]'); await p.fill('.cf-pop [data-a]', '8'); await p.click('.cf-pop [data-apply]'); await p.waitForTimeout(400);
         const tt = await p.$$eval('.vc-table tbody tr td:nth-child(5)', (a) => a.map((x) => x.textContent.trim())); ok(tt.every((v) => v === '8'), T + 'VCP table: filtering on “8 template checks or more” leaves only rows showing 8', tt.slice(0, 6).join(',')); }
     } else ok(/No stock fits/.test(await p.textContent('#vc-cards')), T + 'VCP: an empty lens says so in table mode too');
-    await p.reload(); await p.waitForSelector('#vc-lens .chip', { timeout: 15000 }); await p.waitForTimeout(300);
+    await p.reload(); await p.waitForSelector('#vc-lens .chip', { timeout: 15000, state: 'attached' }); await p.waitForTimeout(300);
     ok(/on/.test(await p.getAttribute('[data-vm="table"]', 'class')) && /on/.test(await p.getAttribute('#vc-lens .chip[data-l="ALL"]', 'class')), T + 'VCP: lens and layout survive a reload');
 
     // ---- Indices and commodities

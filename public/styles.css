@@ -1059,7 +1059,7 @@ main:has(.tp-table), main:has(.vc-table), main:has(.em-table), main:has(.idx-tab
 .v3c{position:relative}.v3c #hover:has(+ #sx-tip:not([hidden])){visibility:hidden}.v3c #sx-tip{position:absolute;z-index:6;margin:-21px 0 0;min-height:21px;padding-right:12px;background:var(--panel);pointer-events:none;width:calc(100% - 27px);overflow:hidden}.v3c #sx-pick{position:absolute;z-index:14;margin:22px 0 0;max-width:min(420px,calc(100% - 40px));padding:8px 10px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 30px var(--shadow)}
 @media(max-width:640px){.v3c #hover{min-height:36px}.v3c #sx-tip{min-height:36px;margin-top:-37px}.v3c #sx-pick button{min-height:44px}}
 /* VCP page: cards that say what happened first, and a short way to the first result (29 Dec 2026) */
-.v4-lead{margin:0 0 6px;max-width:900px;font-size:14.5px;line-height:1.5}.v4-src{margin:0 0 10px}.v4-vc .fno-g small{display:block;color:var(--muted);font-weight:400;font-size:12px}.v4-vc .fno-g small.neg{color:var(--red,#ef4444)}.v4-c1{margin:7px 0 0}.v4-more{margin-top:7px;cursor:default}.v4-more summary{cursor:pointer;color:var(--accent);font-size:13px;padding:5px 0;width:max-content}.v4-q{margin:4px 0 8px;padding-left:18px;font-size:13px;line-height:1.5}
+.v4-lead{margin:0 0 6px;max-width:900px;font-size:14.5px;line-height:1.5}.v4-src{margin:0 0 10px}.v4-vc .fno-g small{display:block;color:var(--muted);font-weight:400;font-size:12px}.v4-vc .fno-g small.neg{color:var(--bear)}.v4-c1{margin:7px 0 0}.v4-more{margin-top:7px;cursor:default}.v4-more summary{cursor:pointer;color:var(--accent);font-size:13px;padding:5px 0;width:max-content}.v4-q{margin:4px 0 8px;padding-left:18px;font-size:13px;line-height:1.5}
 /* shorter page heads: filters and saved views share one line, and on a phone the price switch and theme do too */
 .fbar2:has(+ details.fv){display:inline-flex;flex-wrap:wrap;vertical-align:top;max-width:calc(100% - 150px);margin-right:8px}.fbar2 + details.fv{display:inline-block;vertical-align:top}
 .v4-ls{display:none}
@@ -1074,3 +1074,10 @@ main:has(.tp-table), main:has(.vc-table), main:has(.em-table), main:has(.idx-tab
 @media (max-width:640px){.pg-t{font-size:13.5px;line-height:1.45}.pg-how>summary{min-height:36px;box-sizing:border-box}.pg-tasks{grid-template-columns:1fr 1fr}.pg-tasks span{display:none}}
 .bk-sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:0 0 12px}.bk-sum>div{background:var(--panel2);border-radius:8px;padding:8px 11px}.bk-sum span,.bk-sum small{display:block;color:var(--muted);font-size:12.5px}.bk-sum b{font-variant-numeric:tabular-nums}
 [id^="at-"]{scroll-margin-top:120px}.sc-lvl small{display:block;color:var(--muted);font-size:11.5px;font-weight:400}
+#mt td:first-child{white-space:nowrap;width:1%}.card:empty{display:none}
+.fno-p .lq,.em-p .lq{white-space:normal}.fno-p{min-width:0;max-width:62%}.v4-vc .fno-p{white-space:normal}
+#ab-idx a,#src-sum td a,[data-mt]{display:inline-block;padding:5px 0;min-height:26px}
+.phw{display:none}@media(max-width:640px){.phw{display:inline}.dkw{display:none}.p3-t .n b{white-space:nowrap}#p3-acc #p3-ret-t th:first-child{width:30%}#p3-acc #p3-ret-t th:nth-child(2){width:16%}#p3-acc #p3-ret-t th:nth-child(3){width:17%}#p3-acc #p3-ret-t th:nth-child(4){width:20%}}
+.p3-t td small{line-height:1.45}.p3-t td small .p3-n{display:inline;min-height:0;min-width:0;padding:0 1px;line-height:1.45}
+@media (min-width:1200px) and (max-width:1799px){.statusbar #mkt{min-height:18px}}
+.qs.q4{color:color-mix(in srgb,var(--buy) 68%,var(--text))}.qs.q2,.cf.cf-Medium,.vgrid .cf-Medium{color:color-mix(in srgb,var(--watch) 78%,var(--text))}

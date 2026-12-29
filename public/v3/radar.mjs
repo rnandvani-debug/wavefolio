@@ -10,7 +10,7 @@ export const NEAR = 0.03, FRESH = 2;
 /* The quick questions. They describe the stored state of a setup; none of them is a score or a forecast. */
 export const QUICK = [
   ['fresh', 'Fresh close breaks', `A completed close went through the trigger: in the last ${FRESH + 1} sessions on the daily chart, or on the newest completed week or month.`, (r) => (r.st === 'After a break' && (r.state === 'breakout' || r.state === 'breakdown') && (r.tf === 'D' ? r.resn != null && r.resn <= FRESH : r.resn === 0)) || (r.st === 'Daily close above' && r.resn != null && r.resn <= FRESH)],
-  ['near', 'Near a trigger', `Still forming, and the close is within ${NEAR * 100}% of a trigger. Nothing has broken yet.`, (r) => r.st === 'Forming' && r.lf.to != null && Math.abs(r.lf.to) <= NEAR],
+  ['near', 'Near a trigger', `Still forming, and the close is within ${NEAR * 100}% of a trigger. Nothing has broken yet. (The VCP page uses a different limit: 5% below its pivot.)`, (r) => r.st === 'Forming' && r.lf.to != null && Math.abs(r.lf.to) <= NEAR],
   ['retest', 'Held retests', 'Broke earlier, came back to the line and closed on the far side of it again.', (r) => r.st === 'After a break' && r.state === 'held retest'],
   ['failed', 'Failed breaks', 'Closed through a trigger and then closed back. History, not a new signal.', (r) => r.st === 'Failed'],
   ['all', 'All shapes', 'Every setup in the list, including those that were only touched.', () => true]];
