@@ -8,14 +8,14 @@
     // Second presentation of the stock chart, Pattern Radar and Performance (public/v3/). It changes what is shown, not what is calculated or stored.
     // Set it to false to bring back the previous pages exactly as they were; saved settings of both are kept apart and survive the change.
     clarity: true,
-    // VCP results (29 Dec 2026). Two separate switches, both off until the owner approves a release.
+    // VCP results (29 Dec 2026). Two separate switches, both turned on when the owner released it on 29 Dec 2026.
     // vcpRecord: the daily job writes down what the VCP scanner showed and what the price did next (scripts/vcp-worker.mjs). It changes no other file.
     // 'hold' instead of true: nothing new is added and the published record is carried forward unchanged. false: the job does nothing, so the record would be missing from the next version of the site.
     // vcpResults: the pages show that record. Off: nothing of it is loaded, and the VCP scanner stays as it is.
-    vcpRecord: false, vcpResults: false,
+    vcpRecord: true, vcpResults: true,
     // signalFacts: company size and traded value of new wave and EMA signals are also kept in a file of their own, with source and date. signalFactsRecover: also fills older
     // gaps in traded value from dated candles, marked as reconstructed. The signal logs themselves are never changed.
-    signalFacts: false, signalFactsRecover: false };
+    signalFacts: true, signalFactsRecover: false };
   // For review only, on a local copy or a deploy preview: ?vcp=1 shows the VCP results in that tab, ?vcp=0 hides them. The public site ignores it.
   root.WFVcpOn = function () {
     var on = root.WFSwitch.vcpResults === true, l = root.location; if (!l || !/^(localhost|127\.0\.0\.1|deploy-preview-\d+--[a-z0-9-]+\.netlify\.app)$/.test(l.hostname)) return on;

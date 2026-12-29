@@ -4,7 +4,7 @@
 ## 0 Protect
 G00 | 0 Work on a branch from the real release, with a recorded start | git | branch starts at 0fd6ea9; protected files untouched | G00
 G01 | 0 Same data gives the same outputs, VCP off and on | frozen, old and new copy | every export byte for byte equal | G01
-G02 | 0 Writer and pages have separate switches, off in production | unit, git | all V4 switches false; each works alone | G02,G04
+G02 | 0 Writer and pages have separate switches | unit, git | on only since the owner released it; each works alone | G02,G04
 G03 | 0 VCP history is not loaded elsewhere | frozen | no request on other pages; none at all when off | G03
 G04 | 4C Rollback on a throwaway copy, then restore | disposable clone | off = old behaviour; taken back = old tree; restored = same tree; records untouched | G04
 G05 | 0 No VCP path into scores, ranks, waves, EMA or portfolios | unit, git | no import and no write path | G05,G00
@@ -76,7 +76,7 @@ T03 | Clean change list: no secret, private file, debug switch or test data in p
 ## Not possible here
 X01 | 1.2 Past market cap from dated share counts | none | BLOCKED: no licensed source of past shares outstanding is connected; today's count is never used for it |
 X02 | 2.4 Historical replay as a published backtest | none | BLOCKED: no list of the stocks that were eligible, failed or delisted then; the page says so |
-X03 | 2.4 First live daily run and first real 20-session result | live site | NOT RUN: the switches are off in production until you say so |
+X03 | 2.4 First live daily run and first real 20-session result | live site | NOT RUN: starts with the first full refresh after the release |
 X04 | 1.4 Radar closes filled by a real scan | live site | NOT RUN: judged after the scheduled scan; proven here on two scans in a row in replay |
 X05 | 4C Other browser engines and real phones | none | N/A: asked for where supported; only Chromium is installed, sizes were emulated |
 X06 | 2.3 Total return, benchmark-relative change | none | N/A: optional in the brief; no permitted total-return data, so it is not shown |
