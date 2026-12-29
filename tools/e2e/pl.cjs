@@ -50,9 +50,11 @@ const CORE = new Set(['GR', 'DE', 'TA']);                                 // the
       const sorted = (await p.$$eval('#fno-rows tr', (trs) => trs.map((tr) => tr.children[2].textContent))).map((t) => parseFloat(((t.trim().match(/^[\d,]+(\.\d+)?/) || [''])[0]).replace(/,/g, ''))).filter((x) => x > 0);
       ok(sorted.every((x, i) => i === 0 || sorted[i - 1] <= x) && (await p.getAttribute('#fno-head th:nth-child(3)', 'aria-sort')) === 'ascending', T + 'F&O: the header sorts and announces the direction');
     }
-    if (w === 390) { await p.click('#fb .fb-open'); await p.waitForSelector('.cf-pop .cf-f'); const cards0 = await p.locator('#fno-cards .fno-c').count();
+    if (w === 390) { // the cards come 30 at a time, so every page is opened and counted
+      const all = async () => { const px = []; for (;;) { px.push(...await p.$$eval('#fno-cards .fno-c .fno-p', (a) => a.map((e) => parseFloat((e.querySelector('bdi') || { textContent: '' }).textContent.replace(/,/g, ''))))); const n = p.locator('#fno-pg [data-fp="1"]'); if (!(await n.count()) || await n.isDisabled()) return px; await n.click(); await p.waitForTimeout(60); } };
+      const cards0 = (await all()).length; await p.click('#fb .fb-open'); await p.waitForSelector('.cf-pop .cf-f');
       await p.click('.cf-pop button[data-edit="c:p"]'); await p.waitForSelector('.cf-pop [data-a]'); await p.selectOption('.cf-pop [data-op]', 'ge'); await p.fill('.cf-pop [data-a]', '1000'); await p.click('.cf-pop [data-apply]'); await p.waitForTimeout(400);
-      const cards1 = await p.locator('#fno-cards .fno-c').count(); ok(cards1 < cards0 && cards1 > 0 && (await p.locator('#fb .cf-chip').count()) === 1, T + 'F&O on a phone: the same number filter is reachable from the Filters panel and filters the cards', `${cards0} to ${cards1}`); }
+      const left = await all(), cards1 = left.length; ok(cards1 < cards0 && cards1 > 0 && left.every((x) => x >= 1000) && (await p.locator('#fb .cf-chip').count()) === 1, T + 'F&O on a phone: the same number filter is reachable from the Filters panel and filters the cards', `${cards0} to ${cards1}`); }
     const sx1 = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); ok(sx1 <= 1, T + 'F&O: page does not scroll sideways', sx1);
 
     // ---- Fundamentals table

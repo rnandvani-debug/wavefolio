@@ -1091,6 +1091,7 @@
   // ---------- Top setups: the strongest current research setups, ranked by a score whose parts are all shown ----------
   const topSt = keepSt('top', { dir: 1, n: 10, mode: 'cards', f: { grp: 'core', pl: 'core', nrr: '1' } }); // default: reward must cover the assumed slippage and charges
   let topL = null;
+  let topTools = null; // the reader's own choice, kept while the page redraws itself
   async function topPage() {
     app.innerHTML = '<div class="loading">Ranking setups…</div>';
     await uniReady; document.title = 'Top setups · WaveFolio';
@@ -1133,6 +1134,7 @@
     const draw = () => {
       const rows = nfPass(topSt, TNF, base.filter(pass)).sort(rankSort);
       const show = rows.slice(0, topSt.n); topSt._rows = show; saveSt(topSt);
+      { const c = fvals(topSt.f.tf); $('#tp-now').textContent = `View: ${c.length === 1 ? { D: 'daily', W: 'weekly', M: 'monthly' }[c[0]] + ' charts' : 'all charts'}, top ${topSt.n}, ${topSt.mode === 'table' ? 'table' : 'cards'}. Change or download`; }
       $$('[data-tm]').forEach((b) => { const on = b.dataset.tm === (topSt.mode || 'cards'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
       { const side = base.filter((o) => o.x.side === topSt.dir), nl = side.filter((o) => !o.x.lv).length, all0 = fvals(topSt.f.lv).includes('all'), nm = topSt.dir === 1 ? 'bullish' : 'bearish', c = (n) => n.toLocaleString('en-IN'), out = side.length - rows.length, lvOut = all0 ? 0 : nl;
         $('#tp-count').innerHTML = `<b>Showing ${show.length} of ${c(rows.length)} ${nm} setups that match.</b> ${out ? `${c(out)} of ${c(side.length)} are left out: ${[lvOut ? `${c(lvOut)} have no usable levels` : '', out - lvOut ? `${c(out - lvOut)} do not pass the filters` : ''].filter(Boolean).join(' and ')}.` : `None of the ${c(side.length)} are left out.`}`; }
@@ -1165,7 +1167,7 @@
     app.innerHTML = `
       <div class="hbar tp-bar"><h1>Top setups</h1><p class="lead"><span id="tp-count" role="status"></span> <span class="dim">Closes of ${esc(dShort(pd))}.</span></p>
         <div class="seg" role="group" aria-label="Direction"><button data-td="1">Bullish</button><button data-td="-1">Bearish</button></div>
-        <details class="tools" id="tp-tools" ${innerWidth > 760 ? 'open' : ''}><summary>Chart, number shown, layout and download</summary><div class="tools-in"><div class="seg" role="group" aria-label="Chart the setup is on">${[['', 'All charts'], ['D', 'Daily'], ['W', 'Weekly'], ['M', 'Monthly']].map(([k, l]) => `<button data-ttf="${k}">${l}</button>`).join('')}</div>
+        <details class="tools" id="tp-tools" ${(topTools ?? innerWidth > 760) ? 'open' : ''}><summary><span id="tp-now">View and download</span></summary><div class="tools-in"><div class="seg" role="group" aria-label="Chart the setup is on">${[['', 'All charts'], ['D', 'Daily'], ['W', 'Weekly'], ['M', 'Monthly']].map(([k, l]) => `<button data-ttf="${k}">${l}</button>`).join('')}</div>
         <div class="seg" role="group" aria-label="How many">${[10, 25, 50].map((n) => `<button data-tn="${n}">Top ${n}</button>`).join('')}</div>
         <button class="hbtn" id="tp-cf" type="button" title="Leaves out setups whose wave count is graded Low. The published list and the ranks do not change.">Medium or high confidence only</button>
         <div class="seg" role="group" aria-label="Layout"><button data-tm="cards">Cards</button><button data-tm="table">Table</button></div>
@@ -1195,6 +1197,7 @@
       <div class="note">Research tool only. Not investment advice. No return or profit is guaranteed. Always verify data and use your own judgment.</div>`;
     $$('[data-td]').forEach((b) => b.addEventListener('click', () => { topSt.dir = +b.dataset.td; draw(); }));
     $$('[data-ttf]').forEach((b) => b.addEventListener('click', () => { topSt.f.tf = b.dataset.ttf; topPage(); }));
+    $('#tp-tools > summary').addEventListener('click', () => { topTools = !$('#tp-tools').open; });
     $$('[data-tn]').forEach((b) => b.addEventListener('click', () => { topSt.n = +b.dataset.tn; draw(); }));
     $('#tp-csv').addEventListener('click', () => { const c = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
       const out = [['Rank', 'Symbol', 'Company', 'Direction', 'Setup score', 'Research status', 'Driving chart', 'Pattern', 'Count confidence', 'Price', 'Invalidation', 'Target 1', 'Reward to risk', 'Fundamentals score', 'Market cap Cr', 'Traded value Cr/day', 'Data date'].map(c).join(',')].concat((topSt._rows || []).map((o, i) => [i + 1, o.u.s, o.u.n, o.x.side === 1 ? 'Bullish' : 'Bearish', o.x.t, o.u.v.l, WFS.TFN[o.x.tf], o.x.w.pn || '', CFN[o.x.cf] || '', o.u.p, o.x.inv, o.x.t1, ok(o.x.rr) ? o.x.rr.toFixed(2) : '', o.u.q, o.u.mc, o.u.adv, o.u.d].map(c).join(',')));

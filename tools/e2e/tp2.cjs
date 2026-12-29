@@ -2,7 +2,7 @@ const { chromium } = require('playwright');
 let pass = 0, bad = 0; const ok = (c, m) => { if (c) { pass++; console.log('PASS', m); } else { bad++; console.log('FAIL', m); } };
 (async () => { const b = await chromium.launch();
   for (const w of [390, 1440]) { const p = await b.newPage({ viewport: { width: w, height: 900 } }); p.on('pageerror', (e) => { bad++; console.log('ERR', e.message); });
-    await p.goto('http://localhost:8766/#/top'); await p.waitForSelector('#tp-count'); await p.waitForTimeout(600);
+    await p.goto('http://localhost:8766/#/top'); await p.waitForSelector('#tp-count'); await p.waitForTimeout(600); if (await p.locator('#tp-tools:not([open])').count()) await p.click('#tp-tools > summary');
     const read = () => p.evaluate(() => [...document.querySelectorAll('#tp-list .tpc')].map((c) => ({ tf: c.dataset.tf, t: c.innerText.replace(/\s+/g, ' ') })));
     let cs = await read(); ok(cs.length > 0, `w${w}: default list has rows (${cs.length})`);
     const nets = cs.map((c) => +(c.t.match(/([\d.]+) net/) || [])[1]); ok(nets.every((n) => n >= 1), `w${w}: default list holds only net reward to risk of 1 or more (${nets.join(', ')})`);
