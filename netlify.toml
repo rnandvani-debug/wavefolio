@@ -1,6 +1,6 @@
 [build]
   publish = "public"
-  command = "node --test tests/*.test.mjs && node scripts/build-universe.mjs && node scripts/vcp-worker.mjs && node scripts/structure-worker.mjs"
+  command = "node --test tests/*.test.mjs && node scripts/build-universe.mjs && node scripts/vcp-worker.mjs && node scripts/structure-worker.mjs && node scripts/last-check.mjs"
   functions = "netlify/functions"
   edge_functions = "netlify/edge-functions"
 

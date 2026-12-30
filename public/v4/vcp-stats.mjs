@@ -35,7 +35,49 @@ export const CUTS = { cap: ['Company size', (o) => sized('mc', caps(o.cohorts)),
   last: ['Last pullback', [[0, 0.04], [0.04, 0.08], [0.08, 1]].map(([a, z]) => [a === 0 ? 'Under 4%' : z === 1 ? '8% or more' : '4% to under 8%', (e) => { const d = (e.dp || []).at(-1); return ok(d) && d >= a && d < z; }]), (e) => ok((e.dp || []).at(-1))],
   risk: ['Pivot to last low', [[0, 0.05], [0.05, 0.08], [0.08, 1]].map(([a, z]) => [a === 0 ? 'Under 5%' : z === 1 ? '8% or more' : '5% to under 8%', (e) => { const d = 1 - e.lo / e.pv; return d >= a && d < z; }]), () => true],
   rg: ['Market trend that day', [['U', 'Nifty 50 above a rising 200-day EMA'], ['M', 'Mixed'], ['D', 'Nifty 50 below a falling 200-day EMA']].map(([k, n]) => [n, (e) => e.rg === k]), (e) => !!e.rg],
-  wv: ['Wave count that day', [['ALIGN', 'Pointed up as well'], ['LATE', 'Late in its advance'], ['CONF', 'Disagreed']].map(([k, n]) => [n, (e) => e.wv === k]).concat([['No clear larger count', (e) => !!e.wv && !['ALIGN', 'LATE', 'CONF'].includes(e.wv)]]), (e) => !!e.wv] };
-export function cut(rows, k, h, o) { const [, l, has] = CUTS[k], list = typeof l === 'function' ? l(o) : l, out = list.map(([name, f]) => { const r = rows.filter(f); return { name, rows: r, t: tally(r, h) }; }), miss = rows.filter((e) => !has(e) || !list.some(([, f]) => f(e))); if (miss.length) out.push({ name: 'Not recorded that day', rows: miss, t: tally(miss, h), miss: true }); return out; }
+  wv: ['Wave count that day', [['ALIGN', 'Pointed up as well'], ['LATE', 'Late in its advance'], ['CONF', 'Disagreed']].map(([k, n]) => [n, (e) => e.wv === k]).concat([['No clear larger count', (e) => !!e.wv && !['ALIGN', 'LATE', 'CONF'].includes(e.wv)]]), (e) => !!e.wv],
+  sec: ['Industry group', (o) => [...new Set((o.rows || []).map((e) => e.sec).filter(Boolean))].sort().map((s) => [s, (e) => e.sec === s]), (e) => !!e.sec],
+  gap: ['How far above the pivot it closed', [['Up to 5% above', (e) => !JUMP(e)], ['More than 5% above, past the scanner’s Fresh range', (e) => JUMP(e)]], () => true] };
+export function cut(rows, k, h, o) { const [, l, has] = CUTS[k], list = typeof l === 'function' ? l({ ...o, rows }) : l, out = list.map(([name, f]) => { const r = rows.filter(f); return { name, rows: r, t: tally(r, h) }; }), miss = rows.filter((e) => !has(e) || !list.some(([, f]) => f(e))); if (miss.length) out.push({ name: 'Not recorded that day', rows: miss, t: tally(miss, h), miss: true }); return out; }
 /* sessions still to go before the first record is old enough, or null when nothing is waiting */
 export const toGo = (rows, h) => { const w = rows.filter((e) => at(e, h) === 'pending').map((e) => h - ((e.out && e.out.n) || 0)).filter((x) => x > 0); return w.length ? Math.min(...w) : null; };
+/* Is the daily job healthy, and separately, is there enough to read? One summary for the VCP page, Performance and Data sources. Pure: rec and status as published, now in ms,
+   Cal = the exchange calendar, on = the two switches. A state is never taken from a switch alone: "recording" needs a run on file. */
+const IST = (ms) => new Date(ms + 198e5).toISOString(), D = (x) => (x ? `${+x.slice(8, 10)} ${'JanFebMarAprMayJunJulAugSepOctNovDec'.substr((+x.slice(5, 7) - 1) * 3, 3)} ${x.slice(0, 4)}` : null);
+export const clock = (iso) => { if (!iso) return null; const t = IST(Date.parse(iso)), h = +t.slice(11, 13); return `${D(t.slice(0, 10))}, ${h % 12 || 12}:${t.slice(14, 16)} ${h < 12 ? 'AM' : 'PM'} IST`; };
+export function finished(now, Cal) { const [d, t] = IST(now).split('T'); return Cal.isSession(d) && t >= '16:45' ? d : Cal.prev(d); }
+export function nextRun(now, Cal) { const [d, t] = IST(now).split('T'); return Cal.isSession(d) && t < '15:45' ? d : Cal.next(d); }
+export function health(rec, status, now, Cal, on = {}, h = 20) {
+  const st = status || {}, want = finished(now, Cal), runs = (rec && rec.runs) || [], last = runs[runs.length - 1] || null, B = rec ? group(rec, 'live') : [], A = rec ? group(rec, 'near') : [], t = tally(B, h), n = conversion(A), fresh = last && last.session === (rec && rec.asOf) ? last : null, out = {};
+  const P = (k, tone, title, text) => Object.assign(out, { pipe: k, tone, title, text }), due = `The next run is due after 3:45 PM IST on ${D(nextRun(now, Cal))}.`, dated = rec ? ` What you see is the last good copy, to ${D(rec.asOf)}.` : ' Nothing has been recorded yet.';
+  if (on.down) P('unreadable', 'watch', 'The record could not be loaded', 'This says nothing about the daily job. Reload the page to try again.');
+  else if (on.write === false && !rec) P('disabled', 'neutral', 'Tracking is switched off', 'The daily job is not recording VCP setups.');
+  else if (on.write !== true && rec) P('paused', 'neutral', 'Tracking is paused', `No new setups are added.${dated}`);
+  else if (!rec && st.ok === false) P('failed', 'bear', 'The first run did not finish', `It was not used.${dated} ${due}`);
+  else if (!rec) P('awaiting', 'neutral', 'Waiting for the first run', `Tracking has not started. ${due}`);
+  else if (st.ok === false) P('failed', 'bear', 'The last run was not used', `Something was wrong with it, so nothing was added.${dated} ${due}`);
+  else if ((st.batch && (st.batch.session !== rec.asOf || st.batch.events !== rec.events.length)) || (st.session && st.session !== rec.asOf)) P('partial', 'watch', 'An update is only partly visible', 'The files belong to two different runs. Reload in a few minutes. Counts may change.');
+  else if (rec.asOf < want) P('delayed', 'watch', `Behind by ${plural(Cal.between(rec.asOf, want).length, 'session')}`, `The record runs to ${D(rec.asOf)}. The last finished session is ${D(want)}. A missed day is worked out later and marked “Added later”.`);
+  else P('healthy', 'bull', 'Up to date', `The last run used the settled closes of ${D(rec.asOf)}. ${due}`);
+  const S = (k, x) => Object.assign(out, { sample: k, sampleText: x });
+  if (!rec) S('none', 'There is nothing to measure yet.');
+  else if (!B.length && !A.length && new Set(runs.map((r) => r.session)).size < 2) S('carry', 'Only the first run is complete. It found setups that were already there, and those are kept apart. New ones can appear from the next session.');
+  else if (!B.length && !A.length) S('zero', 'The job is running. No Stage 2 stock has yet made a new setup that qualifies.');
+  else if (!B.length) S('nobreak', 'New setups are being followed. None has broken out yet.');
+  else if (!t.scored) S(B.some((e) => at(e, 1) !== 'pending') ? 'waiting' : 'collecting', `${plural(B.length, 'new breakout')} on record. ${toGo(B, h) ? `The first ${h}-session result is due after ${plural(toGo(B, h), 'more session')}.` : 'None can be scored yet.'}`);
+  else if (!t.quoted) S('small', `${plural(t.scored, 'breakout')} scored after ${h} sessions. A percentage is shown from ${MIN}.`);
+  else S('ready', `${plural(t.scored, 'breakout')} scored after ${h} sessions.`);
+  // the first date on which a result can exist, only from records that are really there
+  const reach = (rows, k) => { const w = rows.map((e) => k - ((e.out && e.out.n) || 0)).filter((x) => x > 0); if (!w.length || !rec) return null; let d = rec.asOf; for (let i = Math.min(...w); i > 0; i--) d = Cal.next(d); return d; };
+  out.dueB = reach(B.filter((e) => at(e, h) === 'pending'), h); out.dueA = reach(A.filter((e) => ['pending', 'early', 'earlyFail'].includes(convOf(e))), WINDOW);
+  const N = (v) => (v == null ? 'Unavailable' : v.toLocaleString('en-IN')), first = runs[0], okAt = st.okAt || (st.ok && st.session ? st.at : null);
+  out.facts = !rec ? [['First good run', 'None yet'], ...(st.ok === false ? [['Latest attempt', clock(st.at) || 'Unavailable']] : []), ['Next run due', `${D(nextRun(now, Cal))}, after 3:45 PM IST`]] : [
+    ['Started', D(rec.started)], ['First good run', clock(first && first.at) || 'Unavailable'], ['Last good run', clock(okAt || rec.updated) || 'Unavailable'], ['Latest attempt', `${clock(st.at || rec.updated) || 'Unavailable'}${st.ok === false ? ' (not used)' : ''}`],
+    ['Settled closes used to', D(st.session || rec.asOf)], ['Shown on this page to', D(rec.asOf)], ['Next run due', `${D(nextRun(now, Cal))}, after 3:45 PM IST`],
+    ['Stage 2 stocks with a base, last run', N(fresh && fresh.eligible)], ['New records in the last run', N(last ? last.added : null)], ['All records', N(rec.events.length)], ['Already there when first seen', N(rec.events.filter((e) => e.o === 'start' || e.o === 'noprior').length)], ['Added later for a missed day', N(rec.events.filter((e) => e.o === 'late').length)],
+    ['New breakouts, Stage 2', N(B.length)], [`Of those, after ${h} sessions`, `${N(t.scored)} scored, ${N(t.pending)} waiting, ${N(t.none)} not scorable`], [`First ${h}-session result`, t.scored ? 'Available' : out.dueB ? D(out.dueB) : 'Not known: no new breakout yet'],
+    ['New setups near the pivot', N(A.length)], ['Of those, after 10 sessions', `${N(n.scored)} scored, ${N(n.pending + n.early + n.earlyFail)} with the window open, ${N(n.unavailable)} not scorable`], ['First 10-session result', n.scored ? 'Available' : out.dueA ? D(out.dueA) : 'Not known: no new setup yet']];
+  return out; }
+const plural = (n, w) => `${n.toLocaleString('en-IN')} ${w}${n === 1 ? '' : 's'}`;
+/* a breakout that closed more than 5% above its pivot on the day itself: a true first close above it, but never on the scanner's Fresh list */
+export const JUMP = (e) => e.y === 'B' && ok(e.c) && e.pv > 0 && e.c / e.pv > 1.05;

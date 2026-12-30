@@ -38,7 +38,7 @@ const path = require('path'), fs = require('fs');
     await p.unroute('**/data/review-pack.json');
 
     // ---- Top setups: cards and table show the same ranked rows
-    await p.goto(U + '#/top'); await p.waitForSelector('#fb', { timeout: 15000 }); await p.waitForTimeout(500);
+    await p.goto(U + '#/top'); await p.waitForSelector('#fb', { timeout: 15000 }); await p.waitForTimeout(500); if (await p.locator('#tp-tools:not([open])').count()) await p.click('#tp-tools > summary'); // folded on a phone
     const cards = await p.$$eval('.tpc .tp-id .sym', (a) => a.map((x) => x.textContent.trim()));
     const fb0 = (await p.textContent('#fb')).replace(/\s+/g, ' ');
     await p.click('[data-tm="table"]'); await p.waitForSelector('.tp-table tbody tr');
@@ -48,7 +48,7 @@ const path = require('path'), fs = require('fs');
     ok((await p.locator('.tp-table thead th').count()) === 20 && /Published rank/.test(await p.textContent('.tp-table thead')) && /Confirmation/.test(await p.textContent('.tp-table thead')) && /Company earnings/.test(await p.textContent('.tp-table thead')), T + 'Top setups table: twenty columns including the published rank and company earnings');
     const sx1 = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); ok(sx1 <= 1, T + 'Top setups table: the page itself does not scroll sideways (the table scrolls inside its own region)', sx1);
     await p.click('[data-tn="25"]'); await p.waitForTimeout(200);
-    await p.reload(); await p.waitForSelector('#fb', { timeout: 15000 }); await p.waitForTimeout(500);
+    await p.reload(); await p.waitForSelector('#fb', { timeout: 15000 }); await p.waitForTimeout(500); if (await p.locator('#tp-tools:not([open])').count()) await p.click('#tp-tools > summary');
     ok((await p.locator('.tp-table').count()) === 1 && /on/.test(await p.getAttribute('[data-tn="25"]', 'class')), T + 'Top setups: layout and “Top 25” survive a reload');
     if (w === 1440) ok(await p.evaluate(() => { const r = document.querySelector('#tp-wrap tbody tr'); const c = [...r.children]; return getComputedStyle(r).display === 'table-row' && c.every((d) => getComputedStyle(d).display === 'table-cell') && c[1].getBoundingClientRect().left > c[0].getBoundingClientRect().left + 5; }), T + 'Top table: each row lays out as a row of cells under its headings');
     if (w === 1440) { // a header funnel: score of 60 or more
@@ -56,7 +56,7 @@ const path = require('path'), fs = require('fs');
       await p.click('#tp-wrap button[data-fun="n_sc"]'); await p.waitForSelector('.cf-pop [data-a]'); await p.fill('.cf-pop [data-a]', String(thr)); await p.click('.cf-pop [data-apply]'); await p.waitForTimeout(400);
       const sc = await p.$$eval('.tp-table tbody tr td:nth-child(3)', (a) => a.map((x) => +x.textContent.trim()));
       ok(sc.length > 0 && sc.every((v) => v >= thr) && /Filters \(4\)/.test(await p.textContent('#fb')), T + `Top setups table: a heading filter (score ${thr} or more) is applied and counted in the filter bar`, sc.join(',') + ' // ' + (await p.textContent('#fb')).slice(0, 60));
-      await p.reload(); await p.waitForSelector('#fb', { timeout: 15000 }); await p.waitForTimeout(500);
+      await p.reload(); await p.waitForSelector('#fb', { timeout: 15000 }); await p.waitForTimeout(500); if (await p.locator('#tp-tools:not([open])').count()) await p.click('#tp-tools > summary');
       ok(/Filters \(4\)/.test(await p.textContent('#fb')), T + 'Top setups: that filter is still there after a reload');
       await p.goto(U + '#/s/' + (trs[0] || 'TCS')); await p.waitForTimeout(800); await p.goBack(); await p.waitForSelector('#fb', { timeout: 15000 }); await p.waitForTimeout(500);
       ok(/Filters \(4\)/.test(await p.textContent('#fb')) && (await p.locator('.tp-table').count()) === 1, T + 'Top setups: opening a stock and going Back returns to the same filtered table'); }

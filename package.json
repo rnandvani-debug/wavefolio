@@ -10,7 +10,9 @@
     "test": "node --test tests/*.test.mjs",
     "verify": "node scripts/verify.mjs",
     "audit:v3": "node tools/audit/run.mjs",
-    "audit:v4": "node tools/audit/v4.mjs"
+    "audit:v4": "node tools/audit/v4.mjs",
+    "audit:v5": "node tools/audit/v5.mjs",
+    "vcp:check": "node scripts/vcp-check.mjs"
   },
   "engines": { "node": ">=20" }
 }
