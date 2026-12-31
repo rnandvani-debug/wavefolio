@@ -177,7 +177,7 @@
       const raw = read(), empty = f.type === 'cat' ? !raw.vals.length : f.type === 'text' ? !raw.v.trim() : !(op === 'missing' || op === 'available') && !String(raw.a).trim();
       const res = empty ? { cond: null } : core.build(f, raw), err = q('.cf-err'), ap = q('[data-apply]');
       err.hidden = !res.error; err.textContent = res.error || ''; ap.disabled = !!res.error;
-      if (!res.error && cfg.rows) { const n = (res.cond ? others().filter((r) => core.test(f, res.cond, r)) : others()).length; ap.textContent = 'Show ' + n.toLocaleString('en-IN') + ' ' + (cfg.noun || 'rows'); }
+      if (!res.error && cfg.rows) { const n = (res.cond ? others().filter((r) => core.test(f, res.cond, r)) : others()).length; ap.textContent = 'Show ' + n.toLocaleString('en-IN') + ' ' + (n === 1 ? (cfg.noun || 'rows').replace(/ches$/, 'ch').replace(/s$/, '') : cfg.noun || 'rows'); }
       return res;
     };
     el.addEventListener('input', sync); el.addEventListener('change', sync);
