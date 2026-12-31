@@ -174,18 +174,19 @@ async function one({ s, n, i }) {
     // wave stage on daily (bars already fetched) and weekly charts
     const R = { '1d': NW.analyze(ch.bars, '1d') }, B = { '1d': ch.bars };
     row.wd = NW.stageOf(R['1d']);
-    let coarseMonthly = false; // the provider sent finer-than-monthly candles for the monthly request, so months had to be rebuilt
-    for (const [k, tf] of [['ww', '1wk'], ['wm', '1mo']]) { try { const c = await getChart(s, tf, { daily: ch.bars, held: ch.todayHeld }); B[tf] = c.bars; if (tf === '1mo' && c.quality && /^(rebuilt from daily|approximate)/.test(c.quality.basis || '')) coarseMonthly = true; R[tf] = NW.analyze(B[tf], tf); row[k] = NW.stageOf(R[tf]); } catch { row[k] = null; } }
+    let coarseMonthly = false, monthsBlocked = null; // the provider sent finer-than-monthly candles for the monthly request, so months had to be rebuilt
+    for (const [k, tf] of [['ww', '1wk'], ['wm', '1mo']]) { try { const c = await getChart(s, tf, { daily: ch.bars, held: ch.todayHeld }); B[tf] = c.bars; if (tf === '1mo' && c.quality && /daily/.test(c.quality.basis || '')) { coarseMonthly = true; monthsBlocked = c.quality.blocked || null; } R[tf] = NW.analyze(B[tf], tf); row[k] = NW.stageOf(R[tf]); } catch (e) { row[k] = null; if (tf === '1mo') monthsBlocked = /verified monthly/.test(e.message) ? 'history' : 'fetch'; } }
+    if (monthsBlocked) EXC.push({ s, k: 'months-blocked', d: row.d, note: monthsBlocked === 'fetch' ? 'the monthly or daily history could not be read today; no new signal is written for this stock on this run and open ones are still followed' : 'the provider sent weekly candles for months and the daily history is too short to rebuild them; weekly candles are not used in their place and no new signal is written' });
     if (coarseMonthly) row.mq = 1; else delete row.mq;
     try { const v = NW.overall(R); row.v = { c: v.code, l: v.label, t: v.tone, a: v.align.color, m: v.method }; } catch { row.v = null; }
     try { auditLines(s, R, B); for (const tf of Object.keys(R)) { const r = R[tf]; if (r) for (const p of [r.primary, ...(r.alternates || [])]) auditCount(AU, NW, s, tf, B[tf], p); } } catch { /* audit only */ }
     { const lb = ch.bars.slice(-20).filter((x) => x.v > 0); row.adv = lb.length >= 10 ? r2(lb.reduce((m, x) => m + x.c * x.v, 0) / lb.length / 1e7) : null; } // average daily traded value, Rs crore
-    try { const em = EM.all({ '1d': ch.bars, '1wk': B['1wk'], '1mo': B['1mo'] }); EMROWS[s] = EM.TFS.map((tf) => em[tf].map(EM.pack)); updateEma(eledger, EM, s, row, em, ch.bars, { regime: REGIME, engine: EM.VERSION }); } catch (e) { console.warn('ema', s, e.message); }
+    try { const em = EM.all({ '1d': ch.bars, '1wk': B['1wk'], '1mo': B['1mo'] }); EMROWS[s] = EM.TFS.map((tf) => em[tf].map(EM.pack)); updateEma(eledger, EM, s, row, em, ch.bars, { regime: REGIME, engine: EM.VERSION, coarseMonthly, hold: monthsBlocked }); } catch (e) { console.warn('ema', s, e.message); }
     try { row.rsr = r4(VC.rsScore(ch.bars)); VCT.set(s, { tt: VC.trendTemplate(ch.bars, null), v: VC.detect(ch.bars, IXB) }); } catch (e) { row.rsr = null; }
     out.set(s, row);
     // the pivots of the count that produced each chart's reading, kept with a new signal so the setup can be re-drawn and reviewed later
     const piv = {}; try { for (const [K, tf] of [['D', '1d'], ['W', '1wk'], ['M', '1mo']]) { const pr = R[tf] && R[tf].primary; if (pr && Array.isArray(pr.P) && B[tf]) piv[K] = pr.P.map((q, i) => [B[tf][q.i] ? dayOfBar(B[tf][q.i].t) : null, r2(q.p), (pr.labels || [])[i] ?? null]); } } catch { /* optional detail */ }
-    try { updateStock(ledger, s, row, ch.bars, { coarseMonthly, piv }); } catch (e) { console.warn('ledger', s, e.message); }
+    try { updateStock(ledger, s, row, ch.bars, { coarseMonthly, piv, hold: monthsBlocked }); } catch (e) { console.warn('ledger', s, e.message); }
   } catch { failed++; if (!out.has(s)) out.set(s, { s, n }); }
   done++;
   if (done % 100 === 0) console.log(`${done}/${list.length}  ${Math.round((Date.now() - t0) / 1000)}s`);

@@ -15,7 +15,10 @@
     vcpRecord: true, vcpResults: true,
     // signalFacts: company size and traded value of new wave and EMA signals are also kept in a file of their own, with source and date. signalFactsRecover: also fills older
     // gaps in traded value from dated candles, marked as reconstructed. The signal logs themselves are never changed.
-    signalFacts: true, signalFactsRecover: false };
+    signalFacts: true, signalFactsRecover: false,
+    // Second reading of the signal logs (public/assess.mjs): Performance opens on the quality-checked records and keeps the original log one click away.
+    // false: Performance shows the original log only, as before. The logs are the same in both cases.
+    assess: true };
   // For review only, on a local copy or a deploy preview: ?vcp=1 shows the VCP results in that tab, ?vcp=0 hides them. The public site ignores it.
   root.WFVcpOn = function () {
     var on = root.WFSwitch.vcpResults === true, l = root.location; if (!l || !/^(localhost|127\.0\.0\.1|deploy-preview-\d+--[a-z0-9-]+\.netlify\.app)$/.test(l.hostname)) return on;

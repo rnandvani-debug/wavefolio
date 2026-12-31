@@ -47,6 +47,17 @@ export function aggregateBars(bars, interval) {
   }
   return { bars: out, merged };
 }
+// Did the provider answer a monthly request with finer candles? The usual distance between two rows says so, also for a history of only a few weeks.
+export const finerThanMonths = (bars, merged) => { const g = bars.slice(1).map((x, k) => x.t - bars[k].t).sort((x, y) => x - y); return merged > 2 || (g.length > 0 && g[g.length >> 1] < 20 * 864e5); };
+// Calendar months from true daily candles. whole = the daily candles reach back to where the provider's longer series starts. Otherwise the first
+// month is left out unless its first session is present, because a month with missing days has a wrong open, high and low.
+export function exactMonths(days, from) {
+  const gaps = days.slice(1).map((x, k) => x.t - days[k].t).sort((x, y) => x - y), daily = days.length > 0 && (gaps.length === 0 || gaps[gaps.length >> 1] < 4 * 864e5);
+  if (!daily) return { whole: false, agg: { bars: [], merged: 0 } };
+  if (days[0].t <= from + 8 * 864e5) return { whole: true, agg: aggregateBars(days, '1mo') };
+  const d0 = new Date(days[0].t + 19800e3), full = d0.getUTCDate() <= 1 || ![...Array(d0.getUTCDate() - 1)].some((_, i) => { const w = new Date(Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth(), i + 1)).getUTCDay(); return w >= 1 && w <= 5; });
+  const k = periodKey(days[0].t, '1mo'), use = full ? days : days.filter((x) => periodKey(x.t, '1mo') !== k); return { whole: false, agg: aggregateBars(use, '1mo') };
+}
 // Structural checks of a series: strictly increasing time, one bar per period, OHLC bounds. Returns { ok, issues[] }.
 export function periodCheck(bars, interval) {
   const issues = []; let dup = 0, order = 0, ohlc = 0; const seen = new Set();
@@ -147,7 +158,7 @@ async function dailySettled(sym, range, now = Date.now()) {
 export async function getChart(symbol, interval = '1d', opts = {}) {
   const sym = ySymbol(symbol), now = Date.now();
   const range = RANGE[interval] || '5y';
-  let bars, m, raw, held = false, basis = 'provider', merged = 0, dq = null;
+  let bars, m, raw, held = false, basis = 'provider', merged = 0, dq = null, blocked = null;
   if (interval === '1d') {
     const d = await dailySettled(sym, range, now);
     bars = d.bars; m = d.meta; raw = d.raw; held = d.held; dq = d;
@@ -161,16 +172,20 @@ export async function getChart(symbol, interval = '1d', opts = {}) {
     // duplicate of the current period. So weekly and monthly series are always re-keyed here: one bar per ISO week or per
     // calendar month in exchange time (Asia/Kolkata). Open = first, high = max, low = min, close = last, volume = sum.
     let agg = aggregateBars(p.bars, interval);
-    if (interval === '1mo' && agg.merged > 2) {
-      // finer-than-monthly input: a week can straddle two months, so months are rebuilt exactly from the full daily history
-      basis = 'approximate: rebuilt from weekly bars, a week that straddles two months is counted in the month it starts';
-      try {
+    if (interval === '1mo' && finerThanMonths(p.bars, agg.merged)) {
+      // finer-than-monthly input: a week can straddle two months, so months are rebuilt exactly from daily candles. Weekly candles never stand in
+      // for months: when the daily history does not reach back far enough, only the months it does cover are used and quality.blocked says why.
+      let days = [], why = 'history';
+      for (let i = 0; i < 2 && !days.length; i++) try {
         // explicit start and end: with range=max the provider coarsens the bars, with period1/period2 it returns true daily bars
         const dj = await yget(`/v8/finance/chart/${encodeURIComponent(sym)}?period1=0&period2=${Math.floor(now / 1000) + 86400}&interval=1d&includePrePost=false`);
-        const days = parseRows(dj?.chart?.result?.[0]).bars;
-        const gaps = days.slice(1).map((x, k) => x.t - days[k].t).sort((x, y) => x - y);
-        if (days.length > 20 && gaps[gaps.length >> 1] < 4 * 864e5 && days[0].t <= p.bars[0].t + 8 * 864e5) { agg = aggregateBars(days, '1mo'); basis = 'rebuilt from daily bars'; }
-      } catch { /* keep the weekly-based rebuild, flagged as approximate */ }
+        days = parseRows(dj?.chart?.result?.[0]).bars; why = 'history';
+      } catch { why = 'fetch'; }
+      const x = exactMonths(days, p.bars[0].t); if (x.whole) { agg = x.agg; basis = 'rebuilt from daily bars'; }
+      else {
+        if (!x.agg.bars.length) try { x.agg = exactMonths(opts.daily || (await dailySettled(sym, range === 'max' ? '5y' : range, now)).bars, p.bars[0].t).agg; } catch { /* no month can be proved */ }
+        agg = x.agg; blocked = why; basis = 'months rebuilt from daily bars only: older months could not be verified and are left out'; if (!agg.bars.length) throw new Error('No verified monthly candles for ' + sym);
+      }
     } else if (agg.merged) basis = 'provider bars with a repeated period merged';
     merged = agg.merged; bars = agg.bars;
     // The current week and month always come from the settled daily candles (the same ones the daily chart uses), so the
@@ -182,7 +197,7 @@ export async function getChart(symbol, interval = '1d', opts = {}) {
       const al = alignPeriods(bars, daily, interval); bars = al.bars;
     } catch { /* provider bars kept as they are */ }
   }
-  const quality = { basis, requested: interval, providerGranularity: m.dataGranularity || null, rawBars: raw, bars: bars.length, merged, rebuilt: merged > 0, check: periodCheck(bars, interval),
+  const quality = { basis, ...(blocked ? { blocked } : {}), requested: interval, providerGranularity: m.dataGranularity || null, rawBars: raw, bars: bars.length, merged, rebuilt: merged > 0, check: periodCheck(bars, interval),
     held, duplicates: dq ? dq.dup : 0, repaired: dq ? dq.repaired : (opts.repaired || []), missing: dq ? dq.missing : (opts.missing || []), emptyOlder: dq ? dq.emptyOlder : 0 };
   const last = bars[bars.length - 1], qt = m.regularMarketTime ? m.regularMarketTime * 1000 : null;
   return {
