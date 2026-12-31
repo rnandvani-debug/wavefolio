@@ -355,7 +355,7 @@
       document.title = 'Learn NEoWave · WaveFolio';
       app.innerHTML = `<div class="learn">
         <div class="lhero"><h1>Learn NEoWave</h1><p>What the words and wave labels on this site mean, in plain language. Pick a task, look up a word, or take the lessons in order: they have diagrams you can step through and a voice that explains each step.</p></div>
-        ${window.WFGuide ? window.WFGuide.tasks() + window.WFGuide.glossary() + '<h2>Wave lessons</h2>' : ''}
+        ${window.WFGuide ? window.WFGuide.tasks() + window.WFGuide.success() + window.WFGuide.glossary() + '<h2>Wave lessons</h2>' : ''}
         <div class="lmap">${L.map((x, k) => `<a class="lmc" href="#/learn/${x.id}"><span class="ln">${k + 1}</span><span><b>${x.t}</b>${x.d ? '<em>▶ animated diagram</em>' : ''}</span></a>`).join('')}</div>
         <div class="card lcheat"><h3>Cheat sheet</h3><div class="lgrid">
           <div><b>Impulse 1-5</b><br>2 ≤ 61.8% of 1 · 3 never shortest · 4 no overlap with 1 · one wave extended</div>

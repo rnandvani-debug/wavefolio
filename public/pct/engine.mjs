@@ -21,7 +21,7 @@ export const levels = (R, dir, t, s) => ({ target: R * (1 + dir * t / 100), stop
 const good = (b) => Array.isArray(b) && b.every(pos) && b[1] >= Math.max(b[0], b[2], b[3]) * (1 - 1e-6) && b[2] <= Math.min(b[0], b[1], b[3]) * (1 + 1e-6);
 /* the reference: the settled close of the signal day. It must be the close that was published with the signal; the log stores two decimals. */
 export function reference(sig, path) {
-  if (!path) return { R: null, why: 'nopath' }; const i = path.at(sig.d); if (i < 0) return { R: null, why: 'nosession' }; const b = path.bar(i); if (!good(b)) return { R: null, why: 'noday' };
+  if (!path) return { R: null, why: 'nopath' }; const i = path.at(sig.d); if (i < 0) return { R: null, why: 'nosession' }; const b = path.bar(i); if (!b || !pos(b[3])) return { R: null, why: 'noday' }; // only the close of that day is used, so its open, high and low are not judged
   const c = b[3], ps = (sig.ps || []).filter(pos); if (!ps.length) return { R: null, why: 'noprice' };
   return ps.some((p) => Math.abs(c - p) <= Math.max(0.0051, p * 0.0005)) ? { R: c, i } : { R: null, why: 'differs', saw: c }; }
 export const WHY = { nopath: 'No price history is stored for this stock yet', nosession: 'The signal date is not a trading session in the stored history', noday: 'The source has no usable candle for the signal day', noprice: 'No price was published with the signal', differs: 'The price published with the signal and the price history disagree, and no split explains it',

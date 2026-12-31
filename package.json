@@ -13,6 +13,7 @@
     "audit:v4": "node tools/audit/v4.mjs",
     "audit:v5": "node tools/audit/v5.mjs",
     "audit:preipo": "node tools/audit/preipo.mjs",
+    "audit:pct": "node tools/audit/pct.mjs",
     "vcp:check": "node scripts/vcp-check.mjs"
   },
   "engines": { "node": ">=20" }
