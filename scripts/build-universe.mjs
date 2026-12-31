@@ -379,6 +379,10 @@ const L = FAST && ledgerRaw ? ledgerRaw : closeLedger(ledger, dates.length ? dat
           console.log('Exit books:', JSON.stringify({ books: (bk.books || []).length, recount: bk.recount, sectors: bk.sectorCoverage, tri: bk.benchmark && bk.benchmark.tri.status })); } }
       catch (e) { bk = { pending: true, failed: String(e && e.message || e), note: 'The daily accounts could not be worked out at this build.' }; console.error('Exit books failed (the build continues):', e); }
       await fs.writeFile(new URL('../public/data/exit-books.json', import.meta.url), JSON.stringify(bk)); } }
+// settled candles behind every logged signal, for the percentage results on Performance (scripts/price-paths.mjs); it reads candles already fetched above and changes no other file
+if ((globalThis.WFSwitch || {}).pctPaths) { const { publish, FIRST } = await import('./price-paths.mjs'), Cal = globalThis.WFCal;
+  try { await publish({ mode: globalThis.WFSwitch.pctPaths, full: !FAST, url: process.env.URL, dir: new URL('../public/data/paths/', import.meta.url), sessions: latestD ? [...(Cal.isSession(FIRST) ? [FIRST] : []), ...Cal.between(FIRST, latestD)] : [], symbols: stocks.map((x) => x.s), barsOf: (s) => FWDBARS.get(s) || null, at: new Date().toISOString() }); }
+  catch (e) { console.error('The published price record could not be read (' + e.message + '). Stopping so it is not lost; the last published copy stays live.'); process.exit(1); } }
 // blind review pack: prepared once from the ledger, then frozen. Rebuilding it on a longer ledger would give a window code to another
 // stock, and a reviewer's returned sheet would no longer match the answer key. Preparing it is not a review.
 { const ROUT = new URL('../public/data/review-pack.json', import.meta.url); const { buildReviewPack, packFrozen } = await import('./review-pack.mjs');

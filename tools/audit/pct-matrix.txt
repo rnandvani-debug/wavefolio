@@ -1,0 +1,47 @@
+# id | requirement | expected | where the result comes from. U: unit test whose name starts so; B: browser job; O: second calculation; PG: page comparison; F: faults; S: speed; L: read live on 31 Dec, kept in docs/audit-pct/live-31dec.json; X STATUS reason
+A1 | Five sections, My results first, original studies one link away, old addresses open their own study | same study, five links, one title | B:links
+A2 | Question, 42%, counts, 57 of 100, Back; each number opens its records | text and lists as built by hand | B:numbers
+A3 | Bullish, bearish, both with a split | 42 of 100, 5 of 25, 47 of 125 | B:direction
+A4 | Phone 390x844: question, choices, answer and counts on the first screen; no sideways scroll, nothing cut, 44 px | true at 320, 360, 390, 768, landscape, zoomed width | B:small
+A5 | Contrast in three themes, keyboard, focus, names | 4.5 to 1 or better | B:access
+B1 | Defaults, remembered choice, links win, broken links say so | as written | B:links,U:address
+B2 | Own percentages and days, impossible ones refused | reason in words | B:custom,U:settings that make no sense
+B3 | Every change among NeoWave, EMA, VCP breakout and near pivot, with Back and files | one strategy at a time | B:strategies
+B4 | Empty VCP shows nothing of NeoWave | zero rows | B:vcp
+B5 | Result filters never change the headline | 42% (42 of 100) stays | B:history
+C1 | F1 GESHIP | 1,471.296 / 1,562.304 stop first; 1.40, 3.51, +0.41 | U:F1,L
+C2 | F2 IGIL | 431.359 / 458.041 stop first; 1.19, 3.28, -2.96 | U:F2,L
+C3 | F3 old snapshot 19 of 25 = 76%, 38 open, 7 without levels, 70 | reproduced, and measured again by percentages | L
+C4 | F4 100 rupee path and its mirror | stop first; +7%, -4%, +6% | U:F4
+C5 | F5 order, gaps, equality, day 0, locked, zero, missing, split, thresholds | as in the brief | U:F5
+C6 | F6 117 = 100 + 12 + 2 + 3; 42%, 60%, 57%; 0, 1, 19, 20 | as in the brief | U:F6,B:numbers
+C7 | F7 later days change nothing earlier | equal | U:F7
+C8 | Movement, thresholds, ranges, holding periods | 59 of 102; ranges add to 102 | B:returns,U:buckets
+C9 | Every record, level, date, move, count, headline and table cell again by separate code on frozen market data | no difference | O
+C10 | The same on all live signals of 31 Dec | 256,525 results, 0 differences | L
+D1 | Taking away or changing wave levels changes no figure | identical text | B:levels,U:the calculation never sees
+D2 | Simulated trades: 106 entry gives 111.30 and 102.82, gaps, time, no fill, costs once, cash, places | as in the brief | U:trade,U:account
+D3 | One signal explained with levels, candles, chart; follows new percentages | stop first, 5.50% later | B:history
+D4 | Files: all rows, settings, blank is not zero | 117 rows | B:history,O
+E1 | Price record only grows; corrections, late candles and splits beside it; unreadable copy stops the build | first values stay | U:price record
+E2 | Quick changes, leaving the page, load error, before the first refresh | last choice wins; never "no results" for an error | B:race
+E3 | Switched off: every page, address and saved setting is the one before | identical text on 16 destinations and 8 stock tabs | PG
+E4 | Switched on: pages outside Performance, Learn and Methodology unchanged | identical text | PG
+E5 | Wrong rules put in on purpose are noticed | every one fails a test | F
+E6 | Load, change, requests, daily job, three runs | not slower than before by half; change under a second | S
+V01 | G2 V01 no record before the first run, carry-overs | as in the brief | U:V01
+V02 | G2 V02 near, touch, equality, first close above, no doubles | one event for each base | U:V02
+V03 | G2 V03 edges, 221 and 222 candles, 7 and 8 checks, corrections | membership never depends on later facts | U:V03
+V04 | G2 V04 volume 139, 140, 141, 1.3999, missing | below, on, above | U:V04
+V05 | G2 V05 returns, failure kept beside a gain | +2.94, -2.94, +7.84 | U:V05
+V06 | G2 V06 60.0% of 20, day 19 still waiting | as in the brief | U:V06
+V07 | G2 V07 40% | as in the brief | U:V07
+V08 | G2 V08 splits, stopped job, two writers, retry | first values stay | U:V08,U:two runs at once,U:a run that is killed
+V09 | G2 V09 day by day equals one go | unchanged | U:V09
+V10 | G2 V10 scanner to stock to record to chart and Back, on the original VCP pages | context holds, phone and desktop | X PASS tools/e2e/v4-vcp.cjs part V10 run on this build with the replay record of the V4 audit: 28 checks, 0 failed (docs/audit-pct/vcp-journey.md). Not repeated by this command, it needs that private replay
+G31 | G3 appendix rows, one by one | cause and treatment for every row | X PASS docs/audit-preipo/exceptions-31dec.csv, written for the change this one builds on
+G32 | G3.5 right to show the source's prices in public | written permission | X BLOCKED No agreement was found. docs/audit-preipo/DATA-RIGHTS.md. The new page also keeps daily candles in public files
+H1 | First run of the price record on the real server | data/paths written, results appear | X NOT_RUN Needs a release and one 3:45 PM refresh
+H2 | A finished 20-day result on real signals | first on 13 Jan 2027 | X BLOCKED Time has not passed
+H3 | Walkthrough by new users | outside people | X NOT_RUN Only my own walkthrough was done
+H4 | Type check and lint | clean | X N/A The project has neither; every script is parsed by npm run verify

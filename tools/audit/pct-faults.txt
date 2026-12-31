@@ -1,0 +1,18 @@
+# A wrong rule must be noticed. file | what is put in on a copy | find | replace
+engine | touching the level exactly no longer counts | export const ge = (a, b) => a >= b - Math.abs(b) * EPS - 1e-12 | export const ge = (a, b) => a > b + Math.abs(b) * EPS
+engine | the signal day's own range counts | for (let k = 1; k <= upto; k++) { const b = path.bar(r.i + k); if (!good(b)) { gap | for (let k = 0; k <= upto; k++) { const b = path.bar(r.i + k); if (!good(b)) { gap
+engine | early touches enter the rate before the window is over | else if (!over) { out.st = 'W' | else if (!over && !out.first) { out.st = 'W'
+engine | an unclear order is counted as a target | e = a && z ? 'U' | e = a && z ? 'T'
+engine | the opening price is not looked at first | if (hit(o, true, L.target)) e = 'T'; else if (!ignore && hit(o, false, L.stop)) e = 'S'; | if (false) e = 'T';
+engine | neither is left out of the rate | c.elig = c.T + c.S + c.N; | c.elig = c.T + c.S;
+engine | a missing day is skipped | if (!good(b)) { gap = path.day(r.i + k); break; } | if (!good(b)) continue;
+engine | a flat close counts as right | (Math.abs(v) <= EPS ? 0 : v > 0 ? 1 : -1) | (v >= 0 ? 1 : -1)
+engine | bearish moves use the bullish side | fav: Math.max(0, up ? hi / R - 1 : 1 - lo / R) | fav: Math.max(0, hi / R - 1)
+engine | a rate is shown for 19 signals | METHOD = 'wf-pct-1.0.0', MIN = 20 | METHOD = 'wf-pct-1.0.0', MIN = 19
+engine | more than 20% includes exactly 20% | strict ? gt(m.fav | strict ? ge(m.fav
+sim | levels are counted from the signal close | T = up(E * (1 + t / 100)) | T = up(r.R * (1 + t / 100))
+sim | costs are taken twice | (E * (1 + k)) - 1 | (E * (1 + k) * (1 + k)) - 1
+sim | a gap through the stop is sold at the stop | return end('S', b[0], j, true); } | return end('S', S, j, true); }
+model | faulty monthly input is let in silently | rows: z.q ? f.filter((x) => !x.bad) : f | rows: f
+model | re-counts are mixed into new signals | (!z.o \|\| x.origin === z.o) | true
+paths | a corrected close is not written down | out.revised++; | 
