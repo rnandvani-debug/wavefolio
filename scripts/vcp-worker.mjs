@@ -4,6 +4,7 @@
    on the live site but cannot be read back, because publishing without it would lose it (the same rule as the two older signal logs).
    Files: public/data/vcp/{record.json (what the pages read), state.json (what the next run needs), journal.json, status.json} and public/data/signal-facts/. No other file is written.
    Dry run:  node scripts/vcp-worker.mjs --bars FILE --universe FILE --prev DIR --out DIR   (never contacts the site) */
+import '../netlify/shared/site-login.mjs';
 import fs from 'node:fs/promises'; import fss from 'node:fs'; import path from 'node:path'; import readline from 'node:readline'; import crypto from 'node:crypto'; import { fileURLToPath } from 'node:url';
 import { run, guard, dayOf, RULES } from './vcp-record.mjs'; import { capture, recover, FACT_RULES } from './signal-facts.mjs'; import { barsFile } from './bars-out.mjs';
 await import('../public/vcp.js'); await import('../public/calendar.js'); await import('../public/switches.js');

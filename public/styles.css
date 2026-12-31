@@ -1104,4 +1104,5 @@ main:has(.tp-table), main:has(.vc-table), main:has(.em-table), main:has(.idx-tab
 .tablewrap.stk td .sym + .nm{display:block !important;margin:2px 0 0;font-weight:400;overflow-wrap:anywhere}
 .align:has(.al-why){flex-wrap:wrap}
 .sc-say{color:var(--text);margin:2px 0}.pg-k{margin:4px 0 0;color:var(--muted)}
-.p3-qual{border-left:3px solid var(--accent);padding:2px 0 2px 14px;margin:14px 0}.p3-qual p{margin:4px 0}.p3-qual .p3-n{min-width:0;padding:0 9px;margin:0 -9px}.p3-qual .p3-sec{border:0}.p3-qual .p3-sec>summary{padding:8px 0}.p3-qual .btn{margin-left:6px}.p3-cards .c small{margin-left:0}#p3-basis[hidden]{display:none}#p3-lw td small{white-space:normal}
+.p3-qual{border-left:3px solid var(--accent);padding:2px 0 2px 14px;margin:14px 0}.p3-qual p{margin:4px 0}.p3-qual .p3-n{min-width:0;padding:0 10px;margin:0 -10px}.p3-qual .p3-sec{border:0}.p3-qual .p3-sec>summary{padding:8px 0}.p3-qual .btn{margin-left:6px}.p3-cards .c small{margin-left:0}#p3-basis[hidden]{display:none}#p3-lw td small{white-space:normal}
+.p3-bar button{container-type:inline-size;min-width:28px}@container (max-width:70px){.p3-w{display:none}}

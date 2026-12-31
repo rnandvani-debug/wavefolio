@@ -1,6 +1,7 @@
 // Builds public/data/universe.json: every NSE equity (series EQ/BE) with PE > 0, plus key fundamentals.
 // Runs as the Netlify build command, or locally: `node scripts/build-universe.mjs`.
 // Env: UNIVERSE_LIMIT (test with a few symbols), UNIVERSE_BUDGET_MIN (stop early, keep old values; default 11).
+import '../netlify/shared/site-login.mjs';
 import fs from 'node:fs/promises';
 import { getFundamentals, getChart, scorecard, getProfile } from '../netlify/shared/yahoo.mjs';
 import { openLedger, updateStock, closeLedger, flagLevels } from './signals.mjs';

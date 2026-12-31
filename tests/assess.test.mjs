@@ -68,3 +68,7 @@ test('the parts of a paper book add up to the paisa as printed, on the figures o
   assert.notEqual(Math.round(all[2].held * 100) + Math.round(all[2].cash * 100), Math.round(all[2].nav * 100), 'rounding every part on its own loses a paisa here');
   assert.equal(paise({ ...all[0], cash: all[0].cash + 1 }, cap).ok, false, 'a real gap is still reported');
 });
+test('an exact touch that only decimal noise had hidden says so', () => {
+  const r = { s: 'X', d: '2026-12-14', k: 'DEV', sd: 1, tf: 'D', p: 10, t1: 11, inv: 9, n: 2, ld: '2026-12-16', rl: 0.1, o: 'T', od: '2026-12-16', e: '3.5' }, ctx = { asOf: '2026-12-16', u: { s: 'X', p: 11, d: '2026-12-16' }, coarse: new Set(), days: ['2026-12-14', '2026-12-15', '2026-12-16'] };
+  assert.equal(assess({ ...r, tt: 1 }, false, ctx).why.includes('touch'), true); assert.equal(assess(r, false, ctx).why.includes('touch'), false); assert.equal(assess({ ...r, tt: 1 }, false, ctx).o, 'T');
+});
