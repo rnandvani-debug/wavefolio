@@ -1,0 +1,8 @@
+/* A dated copy of the valuations and of the screen definitions, for later testing. Off unless the switch valueEvidence is true AND storing is allowed in config/data-rights.json.
+   A day on file is final. It records facts only: no trade, no signal, nobody's private filters. */
+import fs from 'node:fs'; import path from 'node:path';
+import { build, POLICY, VERSION } from '../public/value/engine.mjs'; import { SCREENS } from '../public/value/screens.mjs'; import { allowed } from './members.mjs';
+export const COLS = ['id', 'state', 'pe', 'usual3', 'usual5', 'usual10', 'peerMedian', 'peerCount', 'below52wHigh', 'highFlag', 'earningsTrend', 'earningsTo', 'cashFlowSign', 'priceDate'];
+export function record({ universe, history, sets, on, rights, dir, at }) { if (on !== true) return { saved: false, why: 'switched off' }; if (!allowed(rights, 'valuation', 'store')) return { saved: false, why: rights.valuation.needs }; const M = build(universe, history), f = path.join(dir, M.cut + '.json'); if (fs.existsSync(f)) return { saved: false, why: 'this day is already on file' };
+  const rows = [...M.by.values()].map((v) => [v.id, v.st, v.pe, ...POLICY.years.map((y) => (v.h[y] ? v.h[y].med : null)), v.peer.med, v.peer.n, v.high.below, v.high.flag, v.trend, v.r.pas || null, v.cfo, v.r.d || null]); fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(f, JSON.stringify({ v: 1, observed: M.cut, publishedAt: at, listBuilt: universe.built || null, method: VERSION, policy: POLICY, screens: SCREENS, membership: Object.fromEntries(Object.entries(sets || {}).filter(([, s]) => s.eff).map(([k, s]) => [k, [s.eff, s.rev, s.st]])), cols: COLS, rows })); return { saved: true, n: rows.length }; }

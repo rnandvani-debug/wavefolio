@@ -22,7 +22,10 @@
     // Percentage-based Performance (public/pct/, 31 Dec 2026). pctPerf: the new five-part Performance page. false: the pages before it come back exactly as they were, and nothing of it is loaded.
     // pctPaths: each full refresh adds the day's settled candle of every stock to data/paths/, which those results are counted from. It changes no other file.
     // 'hold' instead of true: the published record is carried forward and nothing is added. false: the record would be missing from the next version of the site.
-    pctPerf: true, pctPaths: true };
+    pctPerf: true, pctPaths: true,
+    // Value Radar and the stocks of every index (public/value/, 31 Dec 2026). false: no page, link, tab or panel of it is loaded and every page is as before. It changes no score, rank, signal or record.
+    // valueEvidence: also saves a dated copy of the valuations each day. It stays off until storing is allowed in config/data-rights.json.
+    valueRadar: true, valueEvidence: false };
   // For review only, on a local copy or a deploy preview: ?vcp=1 shows the VCP results in that tab, ?vcp=0 hides them. The public site ignores it.
   root.WFVcpOn = function () {
     var on = root.WFSwitch.vcpResults === true, l = root.location; if (!l || !/^(localhost|127\.0\.0\.1|deploy-preview-\d+--[a-z0-9-]+\.netlify\.app)$/.test(l.hostname)) return on;

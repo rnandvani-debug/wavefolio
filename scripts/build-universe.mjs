@@ -15,6 +15,7 @@ await import('../public/calendar.js'); await import('../public/basket.js'); awai
 await import('../public/ema.js'); // attaches globalThis.EMAR (EMA radar)
 import { openEmaLedger, updateEma, closeEmaLedger } from './ema-signals.mjs';
 import { barsOut } from './bars-out.mjs';
+import { valueFields } from './value-fields.mjs';
 const EM = globalThis.EMAR, EMROWS = {};
 let REGIME = null; // Nifty 50 against its 200-day EMA on the data date: U = above a rising average, D = below a falling one, M = mixed
 let IXB = null; // Nifty 50 daily candles, to compare each base's depth with the market's fall
@@ -151,6 +152,8 @@ async function one({ s, n, i }) {
     const f = await getFundamentals(s, ch.price);
     const row = { s, n, p: r2(ch.price), pe: r2(f.pe), mc: f.marketCap ? Math.round(f.marketCap / 1e7) : null, roe: r4(f.roe), roce: r4(f.roce),
       de: r2(f.debtToEquity), pb: r2(f.pb), sg: r4(f.salesCagr3), pg: r4(f.profitCagr3), h52: r2(ch.high52), l52: r2(ch.low52), fin: f.isFinancial ? 1 : 0 };
+    // Value Radar inputs, from what was fetched above: security ID, unrounded earnings per share, operating cash flow, and the highest intraday price of the last 52 weeks (split-adjusted candles)
+    if ((globalThis.WFSwitch || {}).valueRadar) Object.assign(row, valueFields(ch, f, i));
     const sc = scorecard(f); row.q = sc.total; row.qg = sc.grade[0];
     // profitability: sign and trajectory from the provider's statements (public/profit.js); null fields mean unknown, never a loss
     try { const pc = PF.classify(PF.fromFund(f, new Date().toISOString().slice(0, 10))); row.pfc = pc.cat; row.pfb = pc.badges; row.plr = r2(pc.lossReductionPct); row.pch = r2(pc.profitChangePct); row.pqi = pc.qCompared ? pc.qImproved + '/' + pc.qCompared : null; row.pas = pc.curAsOf || null; row.pbs = /eight discrete/.test(pc.basis || '') ? 'Q8' : pc.basis ? 'FY' : null; } catch (e) { row.pfc = null; console.warn('profitability not classified for', s, e.message); }
@@ -383,6 +386,12 @@ const L = FAST && ledgerRaw ? ledgerRaw : closeLedger(ledger, dates.length ? dat
 if ((globalThis.WFSwitch || {}).pctPaths) { const { publish, FIRST } = await import('./price-paths.mjs'), Cal = globalThis.WFCal;
   try { await publish({ mode: globalThis.WFSwitch.pctPaths, full: !FAST, url: process.env.URL, dir: new URL('../public/data/paths/', import.meta.url), sessions: latestD ? [...(Cal.isSession(FIRST) ? [FIRST] : []), ...Cal.between(FIRST, latestD)] : [], symbols: stocks.map((x) => x.s), barsOf: (s) => FWDBARS.get(s) || null, at: new Date().toISOString() }); }
   catch (e) { console.error('The published price record could not be read (' + e.message + '). Stopping so it is not lost; the last published copy stays live.'); process.exit(1); } }
+// index lists and valuation history for Value Radar: only what config/data-rights.json allows; without a permission the files say what is missing. A fault here never stops the build
+if ((globalThis.WFSwitch || {}).valueRadar) { try { const { publish } = await import('./members.mjs'), root = new URL('../', import.meta.url).pathname, rights = JSON.parse(await fs.readFile(root + 'config/data-rights.json', 'utf8')), out = root + 'public/data/value', today = new Date(Date.now() + 19800e3).toISOString().slice(0, 10);
+    console.log('Index lists:', JSON.stringify(publish({ store: root + 'licensed', out, rights, today })));
+    const src = root + 'licensed/earnings', has = await fs.stat(src).then(() => true, () => false); if (has) { const { run } = await import('./value-history.mjs'); const h = run({ folder: src, out, rights, asOf: today }); console.log('Valuation history:', JSON.stringify(h).slice(0, 300)); }
+    if (!FAST && globalThis.WFSwitch.valueEvidence === true) { const { record } = await import('./value-evidence.mjs'), rd = async (f) => fs.readFile(out + '/' + f, 'utf8').then(JSON.parse, () => null); console.log('Valuation evidence:', JSON.stringify(record({ universe, history: await rd('history.json'), sets: ((await rd('index.json')) || {}).sets, on: true, rights, dir: root + 'licensed/evidence', at: new Date().toISOString() }))); }
+  } catch (e) { console.error('Index lists not written (the build continues; the pages say that the lists are unavailable):', e.message); } }
 // blind review pack: prepared once from the ledger, then frozen. Rebuilding it on a longer ledger would give a window code to another
 // stock, and a reviewer's returned sheet would no longer match the answer key. Preparing it is not a review.
 { const ROUT = new URL('../public/data/review-pack.json', import.meta.url); const { buildReviewPack, packFrozen } = await import('./review-pack.mjs');

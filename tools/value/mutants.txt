@@ -1,0 +1,18 @@
+# name ||| file ||| from ||| to
+a loss counts as a P/E ||| engine.mjs ||| if (eps <= 0) return ||| if (eps < -1e9) return
+a missing P/E sorts as cheap ||| engine.mjs ||| if (eps == null) return LOSS ||| if (eps == null) return false ? 0 : LOSS.length ? { ...out, pe: 1, st: 'ok' } : LOSS
+stale prices stay in ||| engine.mjs ||| > POLICY.priceStaleDays) { ||| > 999) {
+stale earnings stay in ||| engine.mjs ||| > POLICY.earningsStaleMonths) { ||| > 999) {
+the company counts among its own peers ||| engine.mjs ||| n = g.length - (i >= 0 ? 1 : 0) ||| n = g.length
+four peers are enough ||| engine.mjs ||| minPeers: 5 ||| minPeers: 4
+discount is turned round ||| engine.mjs ||| 100 * (1 - now / ref) ||| 100 * (now / ref - 1)
+rise uses the wrong base ||| engine.mjs ||| high / close - 1 ||| 1 - close / high
+an impossible high is used ||| engine.mjs ||| if (hi < r.p) return ||| if (hi < 0) return
+quality takes any discount ||| screens.mjs ||| du: { op: 'ge', a: 20 } ||| du: { op: 'ge', a: 0 }
+banks get industrial rules ||| screens.mjs ||| ty: { vals: ['0'] }, ||| 
+unmatched members vanish ||| engine.mjs ||| out.unmatched.push(m.isin); } out.list.push({ v, m }); ||| out.unmatched.push(m.isin); } if (!v.out) out.list.push({ v, m });
+any and every are swapped ||| engine.mjs ||| const every = mode === 'every' ||| const every = mode !== 'every'
+duplicates are counted twice ||| engine.mjs ||| if (out.has(id)) { dup.push(id); continue; } ||| if (out.has(id)) { dup.push(id); r.isin = null; out.set('NSE:' + r.s, { id: 'NSE:' + r.s, s: r.s, n: r.n, r, ...peOf(r, cut) }); continue; }
+ten-year window reads five ||| engine.mjs ||| years: [3, 5, 10] ||| years: [3, 5, 5]
+even peer groups take the lower middle ||| engine.mjs ||| (at(n / 2 - 1) + at(n / 2)) / 2 ||| at(n / 2 - 1)
+risks miss declining earnings ||| engine.mjs ||| [['fall', 'Earnings declining'], ||| [

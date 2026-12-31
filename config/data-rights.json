@@ -1,0 +1,11 @@
+{
+  "about": "What each source may be used for on the public site. An entry counts as allowed only when the flag is true AND a written permission is named in reference. Terms read on 31 Dec 2026.",
+  "nse": { "what": "Nifty index constituent lists and weights", "provider": "NSE Indices", "terms": "https://www.niftyindices.com/terms-of-use", "read": "2026-12-31", "display": false, "store": false, "csv": false, "reference": null,
+    "needs": "Written permission or a data licence from NSE Indices to show, store and export index constituents. Its terms allow personal use only and do not allow copying, republishing or automated collection." },
+  "bse": { "what": "BSE Sensex constituent list and weights", "provider": "BSE Index Services", "terms": "https://www.asiaindex.co.in/legal_disclaimers", "read": "2026-12-31", "display": false, "store": false, "csv": false, "reference": null,
+    "needs": "Written permission from BSE Index Services to show and store index constituents. Its terms do not allow redistribution or storage in a database without it." },
+  "earnings": { "what": "Dated trailing diluted earnings per share, with the day each result was published", "provider": "Not chosen", "terms": null, "read": null, "display": false, "store": false, "csv": false, "reference": null,
+    "needs": "A licensed file with trailing 12-month diluted earnings per share, period end, publication date and time, restatements, and splits, bonuses and mergers, for at least five years." },
+  "valuation": { "what": "Saving a dated copy of the valuations each day, and downloading a list as a file", "provider": "Yahoo Finance figures", "terms": "https://help.yahoo.com/kb/account/SLN2310.html", "read": "2026-12-31", "display": true, "store": false, "csv": false, "reference": null, "same": "Shown on the existing pages before this feature; public display itself is still an open question, see docs/audit-preipo/DATA-RIGHTS.md",
+    "needs": "Written permission to store and redistribute figures derived from this feed." }
+}

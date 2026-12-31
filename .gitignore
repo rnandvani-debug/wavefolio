@@ -2,3 +2,4 @@ node_modules
 .netlify
 verification-report.json
 public/data/structure
+public/data/value
