@@ -2,6 +2,7 @@
 // 1. VCP record: at 4:30 and 5:15 only, if the record does not cover the latest session, the full refresh is asked for once more (the same call as the daily one). At most two a day.
 // 2. Chart structure: a quick build that scans chart structure only. The word in the body tells the build so (Netlify passes it on as INCOMING_HOOK_BODY).
 // Each part is off when its own switch in public/switches.js is off or on hold.
+import '../shared/site-login.mjs';
 import '../../public/switches.js';
 import '../../public/calendar.js';
 

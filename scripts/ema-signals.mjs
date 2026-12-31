@@ -27,11 +27,13 @@ export function updateEma(ctx, E, s, row, em, bars, ctx2) {
   const { L, by } = ctx; if (!row || !row.d || !bars || !bars.length) return;
   const recs = by.get(s) || [], cur = L.cur[s] || (L.cur[s] = {});
   const conf = E.confluence(em);
-  for (const tf of E.TFS) em[tf].forEach((x, pi) => {
+  // monthly setups written while months were still weekly candles are marked like the wave signals of that time (MONTHLY_FIX_DATE in signals.mjs); nothing else of them changes
+  if (ctx2.coarseMonthly) for (const r of recs) if (r.tf === 'M' && !r.mq && r.d <= '2026-12-22') r.mq = 1;
+  for (const tf of E.TFS) if (!(ctx2.hold && tf === '1mo')) em[tf].forEach((x, pi) => { // unverified months: the monthly states of the last good run are kept and nothing new is written
     const key = TFK[tf] + E.PERIODS[pi], st = x.ok ? x.st : 'INS', was = cur[key];
     cur[key] = st;
     const side = E.EVENTS[st];
-    if (!side || was === st || was === undefined) return; // only a CHANGE into an event state is a new setup; the first sighting of a stock sets the baseline
+    if (!side || was === st || was === undefined || was === 'INS') return; // only a CHANGE into an event state is a new setup; the first sighting of a stock sets the baseline, and so does its return after a refresh without enough history (INS): from unknown to known is not a change
     if (recs.some((r) => r.tf === TFK[tf] && r.n === x.n && !r.o && !r.f && (r.sd === side || r.d === row.d))) return; // one open setup per average and direction
     const p = bars.at(-1).c, inv = side === 1 ? x.ema - x.atr : x.ema + x.atr;
     if (!(side === 1 ? inv < p : inv > p)) return; // price already beyond the invalidation level: no setup
@@ -46,10 +48,11 @@ export function updateEma(ctx, E, s, row, em, bars, ctx2) {
     if (rec.f) continue;
     let idx = -1;
     for (let i = bars.length - 1; i >= 0; i--) { const d = istDay(bars[i].t); if (d === rec.d) { idx = i; break; } if (d < rec.d) break; }
-    if (idx < 0) continue;
+    if (idx < 0) { if (rec.nx == null && istDay(bars.at(-1).t) > rec.d) rec.nx = istDay(bars.at(-1).t); continue; } // nx = first refresh on which the source no longer sent the signal day
+    delete rec.nx;
     const p0 = bars[idx].c; if (rec.p != null && rec.p !== r2(p0) && rec.p1 == null) rec.p1 = rec.p; rec.p = r2(p0); // p1 = the close first recorded, kept when the source later corrects or adjusts it
     for (const h of E_HORIZONS) if (bars[idx + h]) rec['r' + h] = r4(rec.sd * (bars[idx + h].c / p0 - 1));
-    rec.nb = bars.length - 1 - idx; rec.rl = r4(rec.sd * (bars.at(-1).c / p0 - 1));
+    rec.nb = bars.length - 1 - idx; rec.ld = istDay(bars.at(-1).t); rec.lc = +bars.at(-1).c.toPrecision(7); rec.rl = r4(rec.sd * (bars.at(-1).c / p0 - 1));
     // worst move against the setup so far (drawdown), from daily lows / highs
     let worst = 0; for (let i = idx + 1; i < bars.length; i++) { const a = rec.sd === 1 ? bars[i].l / p0 - 1 : 1 - bars[i].h / p0; if (a < worst) worst = a; } rec.dd = r4(worst);
     if (!rec.o) {

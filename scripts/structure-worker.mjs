@@ -5,6 +5,7 @@
    STRUCTURE_SCAN=preview    : scans on deploy previews only, for review.
    Each run starts from the last good copy, does only what is not yet done for the latest session, and stops at its time budget; the next run carries on.
    Files (own folder, nothing else is touched): data/structure/{manifest.json, radar.json, s/NN.json.gz, ledger/YYYY-MM.json.gz}. The manifest is written last. */
+import '../netlify/shared/site-login.mjs';
 import fs from 'node:fs/promises'; import fss from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import zlib from 'node:zlib';
 import { Worker, isMainThread, parentPort } from 'node:worker_threads'; import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.resolve(HERE, '..');

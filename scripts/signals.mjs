@@ -7,6 +7,7 @@ export const HORIZONS = [1, 5, 21]; // trading days: 1 day, 1 week, 1 month
 const FINAL_AFTER = 63; // stop updating a signal about three months after it was logged
 
 const r2 = (v) => (v == null || !isFinite(v) ? null : Math.round(v * 100) / 100);
+const TICK = 1e-6, r6 = (v) => (v == null || !isFinite(v) ? null : +v.toPrecision(7));
 const r4 = (v) => (v == null || !isFinite(v) ? null : Math.round(v * 10000) / 10000);
 const istDay = (t) => new Date(t + 19800e3).toISOString().slice(0, 10);
 
@@ -91,15 +92,18 @@ export function updateStock(ctx, s, row, bars, info) {
   const code = row.v.c, prev = L.cur[s], recs = by.get(s) || [];
   { const nf = flagMonthly(recs, info); if (nf && ctx.chg) ctx.chg.flagged += nf; }
   { const nl = flagLevels(recs); if (nl && ctx.chg) ctx.chg.levelFlagged = (ctx.chg.levelFlagged || 0) + nl; }
+  // The monthly history could not be verified on this run: the verdict may have changed only because an input is missing. Nothing new is written and
+  // the last known state is kept; signals already in the log are still followed on daily prices below.
+  const hold = !!(info && info.hold);
   // same verdict, but its levels were broken: the old count is dead, so close it and log the fresh count with its new levels
   const live = recs.filter((r) => !r.x).at(-1);
-  if (code === prev && TRACK[code] && live && live.o === 'I' && live.od < row.d) {
+  if (!hold && code === prev && TRACK[code] && live && live.o === 'I' && live.od < row.d) {
     live.x = row.d;
     const rec = { s, k: code, sd: TRACK[code], d: row.d, p: r2(bars.at(-1).c), ...levels(row, TRACK[code]), rc: 1, mc: row.mc ?? null, adv: row.adv ?? null, ...snapshot(row) };
     pivots(rec, info);
     push(ctx, recs, rec); by.set(s, recs);
   }
-  if (code !== prev) {
+  if (!hold && code !== prev) {
     const open = recs.filter((r) => !r.x).at(-1);
     if (open && TRACK[prev] && open.d !== row.d) { open.x = row.d; if (ctx.chg) ctx.chg.closed++; } // the verdict moved on: note when
     if (TRACK[code]) {
@@ -117,8 +121,8 @@ export function updateStock(ctx, s, row, bars, info) {
     if (rec.f) continue;
     let idx = -1;
     for (let i = bars.length - 1; i >= 0; i--) { const d = istDay(bars[i].t); if (d === rec.d) { idx = i; break; } if (d < rec.d) break; }
-    if (idx < 0) continue;
-    const p0 = bars[idx].c;
+    if (idx < 0) { if (rec.nx == null && istDay(bars.at(-1).t) > rec.d) rec.nx = istDay(bars.at(-1).t); continue; } // nx = first refresh on which the source no longer sent the signal day
+    delete rec.nx; const p0 = bars[idx].c;
     // The entry price is re-read from the candle of the signal date. Two different things can make it differ from what was logged:
     // (1) a split or bonus: the provider rebases the whole history, so the signal's levels are rebased by the same factor
     //     (otherwise a rebased price would instantly "hit" an un-rebased level); (2) a late correction of that day's close.
@@ -134,12 +138,14 @@ export function updateStock(ctx, s, row, bars, info) {
     }
     rec.p = r2(p0);
     for (const h of HORIZONS) if (bars[idx + h]) rec['r' + h] = r4(rec.sd * (bars[idx + h].c / p0 - 1));
-    rec.n = bars.length - 1 - idx; rec.ld = istDay(bars.at(-1).t); rec.rl = r4(rec.sd * (bars.at(-1).c / p0 - 1));
+    rec.n = bars.length - 1 - idx; rec.ld = istDay(bars.at(-1).t); rec.lc = r6(bars.at(-1).c); rec.rl = r4(rec.sd * (bars.at(-1).c / p0 - 1)); // ld and lc = the date and close this return was worked out from
     if (!rec.o && !rec.lq && rec.inv != null && rec.t1 != null) {
       for (let i = idx + 1; i < bars.length; i++) {
-        const hitInv = rec.sd === 1 ? bars[i].l <= rec.inv : bars[i].h >= rec.inv;
-        const hitT1 = rec.sd === 1 ? bars[i].h >= rec.t1 : bars[i].l <= rec.t1;
-        if (hitInv || hitT1) { rec.o = hitInv ? 'I' : 'T'; rec.od = istDay(bars[i].t); break; } // both on one day counts as invalidated
+        // touching a level counts, as it always has. The provider's prices carry binary noise (0.40000001 for 0.40), so a price within a millionth of the level is that level
+        const hitInv = rec.sd === 1 ? bars[i].l <= rec.inv * (1 + TICK) : bars[i].h >= rec.inv * (1 - TICK);
+        const hitT1 = rec.sd === 1 ? bars[i].h >= rec.t1 * (1 - TICK) : bars[i].l <= rec.t1 * (1 + TICK);
+        if (hitInv || hitT1) { const lv = hitInv ? rec.inv : rec.t1, down = (rec.sd === 1) === hitInv; if (down ? bars[i].l > lv : bars[i].h < lv) rec.tt = 1; // tt = an exact touch that only the noise had hidden
+          rec.o = hitInv ? 'I' : 'T'; rec.od = istDay(bars[i].t); break; } // both on one day counts as invalidated
       }
     }
     if (rec.n >= FINAL_AFTER) rec.f = 1;
