@@ -1187,7 +1187,7 @@
         <li><b>Which chart drives it:</b> the confirmed chart if there is one, otherwise the first of daily, weekly and monthly that points the same way and has usable levels. An unconfirmed daily count is therefore often the one graded.</li>
         <li><b>Bearish setups</b> have no fundamentals part. Their five parts add to at most 80 of 85 and are rescaled, so the highest bearish score is 94. A bearish structure is one that has not been confirmed as finished, which is why most of them are graded Low.</li>
         <li><b>Ties</b> are broken by reward to risk before costs, then fundamentals, then market cap, then name. Confidence is not used to break a tie.</li>
-        <li>None of this is a chance of success. How each grade has done so far is on the <a href="#/performance">Performance</a> page under Signal analysis.</li></ul></details>
+        <li>None of this is a chance of success. How each grade has done so far is on the <a href="#/performance?tab=accuracy">Performance</a> page, in the original studies.</li></ul></details>
       <details class="note" open><summary><b>How the score is built, and what it is not</b></summary>
         <div class="tablewrap flat" style="margin-top:8px"><table class="scr coh"><thead><tr><th>Part</th><th class="n">Points</th><th>How it is given</th></tr></thead><tbody>
           <tr><td>Research status</td><td class="n">25</td><td>Confirmed bullish structure 25, bearish structure 20, bullish setup developing 12</td></tr>
@@ -1611,9 +1611,11 @@
       <p class="dim small" style="margin:10px 0 0">Replay redraws the chart using only candles up to the signal date, with today’s engine version. It shows what the data looked like then; it cannot restore an older engine’s exact count.</p>`;
     $$('#sperf [data-replay]').forEach((b) => b.addEventListener('click', () => startReplay(sym, A, b.dataset.replay)));
     try { fitTables(); } catch { /* layout helper */ }
+    if (pctOn()) pctStock(sym, el, j);
     if (vcpOn()) vcpHistory(sym, el);
     stockExits(sym, el);
   }
+  async function pctStock(sym, el, j) { const box = document.createElement('div'); box.className = 'pq pq-stk'; el.prepend(box); const P = await pctLoad(); if (!P || !box.isConnected) return; const C = await pctParts(P, j.sig || [], (j.ema && j.ema.sig) || []); if (box.isConnected) await P[0].stockBlock(box, sym, C); }
   async function vcpHistory(sym, el) { const box = document.createElement('div'); el.appendChild(box); const M = await vcpResults(); if (!M) return; const { rec } = await M.load(getJson); if (!box.isConnected) return; box.className = 'v4-stk'; box.innerHTML = M.stockBlock(rec, sym, esc).replace('<h3>VCP results for this stock</h3>', '<h4 style="margin-top:16px">VCP setups and breakouts</h4>'); }
   // the simulated exits of this stock's own logged signals, from the published comparison (same trades, same formulas); a custom stop runs here on the same candles
   async function stockExits(sym, el) {
@@ -2785,6 +2787,12 @@
 
   // size and traded value kept beside the signal logs (scripts/signal-facts.mjs); absent = nothing kept yet
   let factsP = null; const sigFacts = () => (factsP = factsP || (async () => { const X = await getJson('data/signal-facts/index.json'); if (!X || !X.rules) return null; const M = await Promise.all((X.months || []).map((m) => getJson(`data/signal-facts/${m}.json`))), all = Object.assign({}, ...M.filter(Boolean)); return (ema, r) => all[ema ? `ema|${r.s}|${r.d}|${r.tf}${r.n}|${r.k}` : `nw|${r.s}|${r.d}|${r.k}`] || null; })());
+  // ---------- Performance by the reader's own percentages (public/pct/). Switched off, none of it is loaded and the pages below are exactly as they were.
+  const pctOn = () => !!((window.WFSwitch || {}).pctPerf && clearOn()); let pctMod = null, pctDb = null;
+  const pctLoad = () => (pctMod = pctMod || (async () => { if (!document.getElementById('pctcss')) { const l = document.createElement('link'); l.id = 'pctcss'; l.rel = 'stylesheet'; l.href = 'pct/pct.css'; const done = new Promise((r) => { l.onload = l.onerror = r; }); document.head.appendChild(l); await done; } return Promise.all([import('./pct/page.mjs'), import('./pct/model.mjs')]); })().catch((e) => { console.warn('percentage results:', e); pctMod = null; return null; }));
+  async function pctParts(page, sig, ema) { const [V, facts, AS, db] = await Promise.all([vcpOn() ? vcpResults().then((m) => m && m.load(getJson)) : null, (window.WFSwitch || {}).signalFacts ? sigFacts() : null, second(), pctDb && pctDb.index ? pctDb : page[0].load({ getJson })]); pctDb = db;
+    return { rows: page[1].rowsOf({ nw: sig, ema, vcp: V && V.rec, assess: AS, uni: uniMap, facts, PK, EM }), db, pending: db.pending, store, esc, CF, EM, WFProfit: window.WFProfit, cal: window.WFCal, getJson, fit: () => { try { fitTables(); } catch { /* layout helper */ } } }; }
+  const lastSession = () => { const c = window.WFCal; if (!c || !c.prev) return null; const n = new Date(Date.now() + 19800000), d = n.toISOString().slice(0, 10), late = n.getUTCHours() * 60 + n.getUTCMinutes() >= 975; return c.isSession(d) && late ? d : c.prev(d); };
   async function perfPage() {
     app.innerHTML = '<div class="loading">Loading signal log…</div>'; const mine = pageNo;
     let L = null, lost = false;
@@ -2796,6 +2804,8 @@
       app.innerHTML = `<div class="about"><h1>Signal performance record</h1><div class="note warn"><b>No signals logged yet.</b> Tracking starts at the next 3:45 PM IST refresh. From then on every bullish and bearish setup is recorded with its date and closing price, and its returns after 1 day, 1 week and 1 month are filled in as the days pass.</div></div>`;
       return;
     }
+    const PCT = pctOn() ? await pctLoad() : null; if (mine !== pageNo) return;
+    if (PCT && PCT[0].wants(hashParts().q)) { await emaSigLoad(); const C = await pctParts(PCT, L.sig, emaSig.sig || []); if (mine !== pageNo) return; await PCT[0].mount({ ...C, app, q: hashParts().q, lastSession, isCurrent: () => mine === pageNo }); return; }
     const med = (a) => { if (!a.length) return null; const b = a.slice().sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
     const stat = (rows, key) => { const v = rows.map((r) => r[key]).filter(ok); const w = v.filter((x) => x > 0), l = v.filter((x) => x <= 0), sum = (a) => a.reduce((x, y) => x + y, 0);
       return { n: v.length, win: v.length ? w.length / v.length : null, avg: v.length ? sum(v) / v.length : null, med: med(v), aw: w.length ? sum(w) / w.length : null, al: l.length ? sum(l) / l.length : null, pf: l.length && sum(l) < 0 ? sum(w) / -sum(l) : null }; };
@@ -2985,6 +2995,7 @@
         <span class="dim small">The ranked Top 10, 25 and 50 lists are a different thing again: they are in the “Ranked portfolios” view and are never mixed into these counts.</span>`; }
     if (!P3) { perfCohorts(L); perfForward(); perfExit(); perfReview(); perfBooks(L); }
     else v3 = P3.mount({ app, L, E: emaSig.sig || [], perf, uniMap, universe, store, CF, EM, PK, esc, fmt, tag: toneBadge, getJson, fit: () => { try { fitTables(); } catch { /* layout helper */ } }, hash: () => hashParts().q, isCurrent: () => mine === pageNo, redraw: () => draw(), sessions: (a, b) => (window.WFCal && a && b ? window.WFCal.between(a, b).length : null), vcp: vcpM, vcpOn: vcpOn(), emaOk: !emaSig.lost, facts, assess: AS, lazy: { paper: () => perfForward(), coh: () => perfCohorts(L), exit: () => perfExit(), books: () => perfBooks(L), rev: () => perfReview() } });
+    if (PCT) PCT[0].frame(app, hashParts().q, { store, asOf: L.asOf, sim: async (box) => { box.innerHTML = '<div class="loading">Loading…</div>'; const [C, X] = await Promise.all([pctParts(PCT, L.sig, emaSig.sig || []), getJson('data/exit-books.json')]); if (box.isConnected) await PCT[0].simBox(box, { ...C, bench: X && X.benchmark && X.benchmark.price }); } });
     CF.bind($('#pf-tbar'), cfg); CF.bind($('#pf-chips'), cfg); CF.bind($('#pf-wrap'), cfg);
     $('#pf-jump').addEventListener('click', () => { if (v3) return v3.toLog(); if (perf.view !== 'all' && perf.view !== 'log') setView('log'); const hop = () => { const el = $('#pf-log'); if (el) el.scrollIntoView({ block: 'start', behavior: 'instant' }); }; hop(); setTimeout(hop, 300); const fb = $('#pf-fbtn'); if (fb) fb.focus({ preventScroll: true }); }); // instant: on a phone the log is many screens down and a smooth scroll stopped short of it
     $('#pf-origin').addEventListener('change', (e) => { perf.origin = e.target.value; perf.page = 0; draw(); });
