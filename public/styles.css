@@ -1078,7 +1078,7 @@ main:has(.tp-table), main:has(.vc-table), main:has(.em-table), main:has(.idx-tab
 .fno-p .lq,.em-p .lq{white-space:normal}.fno-p{min-width:0;max-width:62%}.v4-vc .fno-p{white-space:normal}
 #ab-idx a,#src-sum td a,[data-mt]{display:inline-block;padding:5px 0;min-height:26px}
 .phw{display:none}@media(max-width:640px){.phw{display:inline}.dkw{display:none}.p3-t .n b{white-space:nowrap}#p3-acc #p3-ret-t th:first-child{width:30%}#p3-acc #p3-ret-t th:nth-child(2){width:16%}#p3-acc #p3-ret-t th:nth-child(3){width:17%}#p3-acc #p3-ret-t th:nth-child(4){width:20%}}
-.p3-t td small{line-height:1.45}.p3-t td small .p3-n{display:inline;min-height:0;min-width:0;padding:4px 8px;margin:0 -8px;line-height:1.45}
+.p3-t td small{line-height:1.45}.p3-t td small .p3-n{display:inline;min-height:0;min-width:0;padding:4px 9px;margin:0 -9px;line-height:1.45}
 /* one line that never wraps, so that quotes arriving late move nothing, whatever the font */
 @media (min-width:1200px){.statusbar{flex-wrap:wrap}.statusbar #mkt{flex:1 1 100%;min-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
 .qs.q4{color:color-mix(in srgb,var(--buy) 68%,var(--text))}.qs.q2,.cf.cf-Medium,.vgrid .cf-Medium{color:color-mix(in srgb,var(--watch) 78%,var(--text))}

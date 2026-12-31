@@ -19,3 +19,9 @@ Files: `DATA-RIGHTS.md` (rights), `exceptions-31dec.csv` (the 45 rows of the bri
 1. `public/switches.js`: `assess: false`. Pages return to the original log only; tested page by page against the earlier release.
 2. Or revert the merge commit. The new ledger fields (`ld`, `lc`, `nx`, `tt`, `mq`) are additions that the earlier code ignores; no field was removed or renamed.
 3. The daily VCP job, its schedule and its record are not part of this change.
+
+## What stays different with the switch off
+Four corrections do not depend on the switch, because they fix wrong or missing words and no count of the log: the "leave out flagged signals" control counts the chosen group and not the whole log; returns are told apart as "pending" and "not available"; controls that are only for NeoWave are hidden for EMA; the reference price is named as such in tables and files (`Entry price` in the old NeoWave file is now `Reference price (close on the signal day, not a trade)`), and the stock page's record table has its missing column title.
+
+## Older suites
+`v5-select.cjs` runs against both views (`CHECKED=1` for the quality-checked one). `v3-perf.cjs` reads the original log, so run it on a copy with the switch off.
