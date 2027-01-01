@@ -1106,3 +1106,5 @@ main:has(.tp-table), main:has(.vc-table), main:has(.em-table), main:has(.idx-tab
 .sc-say{color:var(--text);margin:2px 0}.pg-k{margin:4px 0 0;color:var(--muted)}
 .p3-qual{border-left:3px solid var(--accent);padding:2px 0 2px 14px;margin:14px 0}.p3-qual p{margin:4px 0}.p3-qual .p3-n{min-width:0;padding:0 10px;margin:0 -10px}.p3-qual .p3-sec{border:0}.p3-qual .p3-sec>summary{padding:8px 0}.p3-qual .btn{margin-left:6px}.p3-cards .c small{margin-left:0}#p3-basis[hidden]{display:none}#p3-lw td small{white-space:normal}
 .p3-bar button{container-type:inline-size;min-width:28px}@container (max-width:70px){.p3-w{display:none}}
+/* the link from an index to its stocks, on pages that do not load Value Radar's own styles */
+.vl-ixv{display:inline-flex;align-items:center;min-height:44px;font-weight:600;text-decoration:underline;text-underline-offset:3px}

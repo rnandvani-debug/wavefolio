@@ -1,0 +1,165 @@
+# Official Nifty equity catalogue, read from niftyindices.com on 30 and 31 Dec 2026 (menu of the four equity families).
+# name | last part of the official address | constituents stated in the official name (blank when the name gives none)
+@Broad market|broad-based-indices
+Nifty 50|nifty--50|50
+Nifty Next 50|nifty-next-50|50
+Nifty 100|nifty-100|100
+Nifty Next 100|nifty-next-100|100
+Nifty 200|nifty-200|200
+Nifty Total Market|nifty-total-market|
+Nifty 500|nifty-500|500
+Nifty500 Multicap 50:25:25|nifty500-multicap-50-25-25-index|500
+Nifty500 LargeMidSmall Equal-Cap Weighted|nifty500-large-midsmall-equal-cap-weighted|500
+Nifty 1000|nifty-1000|1000
+Nifty Midcap 150|nifty-midcap-150|150
+Nifty Midcap 50|nifty-midcap-50|50
+Nifty Midcap Select|nifty-midcap-select-index|
+Nifty Midcap 100|nifty-midcap-100|100
+Nifty Smallcap 500|nifty-smallcap-500|500
+Nifty Smallcap 250|niftysmallcap250|250
+Nifty Smallcap 50|niftysmallcap50|50
+Nifty Smallcap 100|nifty-smallcap-100|100
+Nifty Microcap 250|nifty-microcap-250|250
+Nifty LargeMidcap 250|nifty-largemidcap-250|250
+Nifty MidSmallcap 400|nifty-midsmallcap-400|400
+Nifty MidSmallcap400 50:50|nifty-midsmallcap400-50-50|400
+Nifty India FPI 150|nifty-india-fpi-150|150
+@Sectoral|sectoral-indices
+Nifty Auto|nifty-auto|
+Nifty Bank|nifty-bank|
+Nifty Capital Goods|nifty-capital-goods|
+Nifty Cement|nifty-cement|
+Nifty Chemicals|nifty-chemicals|
+Nifty Commercial & Transport Services|nifty-commercial---transport-services|
+Nifty Construction|nifty-construction|
+Nifty Consumer Durables|nifty-consumer-durables-index|
+Nifty Consumer Services|nifty-consumer-services|
+Nifty Financial Services|nifty-financial-services|
+Nifty Financial Services 25/50|nifty-financial-services-25-50-index|
+Nifty Financial Services Ex Bank|nifty-financial--services-ex-bank|
+Nifty FMCG|nifty-fmcg|
+Nifty Healthcare|nifty-healthcare-index|
+Nifty Hospitals|nifty-hospitals|
+Nifty Housing Finance|nifty-housing-finance|
+Nifty Insurance|nifty-insurance|
+Nifty IT|nifty-it|
+Nifty Media|nifty-media|
+Nifty Metal|nifty-metal|
+Nifty NBFC|nifty-nbfc|
+Nifty Oil and Gas|nifty-oil-and-gas-index|
+Nifty Pharma|nifty-pharma|
+Nifty Power|nifty-power|
+Nifty Private Bank|nifty-private-bank|
+Nifty PSU Bank|nifty-psu-bank|
+Nifty Realty|nifty-realty|
+Nifty REITs & Realty|nifty-reits---realty|
+Nifty Retail|nifty-retail|
+Nifty Telecommunications|nifty-telecommunications|
+Nifty500 Healthcare|nifty500-healthcare|
+Nifty MidSmall Financial Services|nifty-midsmall--financial-services|
+Nifty MidSmall Healthcare|nifty-midsmallhealthcare|
+Nifty MidSmall IT & Telecom|nifty-midsmall--it-telecom|
+@Thematic|thematic-indices
+Nifty AI Catalysts|nifty-ai-catalysts|
+Nifty India Corporate Group Index - Aditya Birla Group|nifty-india-corporate-group-index---aditya-birla-group|
+Nifty Capital Markets|nifty-capital-markets|
+Nifty Commodities|nifty-commodities|
+Nifty Conglomerate 50|nifty-conglomerate-50|50
+Nifty Core Housing|nifty-core--housing|
+Nifty CPSE|nifty-cpse|
+Nifty Energy|nifty-energy|
+Nifty EV & New Age Automotive|nifty-ev-new--age-automotive|
+Nifty Housing|nifty--housing|
+Nifty100 ESG|nifty100-esg|
+Nifty100 Enhanced ESG|nifty-100-enhanced-esg|
+Nifty100 ESG Sector Leaders|nifty100-esg-sector-leaders|
+Nifty India Consumption|nifty-india-consumption|
+Nifty India Defence|nifty-india-defence|
+Nifty India Defence Equal Weight|nifty-india-defence-equal-weight|
+Nifty India Digital|nifty-india-digital|
+Nifty India Infrastructure & Logistics|nifty-india-infrastructure-logistics|
+Nifty India Internet|nifty-india-internet|
+Nifty India Manufacturing|nifty-india-manufacturing|
+Nifty India New Age Consumption|nifty-india-new--age-consumption|
+Nifty India Railways PSU|nifty-india-railways-psu|
+Nifty India Tourism|nifty-india-tourism|
+Nifty India Select 5 Corporate Groups (MAATR)|nifty-india-select--5-corporate-groups-(maatr)|
+Nifty Infrastructure|nifty-infrastructure|
+Nifty India Corporate Group Index - Mahindra Group|nifty-india-corporate-group-index---mahindra-group|
+Nifty IPO|nifty--ipo|
+Nifty Midcap Liquid 15|nifty-midcap-liquid-15|15
+Nifty MidSmall India Consumption|nifty-mid-small-india-consumption|
+Nifty MNC|nifty-mnc|
+Nifty Mobility|nifty--mobility|
+Nifty PSE|nifty-pse|
+Nifty REITs & InvITs|nifty-reits-invits|
+Nifty REITs & InvITs 90:10|nifty-reits---invits-90-10|
+Nifty Rural|nifty--rural|
+Nifty Non-Cyclical Consumer|nifty-non--cyclical-consumer|
+Nifty Services Sector|nifty-services-sector|
+Nifty Shariah 25|nifty-shariah25|25
+Nifty Small Finance Banks & Microfinance Institutions|nifty-small-finance-banks---microfinance-institutions|
+Nifty Sugar & Ethanol|nifty-sugar---ethanol|
+Nifty India Corporate Group Index - Tata Group|nifty-india-corporate-group-index---tata-group|
+Nifty India Corporate Group Index - Tata Group 25% Cap|nifty-india-corporate-group-index---tata-group-25-cap|
+Nifty Transportation & Logistics|nifty--transportation-logistics|
+Nifty100 Liquid 15|nifty-100-liquid-15|15
+Nifty50 Shariah|nifty50-shariah|
+Nifty500 Shariah|nifty500-shariah|
+Nifty500 Multicap India Manufacturing 50:30:20|nifty500-multicap-india-manufacturing-503020|
+Nifty500 Multicap Infrastructure 50:30:20|nifty500-multicap-infrastructure-503020|
+Nifty500 Ahimsa|nifty500-ahimsa|
+Nifty SME Emerge|nifty-sme-emerge|
+Nifty Waves|nifty-waves|
+@Strategy and factor|strategy-indices
+Nifty100 Equal Weight|nifty-100-equal-weight|100
+Nifty100 Low Volatility 30|nifty-100-low-volatility|30
+Nifty 50 Arbitrage|nifty-50-arbitrage||derived
+Nifty 50 Futures PR|nifty-50-futures-pr||derived
+Nifty 50 Futures TR|nifty-50-futures-tr||derived
+Nifty200 Momentum 30|nifty200-momentum-30|30
+Nifty200 Alpha 30|nifty200-alpha-30|30
+Nifty100 Alpha 30|nifty100-alpha30|30
+Nifty Alpha 50|nifty-alpha-50|50
+Nifty Alpha Low Volatility 30|nifty-alpha-low-volatility-30|30
+Nifty Alpha Quality Low Volatility 30|nifty-alpha-quality-low-volatility30|30
+Nifty Alpha Quality Value Low Volatility 30|nifty-alpha-quality-value-low-volatility30|30
+Nifty Dividend Opportunities 50|nifty-dividend-opportunities-50|50
+Nifty High Dividend Yield 15|nifty-high-dividend-yield-15|15
+Nifty Growth Sectors 15|nifty-growth-sectors-15|15
+Nifty High Beta 50|nifty-high-beta50|50
+Nifty Low Volatility 50|nifty-low-volatility50|50
+Nifty Top 10 Equal Weight|nifty-top-10-equal-weight|10
+Nifty Top 15 Equal Weight|nifty-top15-equal-weight|15
+Nifty Top 20 Equal Weight|nifty-top20-equal-weight|20
+Nifty100 Quality 30|nifty100-quality-30|30
+Nifty Midcap150 Momentum 50|nifty-midcap150-momentum-50|50
+Nifty500 Flexicap Quality 30|nifty500-flexicap-quality-30|30
+Nifty500 Growth 50|nifty500-growth-50|50
+Nifty500 Low Volatility 50|nifty500-low--volatility-50|50
+Nifty500 Momentum 50|nifty500--momentum--50|50
+Nifty500 Quality 50|nifty500--quality-50|50
+Nifty500 Multifactor MQVLv 50|nifty500-multifactor--mqvlv-50|50
+Nifty Midcap150 Quality 50|nifty-midcap150-quality-50|50
+Nifty Smallcap250 Quality 50|nifty-smallcap250-quality50|50
+Nifty Total Market Momentum Quality 50|nifty-total-market-momentum-quality-50|50
+Nifty500 Multicap Momentum Quality 50|nifty500-multicap-momentum-quality50|50
+Nifty MidSmallcap400 Momentum Quality 100|nifty-midsmallcap400-momentum-quality-100|100
+Nifty Smallcap250 Momentum Quality 100|nifty-smallcap250-momentum-quality-100|100
+Nifty Quality Low Volatility 30|nifty-quality-low-volatility30|30
+Nifty50 Dividend Points|nifty-50-dividend-points||derived
+Nifty50 Equal Weight|nifty50-equal-weight|50
+Nifty50 USD|nifty-50-usd||derived
+Nifty50 PR 1x Inverse|nifty-50-pr-1x-inverse||derived
+Nifty50 PR 2x Leverage|nifty-50-pr-2x-leverage||derived
+Nifty50 TR 1x Inverse|nifty-50-tr-1x-inverse||derived
+Nifty50 TR 2x Leverage|nifty-50-tr-2x-leverage||derived
+Nifty50 Value 20|nifty-50-value-20|20
+Nifty200 Value 30|nifty200-value30|30
+Nifty500 Value 50|nifty500-value50|50
+Nifty500 Equal Weight|nifty500--equal--weight|500
+Nifty1000 Equal Weight|nifty1000-equal-weight|1000
+Nifty200 Quality 30|nifty200-quality-30|30
+Nifty50 & Short Duration Debt – Dynamic P/B|nifty50-short-duration-debt-dynamic-p-b||composite
+Nifty50 & Short Duration Debt – Dynamic P/E|nifty50-short-duration-debt-dynamic-p-e||composite
+Nifty Equity Savings|nifty-equity-savings||composite

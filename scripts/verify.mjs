@@ -18,7 +18,7 @@ const sh = (cmd, args, opt = {}) => spawnSync(cmd, args, { cwd: ROOT, encoding: 
   if (f > 0) console.log(r.stdout.split('\n').filter((l) => /^not ok/.test(l)).join('\n')); }
 
 // 2. syntax of every shipped script
-{ const bad = []; for (const d of ['public', 'public/v3', 'public/v4', 'public/pct', 'public/structure', 'scripts', 'netlify/shared', 'netlify/functions']) { const dir = path.join(ROOT, d); if (!fs.existsSync(dir)) continue;
+{ const bad = []; for (const d of ['public', 'public/v3', 'public/v4', 'public/pct', 'public/value', 'public/structure', 'scripts', 'netlify/shared', 'netlify/functions']) { const dir = path.join(ROOT, d); if (!fs.existsSync(dir)) continue;
     for (const f of fs.readdirSync(dir)) if (/\.(js|mjs)$/.test(f)) { const r = sh(process.execPath, ['--check', path.join(d, f)]); if (r.status !== 0) bad.push(d + '/' + f); } }
   add('script-syntax', bad.length ? 'FAIL' : 'PASS', bad.length ? bad.join(', ') : 'all shipped scripts parse'); }
 
@@ -48,7 +48,7 @@ else add('published-data-gate@deployed', 'BLOCKED', 'no VERIFY_URL given');
 // 5. browser suites on the local rig (synthetic stocks; real provider data is NOT exercised here)
 // Groups, one server each: the site as it ships; the suites that open the Performance page of before 31 Dec with the percentage page switched off; the same with a reader who keeps Performance on one page (the detailed older tables are checked
 // there); and the site with the V3 presentation switched off, which must still be the earlier site. VERIFY_JOBS=3 runs three suites of a group side by side.
-const GROUPS = [['', {}, ['qb', 'sc', 'pl', 'lk', 'tp2', 'bk', 'wc', 'em', 'fb', 'nv', 'wfont', 'wa', 'icons', 'z2', 'fr', 'up', 'ct', 'pc']], ['@pct-off', { SWITCH_OFF: 'pctPerf' }, ['tm', 'rc', 'geo', 'pb']], ['@one-page', { SWITCH_OFF: 'pctPerf', SEED: '{"wf.pfView":"all","wf.pfCols":["s","dir","d","mcs","r21","rl","out"]}' }, ['pf', 'pfo', 'fw', 'ex']], ['@v3-off', { SWITCH_OFF: 'clarity' }, ['st', 'pf', 'pfo', 'fw', 'ex', 'pb', 'nv', 'z2']]], ONLY = process.env.VERIFY_ONLY ? process.env.VERIFY_ONLY.split(',') : null; // VERIFY_ONLY=pl,st@v3-off re-runs named suites; the rest are reported as BLOCKED
+const GROUPS = [['', {}, ['qb', 'sc', 'pl', 'lk', 'tp2', 'bk', 'wc', 'em', 'fb', 'nv', 'wfont', 'wa', 'icons', 'z2', 'fr', 'up', 'ct', 'pc', 'vr']], ['@pct-off', { SWITCH_OFF: 'pctPerf' }, ['tm', 'rc', 'geo', 'pb']], ['@one-page', { SWITCH_OFF: 'pctPerf', SEED: '{"wf.pfView":"all","wf.pfCols":["s","dir","d","mcs","r21","rl","out"]}' }, ['pf', 'pfo', 'fw', 'ex']], ['@v3-off', { SWITCH_OFF: 'clarity' }, ['st', 'pf', 'pfo', 'fw', 'ex', 'pb', 'nv', 'z2']]], ONLY = process.env.VERIFY_ONLY ? process.env.VERIFY_ONLY.split(',') : null; // VERIFY_ONLY=pl,st@v3-off re-runs named suites; the rest are reported as BLOCKED
 const each = (f) => { for (const [g, , L] of GROUPS) for (const s of L) f('browser:' + s + g); };
 if (QUICK) each((s) => add(s, 'BLOCKED', 'skipped by --quick'));
 else { let pw = null; try { const g = sh('npm', ['root', '-g']).stdout.trim(); for (const d of [path.join(ROOT, 'node_modules'), g]) if (fs.existsSync(path.join(d, 'playwright'))) { pw = d; break; } } catch { pw = null; }

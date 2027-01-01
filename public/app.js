@@ -138,7 +138,7 @@
       sugg.innerHTML = '<li class="shead-li">Recent searches</li>' + items.map((x, k) => `<li role="option" data-k="${k}"><b>${esc(x.s)}</b><span>${esc(x.n || '')}</span></li>`).join('');
       sugg.hidden = false; return;
     }
-    items = search(q.value); sel = items.length ? 0 : -1;
+    items = search(q.value); if (valOn() && valCat) { const L = valCat.find(q.value.trim()).filter((x) => !(x.sym && !x.via && items.some((i) => i.s === x.sym))).slice(0, items.length > 6 ? 2 : 4); items = [...items.slice(0, 10 - L.length), ...L.map((x) => ({ s: x.name, n: valCat.hasBasket(x) ? 'Index · stocks in it' : 'Index · what it holds', ix: x.id }))]; } sel = items.length ? 0 : -1;
     if (raw && !items.some((x) => x.s === raw) && /^[A-Z0-9&\-^._=]{1,24}$/.test(raw)) items.push({ s: raw, n: 'Open this symbol as typed' });
     if (!items.length) { sugg.hidden = true; return; }
     sugg.innerHTML = items.map((x, k) => `<li role="option" data-k="${k}" class="${k === sel ? 'on' : ''}"><b>${esc(x.s)}</b><span>${esc(x.n || '')}${x.mc ? ' · ₹' + num(x.mc, 0) + ' Cr' : ''}</span></li>`).join('');
@@ -150,12 +150,12 @@
   const hashSym = () => cleanSym(decodeURIComponent(hashParts().path.replace(/^s\//, '')));
   const setupLink = () => { const q = hashParts().q, tf = TFLINK[q.get('tf')]; if (!tf) return null; const dir = +q.get('dir'); return { tf, tfk: q.get('tf'), dir: dir === 1 || dir === -1 ? dir : 0, m: q.get('m') || '', d: /^\d{4}-\d\d-\d\d$/.test(q.get('d') || '') ? q.get('d') : '', src: (q.get('src') || '').replace(/[^a-z]/g, ''), rank: +q.get('rank') || 0 }; };
   function go(sym, st) {
-    sugg.hidden = true; q.value = ''; q.blur();
+    sugg.hidden = true; q.value = ''; q.blur(); if (st && st.ix) { location.hash = '#/ix/' + st.ix; return; }
     const rec = [sym, ...store.get('recent', []).filter((s) => s !== sym)].slice(0, 8); store.set('recent', rec);
     const qs = st && st.tf ? '?' + new URLSearchParams(Object.entries({ tf: st.tf, dir: st.dir, m: st.m, d: st.d, src: st.src, rank: st.rank }).filter(([, v]) => v != null && v !== '' && v !== 0)).toString() : '';
     location.hash = '#/s/' + encodeURIComponent(sym) + qs;
   }
-  q.addEventListener('input', showSugg); q.addEventListener('focus', showSugg);
+  q.addEventListener('input', showSugg); q.addEventListener('focus', showSugg); if (valOn()) q.addEventListener('focus', () => valNames().then(() => { if (document.activeElement === q && q.value.trim()) showSugg(); }), { once: true });
   q.addEventListener('keydown', (e) => {
     const lis = $$('li[data-k]', sugg);
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -164,10 +164,10 @@
       lis.forEach((li, k) => li.classList.toggle('on', k === sel));
     } else if (e.key === 'Enter') {
       const t = items[sel] || (q.value.trim() && { s: cleanSym(q.value) });
-      if (t && t.s) go(t.s);
+      if (t && t.s) go(t.s, t.ix ? { ix: t.ix } : undefined);
     } else if (e.key === 'Escape') { sugg.hidden = true; }
   });
-  sugg.addEventListener('mousedown', (e) => { const li = e.target.closest('li[data-k]'); if (li) { e.preventDefault(); go(items[+li.dataset.k].s); } });
+  sugg.addEventListener('mousedown', (e) => { const li = e.target.closest('li[data-k]'); if (li) { e.preventDefault(); const t = items[+li.dataset.k]; go(t.s, t.ix ? { ix: t.ix } : undefined); } });
   q.addEventListener('blur', () => setTimeout(() => (sugg.hidden = true), 120));
   document.addEventListener('keydown', (e) => { if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); q.focus(); } });
   // phone navigation: one Menu button that lists every destination (no sideways-scrolling strip)
@@ -214,6 +214,8 @@
   const structSt = store.get('structure', null) || { preset: 'waves' }; let structNo = 0, structTemp = false, structFail = false;
   // Second presentation of the chart, Pattern Radar and Performance (public/v3/), one switch: WFSwitch.clarity. Off = the pages below work exactly as before it.
   const clearOn = () => !!(window.WFClearOn && window.WFClearOn()); let V3 = null, tempOv = null, keepShape = null; // tempOv: overlays of a visit from a Radar link, never saved
+  function valOn() { return !!(window.WFSwitch || {}).valueRadar; }
+  if (!valOn()) { const a = $('.nav a[href="#/value"]'); if (a) a.remove(); } // in the page from the start, so the menu does not move while loading
   const clearChart = () => clearOn() && structOn() && !!V3; const clearLoad = async () => { if (clearOn() && structOn() && !V3) try { V3 = await import('./v3/chart.mjs'); } catch (e) { console.warn('chart view:', e); } return V3; };
   const ovNow = () => (!clearChart() || structSt.preset === 'waves' ? view.ov : (tempOv && tempOv.p === structSt.preset ? tempOv.o : V3.overlaysOf(store, structSt.preset, view.ov)));
   if (!structOn()) { const a = $('.nav a[href="#/patterns"]'); if (a) a.remove(); } // it stands in the page itself, so the header does not move when this file loads
@@ -251,10 +253,11 @@
     const h = location.hash.replace(/^#\/?/, '').replace(/^(?!s\/)([^?]*)\?.*$/, '$1'); // a query never changes which page opens
     backTo();
     app.classList.remove('enter'); void app.offsetWidth; app.classList.add('enter');
-    $$('.nav a').forEach((a) => a.classList.toggle('on', a.getAttribute('href') === '#/' + h.split(/[/?]/)[0] || (h === '' && a.getAttribute('href') === '#/')));
+    $$('.nav a').forEach((a) => a.classList.toggle('on', a.getAttribute('href') === '#/' + h.split(/[/?]/)[0].replace(/^ix$/, 'value') || (h === '' && a.getAttribute('href') === '#/')));
     { const on = $('.nav a.on'), nc = $('#navcur'); if (nc) nc.textContent = on ? on.textContent : ''; $$('.nav a').forEach((x) => { if (x.classList.contains('on')) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current'); }); navOpen(false); }
     if (h.startsWith('s/')) return stockPage(hashSym());
     document.title = 'WaveFolio: NEoWave + fundamentals for NSE stocks';
+    if (valOn() && (h === 'value' || h === 'ix' || h.startsWith('ix/'))) return valuePage(h);
     if (h === 'indices') return indicesPage();
     if (h === 'fundamentals') return fundPage();
     if (h === 'commodities') return indicesPage(true);
@@ -634,7 +637,7 @@
       <div class="sc-px"><b>${curOf(x)}<bdi>${px(x.p)}</bdi></b>${ok(x.chg) ? `<span class="${x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : ''}">${spct(x.chg, 2)}</span>` : ''}</div>
       <div class="sc-lq">${LQ(x.s)}</div>
       <div class="sc-note"><span class="na">Wave count unavailable.</span> The price feed gives this ${x.k === 'etf' ? 'fund' : x.k === 'cmd' ? 'contract' : 'index'} a value but no price history.</div>
-      <div class="sc-u small">${esc(quotedIn(x))} · latest figure only${x.d ? `, dated ${esc(dShort(x.d))}` : ', no date given'}</div>
+      <div class="sc-u small">${esc(quotedIn(x))} · latest figure only${x.d ? `, dated ${esc(dShort(x.d))}` : ', no date given'}</div>${x.k ? '' : valLink(x.s)}
     </div>`;
     const w = selW(x), p52 = pos52(x), t = trd(x), iv = invd(x);
     const m = (l, v) => `<div><span>${l}</span><b>${v}</b></div>`;
@@ -648,7 +651,7 @@
       <div class="sc-say small">${esc(plainTf(x))}</div>
       <div class="sc-pat">${w ? esc(w.pn || w.l) + (w.wl ? ` · now: <b>${esc(w.wl)}</b>` : '') : '<span class="dim">No count on this chart</span>'}</div>
       ${p52 == null ? '' : `<div class="sc-52" title="Position in the 52-week range: ${Math.round(p52 * 100)}%"><i style="left:${Math.max(0, Math.min(100, p52 * 100)).toFixed(0)}%"></i></div>`}
-      <div class="sc-m">${x.idx ? m('52w low', curOf(x) + fmt(x.l52)) + m('52w high', curOf(x) + fmt(x.h52)) + m('Group', esc(x.g || '—')) + lvl(x, w, t, iv) : m('Quality', ok(x.q) ? `<span class="qs q${x.q >= 75 ? 4 : x.q >= 55 ? 3 : x.q >= 35 ? 2 : 1}">${x.q}</span>` : '—') + m('PE', num(x.pe)) + m('MCap', ok(x.mc) ? '₹' + num(x.mc, 0) + ' Cr' : '—') + lvl(x, w, t, iv)}</div>
+      <div class="sc-m">${x.idx ? m('52w low', curOf(x) + fmt(x.l52)) + m('52w high', curOf(x) + fmt(x.h52)) + m('Group', esc(x.g || '—')) + lvl(x, w, t, iv) : m('Quality', ok(x.q) ? `<span class="qs q${x.q >= 75 ? 4 : x.q >= 55 ? 3 : x.q >= 35 ? 2 : 1}">${x.q}</span>` : '—') + m('PE', num(x.pe)) + m('MCap', ok(x.mc) ? '₹' + num(x.mc, 0) + ' Cr' : '—') + lvl(x, w, t, iv)}</div>${x.idx && !x.k ? valLink(x.s) : ''}
     </div>`;
   }
   // ---------- indices ----------
@@ -1386,7 +1389,7 @@
   const idxStI = keepSt('idx', { f: {} }), idxStC = keepSt('cmd', { f: {} });
   async function indicesPage(cmd) {
     app.innerHTML = '<div class="loading">Loading…</div>';
-    await uniReady;
+    await uniReady; if (!cmd && valOn()) { const mine = pageNo; await valNames(); if (mine !== pageNo) return; }
     const all = (universe.indices || []).filter((x) => !!x.k === !!cmd), failed = (universe.stats || {})[cmd ? 'assetFailed' : 'indexFailed'] || [];
     const title = cmd ? 'Commodities and ETFs' : 'Indices';
     if (!all.length) { app.innerHTML = `<div class="about"><h1>${title}</h1><div class="note warn">This data has not been built yet. It is added at the next 3:45 PM IST refresh.</div></div>`; return; }
@@ -1413,12 +1416,12 @@
       $$('[data-im]').forEach((b) => { const on = b.dataset.im === (idxSt.mode || 'cards'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
       if (idxSt.mode === 'table') { const rows = iKit.sorted(nfPass(idxSt, INF, all.filter((x) => fpass(idxSt, IXK, x, IX)))), g = (k, x) => INF[k].get(x), n1 = (v, d = 1) => (v == null ? '—' : num(v, d));
         $('#idx-body').innerHTML = rows.length ? `<div class="tablewrap" id="idx-wrap" data-keep="1" tabindex="0" role="region" aria-label="${title} table"><table class="scr idx-table"><thead><tr>${iKit.head(ICOLS)}</tr></thead><tbody>${rows.map((x) => { const w = wv(x), d = w && w.d ? w.d : 0;
-          return `<tr class="rowlink scard" data-s="${esc(x.s)}" tabindex="0" role="link" aria-label="Open ${esc(x.n || x.s)}"><td class="fx"><span class="sym">${esc(x.n || x.s)}</span></td><td>${esc(x.g || 'Other')}</td><td class="small">${esc(unitOf(x))}</td><td class="n">${ok(x.p) ? px(x.p) : '—'}</td><td class="n ${x.chg >= 0 ? 'pos' : 'neg'}">${ok(x.chg) ? spct(x.chg, 2) : '—'}</td><td class="n">${n1(g('n_pos', x), 0)}</td><td>${!w || w.c === 'NONE' ? 'No count' : d === 1 ? 'Bullish' : d === -1 ? 'Bearish' : 'Sideways'}</td><td>${w && w.cf ? ({ H: 'High', M: 'Medium', L: 'Low' }[w.cf] || '—') : '—'}</td><td class="n">${n1(g('n_rr', x), 2)}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="note">Nothing matches these filters.</div>';
+          return `<tr class="rowlink scard" data-s="${esc(x.s)}" tabindex="0" role="link" aria-label="Open ${esc(x.n || x.s)}"><td class="fx"><span class="sym">${esc(x.n || x.s)}</span>${cmd ? '' : valLink(x.s)}</td><td>${esc(x.g || 'Other')}</td><td class="small">${esc(unitOf(x))}</td><td class="n">${ok(x.p) ? px(x.p) : '—'}</td><td class="n ${x.chg >= 0 ? 'pos' : 'neg'}">${ok(x.chg) ? spct(x.chg, 2) : '—'}</td><td class="n">${n1(g('n_pos', x), 0)}</td><td>${!w || w.c === 'NONE' ? 'No count' : d === 1 ? 'Bullish' : d === -1 ? 'Bearish' : 'Sideways'}</td><td>${w && w.cf ? ({ H: 'High', M: 'Medium', L: 'Low' }[w.cf] || '—') : '—'}</td><td class="n">${n1(g('n_rr', x), 2)}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="note">Nothing matches these filters.</div>';
         iKit.bind($('#idx-wrap'));
-        $$('#idx-body .scard').forEach((c) => { c.addEventListener('click', (e) => { if (!e.target.closest('th,button')) go(c.dataset.s); }); c.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(c.dataset.s); }); });
+        $$('#idx-body .scard').forEach((c) => { c.addEventListener('click', (e) => { if (!e.target.closest('th,button,a')) go(c.dataset.s); }); c.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.target.closest('a')) go(c.dataset.s); }); });
         return; }
       $('#idx-body').innerHTML = groups.map(([g, a]) => [g, nfPass(idxSt, INF, a.filter((x) => fpass(idxSt, IXK, x, IX)))]).filter(([, a]) => a.length).map(([g, a]) => `<h2 class="idx-h">${g === 'Broad' ? 'Broad market' : g === 'Sector' ? 'Sectors' : /prices$/.test(g) ? g + ' (global futures, US dollars)' : /ETFs$/.test(g) ? g + ' (NSE, rupees)' : g}</h2><div class="cards">${a.map(card).join('')}</div>`).join('') || '<div class="note">Nothing matches these filters.</div>';
-      $$('#idx-body .scard').forEach((c) => { c.addEventListener('click', (e) => { if (e.target.closest('[data-star]')) return; go(c.dataset.s); }); c.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.target.closest('[data-star]')) go(c.dataset.s); }); });
+      $$('#idx-body .scard').forEach((c) => { c.addEventListener('click', (e) => { if (e.target.closest('[data-star],a')) return; go(c.dataset.s); }); c.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.target.closest('[data-star],a')) go(c.dataset.s); }); });
       $$('#idx-body [data-star]').forEach((b) => b.addEventListener('click', () => { const s = b.dataset.star; watch.has(s) ? watch.delete(s) : watch.add(s); saveWatch(); drawI(); }));
     };
     app.innerHTML = `
@@ -1426,7 +1429,7 @@
         <div class="seg" role="group" aria-label="Wave chart timeframe">${[['wd', 'Daily'], ['ww', 'Weekly'], ['wm', 'Monthly']].map(([k, t]) => `<button data-tf="${k}" class="${scr.f.tf === k ? 'on' : ''}">${t}</button>`).join('')}</div>
         <div class="seg" role="group" aria-label="Layout"><button data-im="cards">Cards</button><button data-im="table">Table</button></div>
         <span class="sp"></span><span class="muted small">${all.length} ${cmd ? 'instruments' : 'indices'} · ${esc(datesOf(all))}</span></div>
-      ${PG.head(cmd ? 'commodities' : 'indices')}
+      ${PG.head(cmd ? 'commodities' : 'indices')}${!cmd && valOn() ? '<p><a class="btn" href="#/ix">All indices and their stocks</a></p>' : ''}
       <div id="idx-body"></div>
       ${all.some((x) => x.po) ? `<p class="dim small">${all.filter((x) => x.po).length} ${cmd ? 'instruments' : 'indices'} carry a price only, with no daily history from the feed: ${all.filter((x) => x.po).map((x) => esc(x.n || x.s)).join(', ')}. Each shows the feed’s latest figure and its own date. If that date is today, the figure is not a final close. They have no wave count.</p>` : ''}
       ${failed.length ? `<div class="note">No data from the price feed today for: ${failed.map(esc).join(', ')}. ${NA} rather than estimated.</div>` : ''}`;
@@ -1675,7 +1678,7 @@
     document.title = `${sym} · WaveFolio`;
     if (u.po) { app.innerHTML = `<div class="about"><div class="shead"><div><h1>${esc(u.n)}</h1><div class="sub">Index${u.g ? ' · ' + esc(u.g) : ''} · <b class="mono">${esc(sym)}</b> · values are index points</div>
       <div class="price"><bdi>${px(u.p)}</bdi>${ok(u.chg) ? `<small class="${u.chg >= 0 ? 'pos' : 'neg'}">${spct(u.chg, 2)}</small>` : ''}</div><div class="sub small">Last value of ${esc(u.d || '—')} · Source: Yahoo Finance</div><div class="sub small lqline">${LQ(u.s, 'big')}</div></div></div>
-      <div class="note warn"><b>Chart and wave count: ${NA}.</b> Yahoo Finance gives this index a current value but no price history, so there is nothing to count waves on. No chart is drawn rather than an estimated one. <a href="#/indices">Back to all indices</a></div></div>`; return; }
+      <div class="note warn"><b>Chart and wave count: ${NA}.</b> Yahoo Finance gives this index a current value but no price history, so there is nothing to count waves on. No chart is drawn rather than an estimated one. <a href="#/indices">Back to all indices</a></div></div>`; valTabs(sym); return; }
     app.innerHTML = `<div class="loading">Analysing ${esc(sym)} on daily, weekly and monthly charts…</div>`;
     let A;
     try { A = await analyzeAll(sym); } catch (e) { app.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
@@ -1686,6 +1689,7 @@
     const vq = TFLINK[hashParts().q.get('v')]; view.userTf = !!vq; // v = the chart being viewed, kept in the address so a shared link reopens the same chart
     view.tf = vq && !A.res[vq].error ? vq : view.link && !A.res[view.link.tf].error ? view.link.tf : TFS.includes(prefs.tf) && !A.res[prefs.tf].error ? prefs.tf : TFS.find((t) => !A.res[t].error) || '1d'; view.scen = 0; view.log = null;
     if (structOn()) { structTemp = !!hashParts().q.get('sx'); Object.assign(structSt, clearChart() ? V3.pref(store) : store.get('structure', null) || { preset: 'waves' }); tempOv = null; if (structTemp) { structSt.preset = 'combined'; if (clearChart()) { Object.assign(structSt, { more: false, failed: false }); structSt.layers = { ...V3.pref({ get: () => null }).layers }; tempOv = { p: 'combined', o: { ...V3.OVERLAYS.combined, labels: false } }; } if (!wsWant) wsWant = 'tech'; } } // a Pattern Radar link shows the setup for this visit; the saved choice is not changed
+    if (valOn() && hashParts().q.get('val')) wsWant = 'ov'; // a company opened from Value Radar opens on its valuation
     if (vcpOn() && hashParts().q.get('vr')) wsWant = 'vcp'; // a VCP record opens the VCP section
     if (view.link && !wsWant) wsWant = 'tech'; // a ranked link opens on the chart of that setup; the remembered section is not changed
     const prev = daily.prevClose, chg = prev ? (daily.price - prev) / prev : null;
@@ -1719,7 +1723,7 @@
       <nav class="wsnav" id="wsnav" role="tablist" aria-label="Stock sections">${WS_TABS.map(([k, t]) => `<button role="tab" data-t="${k}">${esc(t)}</button>`).join('')}</nav>
       <p class="ws-say" id="ws-say" role="status"></p>
       <div id="ws">
-      <div class="card" id="ovc" data-sec="ov"></div>
+      ${valOn() && !isIdx ? '<div class="card" id="vlp" data-sec="ov" style="margin-bottom:16px"><h3>Is it cheaper than usual?</h3><div class="muted">Loading…</div></div>' : ''}<div class="card" id="ovc" data-sec="ov"></div>
       <div class="card" id="wc-ov" style="margin-top:16px" data-sec="ov"></div>
       <div class="note warn" id="replaybar" data-sec="tech" hidden></div>
       <div class="tfsum" id="tfsum" data-sec="ov tech"></div>
@@ -1790,6 +1794,7 @@
     $('#c-full').addEventListener('click', () => { const el = $('#chartcard'); if (document.fullscreenElement) document.exitFullscreen(); else if (el.requestFullscreen) el.requestFullscreen(); });
     $('#c-png').addEventListener('click', () => { if (!activeChart) return; const cv = activeChart.takeScreenshot(), a = document.createElement('a'); a.href = cv.toDataURL('image/png'); a.download = `${sym}-${view.tf}-wavefolio.png`; a.click(); });
     view.A = null; view.replay = null; const WS = renderWorkspace(sym, A, u, daily, isIdx, kind); vcpFrozen = null; renderVCP(sym, A, u); wsSay(view.tab, sym, A); vcpStock(sym); { const m = $('#mt-box'); if (m) { m.innerHTML = methodTable(sym, A, u); $$('[data-mt]', m).forEach((a) => { a.onclick = (e) => { e.preventDefault(); const t = $(`#wsnav [data-t="${a.dataset.mt}"]`); if (t) t.click(); }; }); structLine(); } } renderTFSummary(sym, A); renderTF(sym, A); renderVerdict(A, null, daily); renderAudit(sym, A, changes);
+    if ($('#vlp')) { const z = $('#vlp'), mine = pageNo; valLoad().then((M) => { if (mine !== pageNo) return; if (!M) return z.remove(); return M.stock(valCtx(mine), z, sym).catch((e) => { console.warn('value panel:', e); z.remove(); }); }); } else valTabs(sym);
     $('#wsnav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) wsTab(b.dataset.t, sym, A); });
     { const sec = hashParts().q.get('sec'), want = wsWant || (WS_TABS.some(([k]) => k === sec) ? sec : null), prev = store.get('wsTab', 'ov'); wsWant = null; wsTab(want || prev, sym, A, true); if (want) store.set('wsTab', prev); if (structTemp && clearChart() && !restoring) toChart(); } // a jump from the VCP tab does not change the remembered section
     if (kind) {
@@ -2356,7 +2361,8 @@
       <h2 id="coverage">Coverage and data health</h2>
       <div id="cov"><div class="loading">Counting…</div></div>
       ${vcpOn() ? '<h2 id="vcp-job">VCP record: the daily job</h2><p class="muted">Whether the job ran, which closes it used, and how many setups it follows. A working job and enough results are two different things.</p><div id="src-vcp"><div class="loading">Loading…</div></div>' : ''}
-      <h2>Using the data</h2><p class="muted">Yahoo Finance data is for personal use. If this site is opened to the public or used commercially, replace <code>netlify/shared/yahoo.mjs</code> with a licensed vendor; the rest of the site reads only from that adapter.</p></div>`;
+      ${valOn() ? '<h2 id="src-value">Index lists and Value Radar</h2><div id="src-val"><div class="loading">Counting…</div></div>' : ''}<h2>Using the data</h2><p class="muted">Yahoo Finance data is for personal use. If this site is opened to the public or used commercially, replace <code>netlify/shared/yahoo.mjs</code> with a licensed vendor; the rest of the site reads only from that adapter.</p></div>`;
+    if (valOn()) valLoad().then((M) => { const z = $('#src-val'); if (!z) return; if (!M) { z.innerHTML = '<p>Could not be loaded just now.</p>'; return; } uniReady.then(() => M.sources(valCtx(pageNo), z)).then(() => { if (hashParts().q.get('at') === 'value') { const h2 = $('#src-value'); if (h2) h2.scrollIntoView({ block: 'start' }); } }); });
     coverageCard(); if (vcpOn()) vcpResults().then(async (M) => { const R = M && await M.load(getJson), z = $('#src-vcp'); if (z) z.innerHTML = R ? M.healthBox({ ...R, big: true }) : '<p>The record could not be loaded just now.</p>'; });
     if (hashParts().q.get('at') === 'vcp-job') setTimeout(() => { const z = $('#vcp-job'); if (z) z.scrollIntoView({ block: 'start' }); }, 400);
   }
@@ -2788,6 +2794,15 @@
   // size and traded value kept beside the signal logs (scripts/signal-facts.mjs); absent = nothing kept yet
   let factsP = null; const sigFacts = () => (factsP = factsP || (async () => { const X = await getJson('data/signal-facts/index.json'); if (!X || !X.rules) return null; const M = await Promise.all((X.months || []).map((m) => getJson(`data/signal-facts/${m}.json`))), all = Object.assign({}, ...M.filter(Boolean)); return (ema, r) => all[ema ? `ema|${r.s}|${r.d}|${r.tf}${r.n}|${r.k}` : `nw|${r.s}|${r.d}|${r.k}`] || null; })());
   // ---------- Performance by the reader's own percentages (public/pct/). Switched off, none of it is loaded and the pages below are exactly as they were.
+  // Value Radar and the stocks of every index (public/value/). With the switch off nothing of it is loaded, drawn or linked.
+  let valMod = null, valCat = null; const valLoad = () => (valMod = valMod || (async () => { if (!document.getElementById('valcss')) { const l = document.createElement('link'); l.id = 'valcss'; l.rel = 'stylesheet'; l.href = 'value/value.css'; const done = new Promise((r) => { l.onload = l.onerror = r; }); document.head.appendChild(l); await done; } const M = await import('./value/page.mjs'); valCat = valCat || await import('./value/catalogue.mjs'); return M; })().catch((e) => { console.warn('value radar:', e); valMod = null; return null; }));
+  const valNames = async () => { if (valOn() && !valCat) try { valCat = await import('./value/catalogue.mjs'); } catch { /* the pages work without the links */ } return valCat; };
+  const valCtx = (mine) => ({ app, universe, getJson, store, CF, q: hashParts().q, isCurrent: () => mine === pageNo });
+  async function valuePage(h) { const mine = pageNo; app.innerHTML = '<div class="loading">Loading…</div>'; await uniReady; const M = await valLoad(); if (mine !== pageNo) return; if (!M || !universe.stocks || !universe.stocks.length) { app.innerHTML = '<div class="about"><h1>Value Radar</h1><div class="note warn"><b>Unavailable right now.</b> The stock list or this page could not be loaded, so nothing is shown. Reload the page to try again.</div></div>'; return; }
+    const c = valCtx(mine); let id = h.startsWith('ix/') ? h.slice(3) : ''; try { id = decodeURIComponent(id); } catch { /* shown as an unknown index */ } const x = id && valCat.byId.get(id); document.title = `${x ? x.name + ' stocks' : h === 'ix' ? 'All indices' : id ? 'Index' : 'Value Radar'} · WaveFolio`; if (h === 'ix') return M.directory(c); return M.mount({ ...c, path: id }); }
+  // Chart and Stocks tabs above the chart of an index
+  async function valTabs(sym) { if (!valOn()) return; const M = await valLoad(); if (!M || hashSym() !== sym || !/^#\/s\//.test(location.hash)) return; const x = valCat.bySym.get(sym), h = app.firstElementChild; if (!x || !h || app.querySelector('.vl-ixt')) return; const d = document.createElement('div'); d.className = 'vl vl-ixt'; d.innerHTML = M.tabs(x, 'chart'); app.prepend(d); }
+  const valLink = (s) => { const x = valOn() && valCat && valCat.bySym.get(s); return x ? `<a class="vl-ixv" href="#/ix/${x.id}">${valCat.hasBasket(x) ? 'View stocks' : 'What it measures'}</a>` : ''; };
   const pctOn = () => !!((window.WFSwitch || {}).pctPerf && clearOn()); let pctMod = null, pctDb = null;
   const pctLoad = () => (pctMod = pctMod || (async () => { if (!document.getElementById('pctcss')) { const l = document.createElement('link'); l.id = 'pctcss'; l.rel = 'stylesheet'; l.href = 'pct/pct.css'; const done = new Promise((r) => { l.onload = l.onerror = r; }); document.head.appendChild(l); await done; } return Promise.all([import('./pct/page.mjs'), import('./pct/model.mjs')]); })().catch((e) => { console.warn('percentage results:', e); pctMod = null; return null; }));
   async function pctParts(page, sig, ema) { const [V, facts, AS, db] = await Promise.all([vcpOn() ? vcpResults().then((m) => m && m.load(getJson)) : null, (window.WFSwitch || {}).signalFacts ? sigFacts() : null, second(), pctDb && pctDb.index ? pctDb : page[0].load({ getJson })]); pctDb = db;
@@ -3023,6 +3038,7 @@
   }
 
   function aboutPage() {
+    if (valOn()) valLoad().then((M) => { const z = $('#ab-value'); if (z) { z.innerHTML = M ? M.about : '<p>Could not be loaded just now.</p>'; if (hashParts().q.get('at') === 'value') atGo(); } });
     const atGo = () => { const k = hashParts().q.get('at'), e = k && document.getElementById('at-' + k); if (e) e.scrollIntoView({ block: 'start' }); }; setTimeout(atGo, 60);
     app.innerHTML = `<div class="about">
       <h1>Methodology</h1>
@@ -3032,7 +3048,7 @@
       <tr><td><b><a href="#/about?at=vcp" data-at="vcp">Is a base tightening, and has it broken out?</a></b><br><a href="#/vcp">VCP</a></td><td>Eight trend checks and shrinking pullbacks. Daily candles, 222 or more</td><td>Near: a close from 5% below the pivot up to the pivot. Breakout: a close above it, not on it. Volume confirms from 1.4 times the 50-session average, 1.4 included</td><td>${vcpOn() ? 'Forward record, see <a href="#/performance?tab=accuracy&s=vcp">VCP results</a> for its start and size' : 'Not tested here'}</td></tr>
       <tr><td><b><a href="#/about?at=ema" data-at="ema">Is price near its average?</a></b><br><a href="#/ema">EMA Radar</a></td><td>21, 50, 100 and 200-candle EMAs on three charts</td><td>Within the percentage or the ATR distance you set, either one, limit included</td><td>Forward record since 21 Dec 2026, too short to judge</td></tr>
       <tr><td><b><a href="#/about?at=patterns" data-at="patterns">Which shapes are on the chart?</a></b><br><a href="#/patterns">Pattern Radar</a></td><td>Lines, channels, wedges, curves and bands on completed candles</td><td>Only a close beyond the line plus its buffer is a break. A close exactly on the trigger sum is not</td><td>Experimental. The same rules draw shapes on random prices too</td></tr>
-      ${pctOn() ? '<tr><td><b><a href="#/about?at=pct" data-at="pct">Did the price move as predicted?</a></b><br><a href="#/performance">Performance</a></td><td>Settled daily candles after each signal, from the signal day’s close</td><td>Your target touched before your stop, inside the days you allow. Limits included</td><td>Forward record since December 2026, too short to judge</td></tr>' : ''}
+      ${pctOn() ? '<tr><td><b><a href="#/about?at=pct" data-at="pct">Did the price move as predicted?</a></b><br><a href="#/performance">Performance</a></td><td>Settled daily candles after each signal, from the signal day’s close</td><td>Your target touched before your stop, inside the days you allow. Limits included</td><td>Forward record since December 2026, too short to judge</td></tr>' : ''}${valOn() ? '<tr><td><b><a href="#/about?at=value" data-at="value">Is it cheaper than usual?</a></b><br><a href="#/value">Value Radar</a></td><td>Settled close and trailing earnings, against the company’s own past and its industry peers</td><td>Below: the current P/E is under the median it is compared with. A loss gives no P/E</td><td>Describes today. Not tested as a forecast</td></tr>' : ''}
       <tr><td><b><a href="#/about?at=fund" data-at="fund">How good are the reported figures?</a></b><br><a href="#/fundamentals">Fundamentals</a></td><td>Annual accounts and trailing earnings from the provider</td><td>PE of 3 or more, positive net worth, enough ratios</td><td>Describes the past. Not tested as a forecast here</td></tr></tbody></table></div>
       <h2>What is fact and what is inference</h2>
       <ul><li><span class="tag tag-fact">Observed</span> prices, swing highs and lows, reported financials.</li><li><span class="tag tag-calc">Calculated</span> ratios, moving averages, Ichimoku, retracement percentages, risk/reward.</li>
@@ -3060,7 +3076,7 @@
       <h2 id="at-vcp">VCP: trend, base, breakout and results</h2>
       <ul><li><b>Trend (Stage 2).</b> All eight checks on the <a href="#/vcp">VCP page</a> must pass. At least 222 daily candles are needed.</li><li><b>Base.</b> Two to six shrinking pullbacks with higher lows, or one tight range of 10% or less. The pivot is the high of the last pullback, the last low is its low.</li><li><b>Fresh breakout</b> on the scanner is a display filter: closed above the pivot within the last 10 sessions and still within 5% of it. A stock leaves that list when it moves on.</li>
       ${vcpOn() ? `<li><b>Results.</b> A daily job writes each new setup down once, with the pivot and last low of the evening before. The change after 1, 5, 10, 20 and 60 sessions is close against close, before costs. A stock leaving the scanner stays in the record. Setups that were already above their pivot when tracking began are kept apart. Nothing is filled in from before the start. <a href="#/performance?tab=accuracy&s=vcp">VCP results</a> · <a href="#/sources?at=vcp-job">Did the job run?</a></li><li><b>When the daily job adds a record.</b> After the 3:45 PM IST refresh, from settled closes. A day it missed is worked out later and marked “Added later”. A breakout that closes more than 5% above its pivot is recorded too, although the scanner’s Fresh list leaves it out.</li>` : '<li>There is no performance record of this method on the site yet.</li>'}
-      <li>The VCP record feeds no wave count, score, ranking or paper portfolio.</li></ul>
+      <li>The VCP record feeds no wave count, score, ranking or paper portfolio.</li></ul>${valOn() ? '<h2 id="at-value">Value Radar: P/E against its past and its peers</h2><div id="ab-value"></div>' : ''}
       ${pctOn() ? `<h2 id="at-pct">Performance: your target, your stop, your days</h2>
       <p><b>Example, a ₹100 share, 5% target, 3% stop.</b> Bullish: the price must reach ₹105 before ₹97. Bearish: it must reach ₹95 before ₹103. If neither happens in the days you allow, the result is “Neither”.</p>
       <ul><li><b>Start.</b> The settled close of the signal day. That day itself does not count. Day 1 is the next trading day. No costs are taken off.</li>

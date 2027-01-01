@@ -1,0 +1,1 @@
+Private store for files used under a licence or written permission: official index lists and dated earnings. Everything here except this note is ignored by git and is never copied to `public/` unless `config/data-rights.json` allows it. See `docs/value-radar/IMPORT.md`.
