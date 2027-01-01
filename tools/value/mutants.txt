@@ -16,3 +16,6 @@ duplicates are counted twice ||| engine.mjs ||| if (out.has(id)) { dup.push(id);
 ten-year window reads five ||| engine.mjs ||| years: [3, 5, 10] ||| years: [3, 5, 5]
 even peer groups take the lower middle ||| engine.mjs ||| (at(n / 2 - 1) + at(n / 2)) / 2 ||| at(n / 2 - 1)
 risks miss declining earnings ||| engine.mjs ||| [['fall', 'Earnings declining'], ||| [
+a split newer than the share count is ignored ||| engine.mjs ||| const sp = splitOf(r); if (sp) ||| const sp = splitOf(r); if (false)
+a very low P/E gets no caution ||| engine.mjs ||| lowPe: 3 ||| lowPe: 0
+profit above sales gets no caution ||| engine.mjs ||| bigMargin: 1 ||| bigMargin: 99

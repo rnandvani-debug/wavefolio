@@ -152,7 +152,8 @@ async function dailySettled(sym, range, now = Date.now()) {
     catch { missing = recent; }
   }
   const s = settleDaily(bars, now);
-  return { meta: r.meta || {}, raw: (r.timestamp || []).length, bars: s.bars, held: s.held, dup: p.dup, repaired, missing, emptyOlder: old.length };
+  return { meta: r.meta || {}, raw: (r.timestamp || []).length, bars: s.bars, held: s.held, dup: p.dup, repaired, missing, emptyOlder: old.length,
+    splits: Object.values(r.events?.splits || {}).filter((x) => x && x.date).map((x) => istDay(x.date * 1000)).sort() };
 }
 
 export async function getChart(symbol, interval = '1d', opts = {}) {
@@ -208,6 +209,7 @@ export async function getChart(symbol, interval = '1d', opts = {}) {
     quote: m.regularMarketPrice > 0 ? { p: m.regularMarketPrice, t: qt, pc: m.previousClose ?? (last ? (qt && istDay(qt) > istDay(last.t) ? last.c : bars.length > 1 && qt && istDay(qt) === istDay(last.t) ? bars[bars.length - 2].c : null) : null) } : null, // daily answers carry no previousClose: use the settled close before the quote's own day
     high52: m.fiftyTwoWeekHigh, low52: m.fiftyTwoWeekLow, exchange: m.fullExchangeName, bars,
     marketTime: held ? null : qt, providerTime: qt, fetchedAt: now,
+    ...(opts.splits ? { splits: (dq && dq.splits) || [] } : {}), // days on which the source recorded a split or bonus
     source: 'Yahoo Finance chart API (NSE daily candles; today is added after 3:45 PM IST)',
     firstBar: bars[0]?.t ?? null, lastBar: last?.t ?? null, quality,
   };
@@ -308,7 +310,7 @@ export function computeMetrics(S, price) {
   const ni = S.annualNetIncome, eq = S.annualStockholdersEquity, ta = S.annualTotalAssets, cl = S.annualCurrentLiabilities;
   const ebit = S.annualEBIT, rev = S.annualOperatingRevenue?.length ? S.annualOperatingRevenue : S.annualTotalRevenue;
   const shA = S.annualOrdinarySharesNumber?.at(-1), shQ = S.quarterlyOrdinarySharesNumber?.at(-1);
-  const shares = shQ && shA && shQ.d > shA.d && shQ.v / shA.v > 0.8 && shQ.v / shA.v < 1.25 ? shQ.v : lastV(S.annualOrdinarySharesNumber);
+  const shares = shQ && shA && shQ.d > shA.d && shQ.v / shA.v > 0.8 && shQ.v / shA.v < 1.25 ? shQ.v : lastV(S.annualOrdinarySharesNumber), sharesAsOf = shares == null ? null : shQ && shares === shQ.v && shQ.d > shA?.d ? shQ.d : shA?.d ?? null;
   const ttmAll = lastV(S.trailingNetIncome) ?? lastV(ni), ttmCont = lastV(S.trailingNetIncomeContinuousOperations);
   const oneOff = ttmAll != null && ttmCont > 0 && ttmAll > ttmCont * 1.25 && S.trailingNetIncomeContinuousOperations.at(-1).d === S.trailingNetIncome?.at(-1)?.d;
   const ttmNI = oneOff ? ttmCont : ttmAll;
@@ -333,7 +335,7 @@ export function computeMetrics(S, price) {
     cfo: atYear(S.annualOperatingCashFlow, d), debt: atYear(S.annualTotalDebt, d),
   }));
   return {
-    price, shares, marketCap: price && shares ? price * shares : null, ttmNetIncome: ttmNI, eps, pe, peExOneOff: oneOff || undefined,
+    price, shares, sharesAsOf, marketCap: price && shares ? price * shares : null, ttmNetIncome: ttmNI, eps, pe, peExOneOff: oneOff || undefined,
     bookValue: bsEq && shares ? bsEq.v / shares : null, pb: bsEq && shares && price ? price / (bsEq.v / shares) : null, bookAsOf: bsEq ? bsEq.d : null,
     roe, roce, roa, debtToEquity: bsDebt != null && bsEq ? bsDebt / bsEq.v : null,
     netMargin: lastV(ni) != null && lastV(rev) ? lastV(ni) / lastV(rev) : null,

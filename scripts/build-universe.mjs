@@ -146,7 +146,7 @@ const BENCH_NAMES = { '^CRSLDX': 'Nifty 500 (price index)', '^CNX100': 'Nifty 10
 let done = 0, kept = 0, failed = 0;
 async function one({ s, n, i }) {
   try {
-    const ch = await getChart(s, '1d');
+    const ch = await getChart(s, '1d', { splits: true });
     FWDBARS.set(s, ch.bars.slice(-130).map((x) => ({ d: dayOfBar(x.t), o: x.o, h: x.h, l: x.l, c: x.c }))); // candles for the forward record of the ranked lists
     handOver.add(s, ch.bars, i);
     const f = await getFundamentals(s, ch.price);

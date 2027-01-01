@@ -11,6 +11,8 @@
 
 **Release.** Nothing to migrate. The first full refresh adds the exact 52-week high and its date to each stock; until then the page uses the high stated by the source and says so.
 
+**Splits.** The refresh also stores the date of the share count and a later split or bonus, if the source records one (`shd`, `spl`). Such a stock has no P/E, market cap or P/B here until a newer share count arrives. The site's older pages are unchanged and still show the source's figure.
+
 **Go back.** `valueRadar: false` in `public/switches.js`: the earlier pages return exactly (checked on 20 pages). No record of waves, EMA, VCP or Performance is read or written.
 
 Method: [METHOD.md](METHOD.md). For the later sector-rotation page: [INTERFACE.md](INTERFACE.md). Last results: [results.md](results.md), [coverage.csv](coverage.csv).

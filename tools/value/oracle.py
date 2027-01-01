@@ -28,6 +28,7 @@ for r in uni['stocks']:
     if r['isin'] in seen: continue
     seen.add(r['isin']); p, e = F(r['p']), F(r['eps']); st = 'noprice' if p is None else 'missing' if e is None else 'nm' if e <= 0 else 'ok'
     if st == 'ok' and ((TODAY - dt.date.fromisoformat(r['d'])).days > 10 or (2026 - int(r['pas'][:4])) * 12 + 12 - int(r['pas'][5:7]) > 15): st = 'stale'
+    if st in ('ok', 'stale') and r.get('spl'): st = 'split'
     S[r['isin']] = dict(r=r, st=st, pe=p / e if st in ('ok', 'stale') else None)
 disc = lambda a, b: None if a is None or b is None else 100 * (1 - a / b)
 g = {}
@@ -39,9 +40,10 @@ for i, x in S.items():
     ni = r['nm']; cf = r['cfp']; x['cfo'] = 0 if cf == 0 else (1 if cf * ni > 0 else -1); t = r['pfc']; x['nd'] = t == 'TA' or (r['pch'] is not None and r['pch'] >= 0)
 SCR = {'all': lambda x: True, 'usual': lambda x: x['du'] is not None and x['du'] > 0, 'peers': lambda x: None not in (x['du'], x['dp']) and x['du'] > 0 and x['dp'] > 0, 'over20': lambda x: x['du'] is not None and x['du'] > 20,
        'quality': lambda x: x['r']['fin'] == 0 and x['st'] == 'ok' and x['du'] is not None and x['du'] >= 20 and x['dp'] is not None and x['dp'] > 0 and x['cfo'] == 1 and x['nd']}
+ni_over_sales = lambda x: x['r']['nm'] is not None and F(x['r']['nm']) > 1
 def risky(x):
     r = x['r']; b = r['pfb']; f = r['fin']; hx, p = F(r['hx']), F(r['p'])
-    return x['st'] in ('noprice', 'stale', 'nm') or r['pfc'] in ('LR', 'LI', 'LP', 'NL', 'LU', 'DE') or bool(b) or (not f and x['cfo'] == -1) or r['de'] < 0 or (not f and r['de'] > 1) or r['adv'] < 1 or (p is not None and (hx < p or p / hx < Fr(15, 100))) or r['hxn'] < 240
+    return x['st'] in ('noprice', 'stale', 'nm', 'split') or (x['st'] == 'ok' and (x['pe'] < 3 or (not f and ni_over_sales(x)))) or r['pfc'] in ('LR', 'LI', 'LP', 'NL', 'LU', 'DE') or bool(b) or (not f and x['cfo'] == -1) or r['de'] < 0 or (not f and r['de'] > 1) or r['adv'] < 1 or (p is not None and (hx < p or p / hx < Fr(15, 100))) or r['hxn'] < 240
 SCR['risks'] = risky
 out = {'stocks': {i: {k: None if v is None else float(v) for k, v in dict(pe=x['pe'], du=x['du'], dp=x['dp'], pm=x['pm'], pn=x['pn'], hb=x['hb'], rec=x['rec'], m3=x['h'][3], m5=x['h'][5], m10=x['h'][10]).items()} | {'st': x['st']} for i, x in S.items()}, 'index': {}, 'all': {k: sorted(i for i, x in S.items() if f(x)) for k, f in SCR.items()}}
 sets = {}
